@@ -1,6 +1,6 @@
 # DashCards Scanner (iOS / iPadOS): v1 plan
 
-Status: **planned.** It has to be built in Xcode on a Mac. This folder holds the plan and the test frames the Swift card reader must pass.
+Status: **planned.** It has to be built in Xcode on a Mac. This folder holds the plan and the test frames the Swift card reader must pass. Confirmed decisions and the v1 data model (courses, classes, students, merging) are in [`docs/v1-spec.md`](../docs/v1-spec.md).
 
 ## Two ways to use it
 
@@ -8,10 +8,11 @@ Status: **planned.** It has to be built in Xcode on a Mac. This folder holds the
    - The laptop shows a QR code.
    - The phone pairs with the **first valid DashCards code it sees, with no tap**. The phone may be out of reach on its stand.
    - After pairing it sends only card numbers and answers.
-2. **Whole class from the iPhone or iPad.**
+2. **Whole class from the iPhone or iPad, handheld.**
+   - The teacher sweeps the device across the room or points it at the class. The tracker needs a sweep mode for this (see `docs/v1-spec.md`).
    - The teacher's controls stay on the device's own screen.
    - The projector view goes to an external display as a **separate screen**, using a USB-C/Lightning-to-HDMI adapter or AirPlay to an Apple TV. iOS supports this with an external-display scene.
-   - Since the device may be out of reach, the teacher drives the session with a **Bluetooth presentation clicker** (it sends arrow / Page Down keys) or a **teacher control card** held up to the camera.
+   - Optional extras for a phone left on a stand: a **Bluetooth presentation clicker** (it sends arrow / Page Down keys) or a **teacher control card** held up to the camera.
 
 ## Link between phone and laptop: Bluetooth Low Energy
 
