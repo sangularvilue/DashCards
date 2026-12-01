@@ -41,8 +41,12 @@ struct DashCardsApp: App {
         #if os(macOS)
         // On a Mac the projector view is its own window: drag it to the projector and make it full screen.
         Window("Projector", id: "projector") {
-            ProjectorView().modifier(ReopenMainWindow())
+            ProjectorView()
+                .modifier(ReopenMainWindow())
+                .background(ProjectorWindowSetup())
+                .ignoresSafeArea()
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 720)
         #endif
     }
@@ -93,6 +97,35 @@ private struct ReopenMainWindow: ViewModifier {
             let hasMain = NSApp.windows.contains { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }
             if !hasMain { openWindow(id: "main") }
         }
+    }
+}
+#endif
+
+#if os(macOS)
+/// The projector window shows nothing but the class view: no title bar or window
+/// buttons. With a second display connected it moves there and goes full screen.
+private struct ProjectorWindowSetup: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async { configure(v.window) }
+        return v
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private func configure(_ w: NSWindow?) {
+        guard let w else { return }
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        w.styleMask.insert(.fullSizeContentView)
+        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { w.standardWindowButton(b)?.isHidden = true }
+        w.backgroundColor = .white
+        w.collectionBehavior.insert(.fullScreenPrimary)
+        // The teacher's screen is the one with the main window; the projector is any other.
+        let teacherScreen = NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }?.screen ?? NSScreen.main
+        guard NSScreen.screens.count > 1, let projector = NSScreen.screens.first(where: { $0 != teacherScreen }) else { return }
+        w.setFrame(projector.frame, display: true)
+        if !w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }
     }
 }
 #endif

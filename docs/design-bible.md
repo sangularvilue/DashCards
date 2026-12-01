@@ -211,6 +211,17 @@ open question gets a "Still to answer" row under the options:
   away. When everyone is in, the row reads "Everyone has answered".
 - **Never what anyone chose:** chips only ever show *whether* a student
   has answered.
+- **Everyone fits:** the list takes whatever room is left under the
+  options and picks the biggest chip size at which every student shows,
+  down to a full class of 64. With a long list the question and options
+  shrink a little to make room.
+
+### The projector window (Mac)
+
+Nothing but the class view: no title bar and no window buttons. With a
+second display connected, it opens full screen on that display (the one
+without the main window). Without one, it's a plain window: drag it over
+and press ⌃⌘F, and close it with ⌘W.
 
 ### Projector in game mode
 

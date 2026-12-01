@@ -495,7 +495,7 @@ private struct ProjectorButton: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionLabel("Projector")
             Button("Open projector window") { openWindow(id: "projector") }.buttonStyle(SecondaryButtonStyle())
-            Text("Drag it to the projector and make it full screen. It shows only what the class should see.")
+            Text("With a projector connected, it opens full screen there. Otherwise drag it over and press ⌃⌘F. Close it with ⌘W. It shows only what the class should see.")
                 .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
         }
     }

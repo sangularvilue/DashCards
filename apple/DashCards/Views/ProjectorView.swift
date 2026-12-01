@@ -47,12 +47,26 @@ struct ProjectorView: View {
     }
 
     /// "Still to answer": a chip per student, like their card. Answered ones flash green and drop out.
+    /// Fits the list into whatever room is left: the biggest chip size at which everyone shows.
     private func waitingList(_ waiting: [WaitingStudent], h: CGFloat) -> some View {
+        ViewThatFits(in: .vertical) {
+            waitingChips(waiting, h: h, scale: 1)
+            waitingChips(waiting, h: h, scale: 0.82)
+            waitingChips(waiting, h: h, scale: 0.68)
+            waitingChips(waiting, h: h, scale: 0.56)
+            waitingChips(waiting, h: h, scale: 0.46)
+            waitingChips(waiting, h: h, scale: 0.38)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func waitingChips(_ waiting: [WaitingStudent], h base: CGFloat, scale: CGFloat) -> some View {
+        let h = base * scale
         let shown = (waiting + leaving).sorted { $0.card < $1.card }
         let gone = Set(leaving.map(\.card))
         return VStack(alignment: .leading, spacing: h * 0.012) {
-            Text(waiting.isEmpty ? "Everyone has answered" : "Still to answer")
-                .font(.system(size: h * 0.026, weight: .semibold)).foregroundStyle(muted)
+            Text(waiting.isEmpty ? "Everyone has answered" : "Still to answer (\(waiting.count))")
+                .font(.system(size: base * 0.026, weight: .semibold)).foregroundStyle(muted)
             FlowLayout(spacing: h * 0.012) {
                 ForEach(shown) { s in
                     let done = gone.contains(s.card)
@@ -148,28 +162,33 @@ struct ProjectorView: View {
         case .scoreboard:
             scoreboard(st.leaderboard, teams: st.teamRule != nil, rounds: st.teamRule == .rounds, h: h)
         default:
-            VStack(alignment: .leading, spacing: h * 0.05) {
+            // A long "still to answer" list makes room by shrinking the question and options a little.
+            let waiting = st.phase == .open ? st.waiting : nil
+            let n = waiting?.count ?? 0
+            let k: CGFloat = n > 24 ? 0.66 : n > 12 ? 0.78 : n > 6 ? 0.9 : 1
+            VStack(alignment: .leading, spacing: h * 0.05 * k) {
                 Text(st.question ?? "")
-                    .font(Theme.display(h * (st.game && st.phase == .open ? 0.085 : 0.094))).tracking(-h * 0.0025)
+                    .font(Theme.display(h * (st.game && st.phase == .open ? 0.085 : 0.094) * k)).tracking(-h * 0.0025 * k)
                     .lineLimit(4).minimumScaleFactor(0.5)
                     .fixedSize(horizontal: false, vertical: true)
-                options(st, h: h)
-                if st.phase == .open, let waiting = st.waiting { waitingList(waiting, h: h) }
+                options(st, h: h, k: k)
+                if let waiting { waitingList(waiting, h: h) }
             }
+            .frame(maxHeight: waiting == nil ? nil : .infinity, alignment: .top)
         }
     }
 
-    private func options(_ st: ProjectorState, h: CGFloat) -> some View {
+    private func options(_ st: ProjectorState, h: CGFloat, k: CGFloat = 1) -> some View {
         let total = max(1, st.counts.reduce(0, +))
         let showCounts = st.phase == .results || st.phase == .reveal
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: h * 0.05), GridItem(.flexible())], alignment: .leading, spacing: h * 0.028) {
+        return LazyVGrid(columns: [GridItem(.flexible(), spacing: h * 0.05), GridItem(.flexible())], alignment: .leading, spacing: h * 0.028 * k) {
             ForEach(Array(st.options.enumerated()), id: \.offset) { i, o in
                 let right = st.phase == .reveal && st.correct == i
                 let dim = st.phase == .reveal && st.correct != nil && st.correct != i
                 VStack(alignment: .leading, spacing: h * 0.012) {
                     HStack(spacing: h * 0.027) {
-                        LetterTile(letter: st.letters[safe: i] ?? "?", size: h * 0.089, fill: right ? Theme.right : ink)
-                        Text(o).font(.system(size: h * 0.05, weight: .medium)).lineLimit(2).minimumScaleFactor(0.6)
+                        LetterTile(letter: st.letters[safe: i] ?? "?", size: h * 0.089 * k, fill: right ? Theme.right : ink)
+                        Text(o).font(.system(size: h * 0.05 * k, weight: .medium)).lineLimit(2).minimumScaleFactor(0.6)
                         Spacer(minLength: 0)
                         if showCounts { Text("\(st.counts[safe: i] ?? 0)").font(Theme.display(h * 0.05)).monospacedDigit() }
                     }
