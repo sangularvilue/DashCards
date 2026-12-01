@@ -109,6 +109,17 @@
         <p class="fine">Mac: macOS 14 Sonoma or later. iPhone and iPad: iOS 17 or later.</p>
 
         <div class="source">
+          <h3>Install the Mac app with Homebrew</h3>
+          <p>If you use <a href="https://brew.sh">Homebrew</a>, this installs DashCards, and <code>brew upgrade</code> keeps it up to date. Homebrew asks you to trust a tap before it installs from it; this one only holds DashCards.</p>
+          <div class="code">
+            <button type="button" class="copy" data-copy aria-label="Copy the commands">Copy</button>
+            <pre><code>brew tap sangularvilue/tap
+brew trust sangularvilue/tap
+brew install --cask dashcards</code></pre>
+          </div>
+        </div>
+
+        <div class="source">
           <h3>Or build the Mac app from the source code</h3>
           <p>DashCards is open source, so you don't have to trust a download. With Xcode installed, this builds the app from the source code and puts it in Applications. Xcode adds a local signature for your Mac on its own; you don't need an Apple account.</p>
           <div class="code">

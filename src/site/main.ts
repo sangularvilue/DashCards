@@ -5,7 +5,8 @@ import { cardSvg } from '../card-layout';
 
 /** Where the apps are. null = not available yet. */
 const DOWNLOADS = {
-  mac: '/downloads/DashCards-1.0.zip' as string | null,
+  /** Always the newest notarized build: scripts/release.sh publishes it as a GitHub release. */
+  mac: 'https://github.com/sangularvilue/DashCards/releases/latest/download/DashCards-mac.zip' as string | null,
   /** The App Store page, once the app is out. */
   ios: null as string | null,
   /** The TestFlight public link for the iPhone/iPad beta. */
