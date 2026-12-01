@@ -384,6 +384,7 @@ private struct NextUpPanel: View {
     @AppStorage("run.speed") private var speedBonus = false
     @AppStorage("run.mode") private var mode = ScanMode.sweep.rawValue
     @AppStorage("run.showWaiting") private var showWaiting = false
+    @AppStorage("run.shuffle") private var shuffleAnswers = false
     @State private var editingSet: UUID?
     @State private var newQuizFor: UUID?
 
@@ -439,6 +440,9 @@ private struct NextUpPanel: View {
                     }
                     optionRow("Show who hasn't answered on the projector") {
                         Toggle("Show who hasn't answered on the projector", isOn: $showWaiting)
+                    }
+                    optionRow("Shuffle answers (new letters each time)") {
+                        Toggle("Shuffle answers (new letters each time)", isOn: $shuffleAnswers)
                     }
                     optionRow("Game scores on the projector") {
                         Toggle("Game scores on the projector", isOn: $game)

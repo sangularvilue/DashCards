@@ -41,7 +41,8 @@ struct SessionSetupView: View {
                      teamRule: game ? TeamRule(rawValue: d.string(forKey: "run.teamRule") ?? "") : nil,
                      teamSource: TeamSource(rawValue: d.string(forKey: "run.teamSource") ?? "") ?? .random,
                      teamCount: max(2, d.object(forKey: "run.teamCount") as? Int ?? 2),
-                     showWaiting: d.bool(forKey: "run.showWaiting"))
+                     showWaiting: d.bool(forKey: "run.showWaiting"),
+                     shuffleAnswers: d.bool(forKey: "run.shuffle"))
     }
 
     @Environment(LibraryStore.self) private var store
@@ -54,6 +55,7 @@ struct SessionSetupView: View {
     @AppStorage("run.speed") private var speedBonus = false
     @AppStorage("run.mode") private var mode = ScanMode.sweep.rawValue
     @AppStorage("run.showWaiting") private var showWaiting = false
+    @AppStorage("run.shuffle") private var shuffleAnswers = false
     @State private var editingSet: UUID?
     @State private var newQuizFor: UUID?
 
@@ -118,6 +120,7 @@ struct SessionSetupView: View {
                         ForEach([10, 15, 20, 30, 45, 60, 90], id: \.self) { Text("\($0) seconds").tag($0) }
                     }
                     Toggle("Show who hasn't answered on the projector", isOn: $showWaiting)
+                    Toggle("Shuffle answers (new letters each time)", isOn: $shuffleAnswers)
                     Toggle("Game mode (scores on the projector)", isOn: $game)
                     Toggle("Bonus for answering fast", isOn: Binding(get: { speedBonus && timerSec > 0 }, set: { on in
                         speedBonus = on

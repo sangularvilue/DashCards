@@ -23,6 +23,9 @@ final class SessionController {
         var teamCount: Int = 2
         /// List who hasn't answered yet on the projector.
         var showWaiting = false
+        /// Give the options new letters, at random, each time a question is shown.
+        /// Answers are still saved against the question's own options, so sessions compare.
+        var shuffleAnswers = false
     }
 
     struct LiveAnswer { var answer: Int; var rtMs: Int; var changes: Int; var manual: Bool }
@@ -74,6 +77,22 @@ final class SessionController {
     var question: Question? { config.set.questions.indices.contains(index) ? config.set.questions[index] : nil }
     var isLast: Bool { index >= total - 1 }
 
+    /// The question's options in the order they're shown (indices into `question.options`).
+    /// Shuffled per showing when the teacher turns on Shuffle answers; true/false keeps True up and False down.
+    private(set) var displayOrder: [Int] = []
+
+    private func shuffleOrder() {
+        guard let q = question else { displayOrder = []; return }
+        let order = Array(q.options.indices)
+        displayOrder = config.shuffleAnswers && q.options.count > 2 ? order.shuffled() : order
+    }
+
+    /// The letter an option has right now (it moves when answers are shuffled).
+    func letter(_ option: Int) -> String {
+        guard let q = question else { return "?" }
+        return q.letter(displayOrder.firstIndex(of: option) ?? option)
+    }
+
     static func now() -> Double { ProcessInfo.processInfo.systemUptime * 1000 }
 
     /// Cards the camera has read this question, whether or not they've counted yet.
@@ -91,7 +110,9 @@ final class SessionController {
         for r in reads {
             if byCard[r.card] != nil {
                 // An edge that means no option (B or D on true/false) is ignored, as if the card weren't seen.
-                if let option = q.option(forCardAnswer: r.answer) { mine.append((r.card, option)) }
+                if let slot = q.option(forCardAnswer: r.answer) {
+                    mine.append((r.card, displayOrder.indices.contains(slot) ? displayOrder[slot] : slot))
+                }
             } else if strangers.insert(r.card).inserted {
                 changed = true
             }
@@ -130,6 +151,7 @@ final class SessionController {
 
     func open() {
         guard question != nil else { return }
+        shuffleOrder()
         tracker = AnswerTracker(openedAt: Self.now(), mode: config.scanMode)
         lockedByTimer = false
         overrides = [:]
@@ -321,8 +343,8 @@ final class SessionController {
         }
         if phase != .ready && phase != .done, let q = question {
             st.question = q.text
-            st.options = q.options
-            st.letters = q.options.indices.map(q.letter)
+            st.options = displayOrder.map { q.options[$0] }
+            st.letters = displayOrder.indices.map(q.letter)
         }
         st.game = config.game
         st.teamRule = session.teamGame?.rule
@@ -334,8 +356,11 @@ final class SessionController {
             let done = answers()
             st.waiting = roster.filter { done[$0.id] == nil }.map { WaitingStudent(card: $0.card, name: displayName($0)) }
         }
-        if phase == .results || phase == .reveal { st.counts = counts() }
-        if phase == .reveal { st.correct = question?.correct }
+        if phase == .results || phase == .reveal {
+            let c = counts()
+            st.counts = displayOrder.map { c[$0] }
+        }
+        if phase == .reveal { st.correct = question?.correct.flatMap { displayOrder.firstIndex(of: $0) } }
         if phase == .scoreboard || (phase == .done && config.game) { st.leaderboard = leaderboard() }
         if ProjectorFeed.shared.state != st { ProjectorFeed.shared.state = st }
         onPublish?()

@@ -51,8 +51,8 @@ struct LiveSessionView: View {
         }
         .confirmationDialog(picking.map { "Answer for \($0.name)" } ?? "", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible) {
             if let e = picking, let q = controller.question {
-                ForEach(Array(q.options.enumerated()), id: \.offset) { i, o in
-                    Button("\(q.letter(i)). \(o)") { controller.setManual(e.id, i) }
+                ForEach(controller.displayOrder, id: \.self) { i in
+                    Button("\(controller.letter(i)). \(q.options[i])") { controller.setManual(e.id, i) }
                 }
                 Button("Clear answer", role: .destructive) { controller.setManual(e.id, nil) }
             }
@@ -149,10 +149,11 @@ struct LiveSessionView: View {
                         .foregroundStyle(Theme.textFaint)
                     Text(q.text).font(.system(size: 24, weight: .bold)).fixedSize(horizontal: false, vertical: true)
                     VStack(spacing: 8) {
-                        ForEach(Array(q.options.enumerated()), id: \.offset) { i, o in
+                        ForEach(controller.displayOrder, id: \.self) { i in
+                            let o = q.options[i]
                             let isKey = q.correct == i
                             HStack(spacing: 12) {
-                                LetterTile(letter: q.letter(i), fill: revealed && isKey ? Theme.right : Theme.ink)
+                                LetterTile(letter: controller.letter(i), fill: revealed && isKey ? Theme.right : Theme.ink)
                                 Text(o).font(.system(size: 14))
                                 Spacer()
                                 if isKey && !revealed { Text("key").font(.system(size: 12)).foregroundStyle(Theme.textFaint) }
@@ -355,7 +356,7 @@ struct LiveSessionView: View {
     private func mark(_ a: SessionController.LiveAnswer?, state: TileState, q: Question?) -> String {
         guard let a else { return controller.phase == .open ? "…" : "–" }
         if controller.phase == .open { return "✓" }
-        let letter = (q?.letter(a.answer) ?? "?") + (a.manual ? "*" : "")
+        let letter = (q == nil ? "?" : controller.letter(a.answer)) + (a.manual ? "*" : "")
         if state.revealed, let key = q?.correct { return letter + (a.answer == key ? " ✓" : " ✗") }
         return letter
     }
