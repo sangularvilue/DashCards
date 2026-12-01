@@ -57,6 +57,7 @@ final class ScanImporter {
     }
 
     func start(urls: [URL], courseId: UUID, store: LibraryStore, onRecord: ((ScanLogEntry) -> Void)? = nil) {
+        store.update { $0.numberTestsAndClasses(in: courseId) }
         guard !isRunning, !urls.isEmpty else { return }
         phase = .reading
         done = 0; total = 0; tallies = []; problems = []; blankPages = 0; recorded = 0; replaced = 0

@@ -91,7 +91,10 @@ struct TestScanView: View {
                         }
                     }
                 }
-                .task(id: cameraId) { await run(courseId: courseId) }
+                .task(id: cameraId) {
+                    store.update { $0.numberTestsAndClasses(in: courseId) }
+                    await run(courseId: courseId)
+                }
             } else {
                 ContentUnavailableView("This course or test was deleted", systemImage: "doc.questionmark")
             }

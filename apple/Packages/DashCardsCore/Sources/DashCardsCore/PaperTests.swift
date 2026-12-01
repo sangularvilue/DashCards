@@ -168,6 +168,13 @@ extension Library {
         return classes.first { $0.id == classId }?.period
     }
 
+    /// Gives every test and class in a course its number, if it doesn't have one yet. Scanning calls this,
+    /// so pages printed before the numbers were given out (they assume 1, 2, … in order) still read.
+    public mutating func numberTestsAndClasses(in courseId: UUID) {
+        for t in tests(in: courseId) { _ = testNumber(of: t.id) }
+        if let c = classes(in: courseId).first { _ = periodNumber(of: c.id) }
+    }
+
     /// The test with this number in a course, and the class with this period.
     public func test(number: Int, in courseId: UUID) -> PaperTest? { tests.first { $0.courseId == courseId && $0.number == number } }
     public func classGroup(period: Int, in courseId: UUID) -> ClassGroup? { classes.first { $0.courseId == courseId && $0.period == period } }
