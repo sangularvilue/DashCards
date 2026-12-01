@@ -3,9 +3,11 @@ import Foundation
 import Observation
 import DashCardsCore
 
-/// The Mac or iPad side of the phone camera link. It advertises a Bluetooth
-/// service, accepts reads from a phone whose messages are sealed with the
-/// pairing key, and keeps that phone told about the roster and which cards have counted.
+/// The Mac or iPad side of the phone camera link. The phone advertises the
+/// service named in this device's QR code; this side finds it and connects
+/// (the Bluetooth central). A phone counts only once its hello opens with
+/// the pairing key. Then this side keeps it told about the roster and which
+/// cards have counted.
 @MainActor @Observable
 final class RemoteCameraHost: NSObject {
     enum State: Equatable {
@@ -15,7 +17,9 @@ final class RemoteCameraHost: NSObject {
         case connected(name: String)
     }
 
+    /// Phone → host: hello, frames, sync chunks (notifications).
     static let toHostUUID = CBUUID(string: "6A4E0001-0D5C-4B8E-9E43-6C1B7E7C0D01")
+    /// Host → phone: status, sync chunks (writes).
     static let toCameraUUID = CBUUID(string: "6A4E0002-0D5C-4B8E-9E43-6C1B7E7C0D01")
 
     private(set) var state: State = .off
@@ -30,14 +34,13 @@ final class RemoteCameraHost: NSObject {
     /// Courses, quizzes and results sync with the phone while it's connected.
     let sync = SyncLink()
 
-    @ObservationIgnored private var manager: CBPeripheralManager?
-    @ObservationIgnored private var toCamera: CBMutableCharacteristic?
-    @ObservationIgnored private var camera: CBCentral?
-    @ObservationIgnored private var subscribed = Set<UUID>()
+    @ObservationIgnored private var manager: CBCentralManager?
+    @ObservationIgnored private var phone: CBPeripheral?
+    @ObservationIgnored private var toCamera: CBCharacteristic?
     @ObservationIgnored private var status = HostStatus()
     @ObservationIgnored private var out = OutQueue()
-    /// Packets from each phone, put back together.
-    @ObservationIgnored private var joiners = [UUID: PacketJoiner]()
+    @ObservationIgnored private var joiner = PacketJoiner()
+    @ObservationIgnored private var watchdog: Task<Void, Never>?
 
     private static let codeKey = "remote.pairingCode"
 
@@ -57,17 +60,16 @@ final class RemoteCameraHost: NSObject {
 
     var isConnected: Bool { if case .connected = state { true } else { false } }
 
-    /// Start advertising. Asks for Bluetooth permission the first time.
+    /// Start looking for the phone. Asks for Bluetooth permission the first time.
     func start() {
         guard manager == nil else { return }
-        manager = CBPeripheralManager(delegate: self, queue: .main)
+        manager = CBCentralManager(delegate: self, queue: .main)
     }
 
     func stop() {
-        manager?.stopAdvertising()
-        manager?.removeAllServices()
+        dropPhone()
+        manager?.stopScan()
         manager = nil
-        dropCamera()
         state = .off
     }
 
@@ -98,83 +100,73 @@ final class RemoteCameraHost: NSObject {
         if let data = try? JSONEncoder().encode(code) { UserDefaults.standard.set(data, forKey: Self.codeKey) }
     }
 
-    private func publishService() {
-        guard let manager else { return }
-        manager.removeAllServices()
-        let toHost = CBMutableCharacteristic(type: Self.toHostUUID, properties: [.write, .writeWithoutResponse], value: nil, permissions: [.writeable])
-        let toCamera = CBMutableCharacteristic(type: Self.toCameraUUID, properties: [.notify], value: nil, permissions: [.readable])
-        let service = CBMutableService(type: CBUUID(nsuuid: code.service), primary: true)
-        service.characteristics = [toHost, toCamera]
-        self.toCamera = toCamera
-        manager.add(service)
+    private func scan() {
+        guard let manager, manager.state == .poweredOn, phone == nil else { return }
+        state = .waiting
+        manager.scanForPeripherals(withServices: [CBUUID(nsuuid: code.service)])
+        linkLog.info("host: scanning for the phone")
     }
 
-    private var cameraListening: Bool { camera.map { subscribed.contains($0.identifier) } ?? false }
-
     private func sendStatus() {
-        guard cameraListening else { return }
+        guard isConnected else { return }
         var s = status
         s.accepted = true
         enqueue(s.encoded())
     }
 
     private func enqueue(_ plain: Data) {
-        guard let camera else { return }
-        out.add(code.seal(plain), maxLength: camera.maximumUpdateValueLength)
+        guard let phone else { return }
+        out.add(code.seal(plain), maxLength: phone.maximumWriteValueLength(for: .withoutResponse))
         pump()
     }
 
     /// Send queued packets until the link is full; then sync chunks if there's room.
     private func pump() {
-        guard let manager, let toCamera, let camera, cameraListening else { return }
-        while true {
+        guard let phone, let toCamera, phone.state == .connected else { return }
+        while phone.canSendWriteWithoutResponse {
             if out.isEmpty {
-                guard let chunk = sync.nextChunk() else { return }
-                out.add(code.seal(chunk), maxLength: camera.maximumUpdateValueLength)
+                guard isConnected, let chunk = sync.nextChunk() else { return }
+                out.add(code.seal(chunk), maxLength: phone.maximumWriteValueLength(for: .withoutResponse))
             }
             guard let packet = out.first else { return }
-            guard manager.updateValue(packet, for: toCamera, onSubscribedCentrals: [camera]) else { return } // resumes in peripheralManagerIsReady
+            phone.writeValue(packet, for: toCamera, type: .withoutResponse)
             out.pop()
         }
     }
 
-    private func dropCamera() {
-        camera = nil
-        subscribed = []
-        joiners = [:]
+    private func dropPhone() {
+        watchdog?.cancel()
+        if let phone { manager?.cancelPeripheralConnection(phone) }
+        phone = nil
+        toCamera = nil
+        joiner.reset()
         out.clear()
         cardsInView = 0
         fps = 0
         sync.didDisconnect()
     }
 
-    private func handle(_ packet: Data, from central: CBCentral) {
-        var joiner = joiners[central.identifier] ?? PacketJoiner()
-        let whole = joiner.receive(packet)
-        joiners[central.identifier] = joiner
-        guard let whole else { return }
+    private func handle(_ packet: Data) {
+        guard let whole = joiner.receive(packet) else { return }
         // Anything not sealed with this code's key is ignored.
         guard let plain = code.open(whole) else {
             linkLog.error("host: message that doesn't open with this code (\(whole.count, privacy: .public) bytes)")
             return
         }
         if SyncChunker.isChunk(plain) {
-            if central.identifier == camera?.identifier { sync.receive(plain) }
+            if isConnected { sync.receive(plain) }
             return
         }
         guard let msg = CameraMessage(plain) else { return }
         switch msg {
         case let .hello(name):
-            linkLog.info("host: hello from \(name, privacy: .public), max packet \(central.maximumUpdateValueLength, privacy: .public)")
-            if camera?.identifier != central.identifier {
-                out.clear()
-                camera = central
-            }
+            linkLog.info("host: hello from \(name, privacy: .public)")
+            watchdog?.cancel()
             state = .connected(name: name.isEmpty ? "Phone" : name)
             sendStatus()
             sync.didConnect()
         case let .frame(reads, fps):
-            guard central.identifier == camera?.identifier else { return }
+            guard isConnected else { return }
             self.fps = fps
             cardsInView = reads.count
             lastFrameAt = Date()
@@ -183,18 +175,17 @@ final class RemoteCameraHost: NSObject {
     }
 }
 
-extension RemoteCameraHost: CBPeripheralManagerDelegate {
-    nonisolated func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
+extension RemoteCameraHost: CBCentralManagerDelegate, CBPeripheralDelegate {
+    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         MainActor.assumeIsolated {
-            linkLog.info("host: bluetooth state \(peripheral.state.rawValue, privacy: .public)")
-            switch peripheral.state {
+            linkLog.info("host: bluetooth state \(central.state.rawValue, privacy: .public)")
+            switch central.state {
             case .poweredOn:
-                state = .waiting
-                publishService()
+                scan()
             case .unauthorized:
                 state = .unavailable("Bluetooth is off for DashCards. Turn it on in System Settings → Privacy & Security → Bluetooth.")
             case .unsupported:
-                state = .unavailable("This device can't host a phone camera over Bluetooth.")
+                state = .unavailable("This device can't use a phone camera over Bluetooth.")
             case .poweredOff:
                 state = .unavailable("Bluetooth is turned off.")
             default:
@@ -203,56 +194,82 @@ extension RemoteCameraHost: CBPeripheralManagerDelegate {
         }
     }
 
-    nonisolated func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+    nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         MainActor.assumeIsolated {
-            if let error {
-                state = .unavailable("Bluetooth error: \(error.localizedDescription)")
+            guard phone == nil else { return }
+            linkLog.info("host: found the phone (signal \(RSSI.intValue, privacy: .public)); connecting")
+            central.stopScan()
+            phone = peripheral
+            peripheral.delegate = self
+            central.connect(peripheral)
+            watchdog?.cancel()
+            watchdog = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(12))
+                guard !Task.isCancelled, let self, !self.isConnected else { return }
+                linkLog.error("host: connecting stalled; retrying")
+                self.dropPhone()
+                self.scan()
+            }
+        }
+    }
+
+    nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        MainActor.assumeIsolated {
+            linkLog.info("host: connected; finding the service")
+            peripheral.discoverServices([CBUUID(nsuuid: code.service)])
+        }
+    }
+
+    nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        MainActor.assumeIsolated {
+            linkLog.error("host: failed to connect: \(error?.localizedDescription ?? "", privacy: .public)")
+            dropPhone()
+            scan()
+        }
+    }
+
+    nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        MainActor.assumeIsolated {
+            linkLog.info("host: phone disconnected: \(error?.localizedDescription ?? "", privacy: .public)")
+            dropPhone()
+            scan()
+        }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        MainActor.assumeIsolated {
+            guard let service = peripheral.services?.first else {
+                linkLog.error("host: phone has no DashCards service")
+                manager?.cancelPeripheralConnection(peripheral)
                 return
             }
-            peripheral.startAdvertising([
-                CBAdvertisementDataServiceUUIDsKey: [service.uuid],
-                CBAdvertisementDataLocalNameKey: "DashCards",
-            ])
+            peripheral.discoverCharacteristics([Self.toHostUUID, Self.toCameraUUID], for: service)
         }
     }
 
-    nonisolated func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         MainActor.assumeIsolated {
-            if let error { linkLog.error("host: advertising failed: \(error.localizedDescription, privacy: .public)") } else { linkLog.info("host: advertising") }
-        }
-    }
-
-    nonisolated func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
-        MainActor.assumeIsolated {
-            linkLog.info("host: subscribed, max packet \(central.maximumUpdateValueLength, privacy: .public)")
-            subscribed.insert(central.identifier)
-            if central.identifier == camera?.identifier { sendStatus() }
-        }
-    }
-
-    nonisolated func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
-        MainActor.assumeIsolated {
-            linkLog.info("host: unsubscribed")
-            subscribed.remove(central.identifier)
-            // Unsubscribing is how a disconnect shows up on this side.
-            if central.identifier == camera?.identifier {
-                dropCamera()
-                state = .waiting
+            let chars = service.characteristics ?? []
+            guard let toHost = chars.first(where: { $0.uuid == Self.toHostUUID }),
+                  let toCamera = chars.first(where: { $0.uuid == Self.toCameraUUID }) else {
+                linkLog.error("host: phone's service is missing parts")
+                manager?.cancelPeripheralConnection(peripheral)
+                return
             }
+            self.toCamera = toCamera
+            linkLog.info("host: listening to the phone (packets up to \(peripheral.maximumWriteValueLength(for: .withoutResponse), privacy: .public) bytes)")
+            // Subscribing makes the phone send its hello.
+            peripheral.setNotifyValue(true, for: toHost)
         }
     }
 
-    nonisolated func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
-            for r in requests {
-                if let v = r.value { handle(v, from: r.central) }
-            }
-            // Writes that want a reply get one for the whole batch.
-            if let first = requests.first { peripheral.respond(to: first, withResult: .success) }
+            if let v = characteristic.value { handle(v) }
         }
     }
 
-    nonisolated func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
+    nonisolated func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
         MainActor.assumeIsolated { pump() }
     }
 }

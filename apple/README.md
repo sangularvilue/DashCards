@@ -49,7 +49,7 @@ The Mac (or an iPad) runs the session and the projector; an iPhone held by the t
   - On the iPhone: Run → "Be the camera for a Mac or iPad". The phone pairs with the first DashCards code it sees. There's no other step.
   - The phone remembers the code and reconnects by itself next time. "New code…" on the Mac makes old pairings stop working.
 - **Why Bluetooth LE:** it works without Wi-Fi (school networks often block devices from talking to each other), needs no server, and the data is tiny.
-- **Roles:** the host (Mac/iPad) is the Bluetooth peripheral and advertises a service ID unique to its code. The phone is the central.
+- **Roles:** after scanning the code, the phone is the Bluetooth peripheral and advertises the service ID from the code. The host (Mac/iPad) is the central: it scans for that ID and connects. (The other way round, the iPhone never managed to connect to the Mac in testing.)
 - **What's sent:**
   - Phone → host: each frame's card numbers and answers.
   - Host → phone: the roster's card numbers, whether a question is open, and which cards have counted. The phone outlines counted cards green and the rest yellow, so the person sweeping knows where to look again.
