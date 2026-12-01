@@ -21,7 +21,7 @@ the tokens, never raw colors or sizes, in views.
    selected". Never decoration.
 4. **Privacy you can see.** The design shows what stays private:
    - Counts stay hidden until the teacher locks.
-   - The projector never shows who has or hasn't answered.
+   - The projector shows who hasn't answered only if the teacher turns that on, and never what anyone chose.
    - The phone sends no video.
    The copy says so in plain words where it matters.
 5. **Calm, then big.** The library is small and dense like any Mac app. The
@@ -200,6 +200,17 @@ question in huge Space Grotesk, the options with big letter tiles, and a
 progress bar with "17 of 24 answered" at the bottom. Counts and bars appear
 only after the lock; the right answer turns green only after Reveal.
 Scores show nicknames or first names only.
+
+### Still to answer (optional)
+
+If the teacher turns on "Show who hasn't answered on the projector", the
+open question gets a "Still to answer" row under the options:
+- **Chips:** one ink chip per student who hasn't answered yet, showing
+  their card number and first name (or nickname), in card order.
+- **When a card counts:** that student's chip turns green, then shrinks
+  away. When everyone is in, the row reads "Everyone has answered".
+- **Never what anyone chose:** chips only ever show *whether* a student
+  has answered.
 
 ### Projector in game mode
 

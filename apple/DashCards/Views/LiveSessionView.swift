@@ -385,36 +385,3 @@ private struct TileState {
         }
     }
 }
-
-/// Wraps its children onto as many rows as needed.
-struct FlowLayout: Layout {
-    var spacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        rows(for: proposal.width ?? .infinity, subviews: subviews).size
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (i, p) in rows(for: bounds.width, subviews: subviews).points.enumerated() {
-            subviews[i].place(at: CGPoint(x: bounds.minX + p.x, y: bounds.minY + p.y), proposal: .unspecified)
-        }
-    }
-
-    private func rows(for width: CGFloat, subviews: Subviews) -> (points: [CGPoint], size: CGSize) {
-        var points = [CGPoint]()
-        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxX: CGFloat = 0
-        for s in subviews {
-            let size = s.sizeThatFits(.unspecified)
-            if x > 0 && x + size.width > width {
-                x = 0
-                y += rowH + spacing
-                rowH = 0
-            }
-            points.append(CGPoint(x: x, y: y))
-            x += size.width + spacing
-            rowH = max(rowH, size.height)
-            maxX = max(maxX, x - spacing)
-        }
-        return (points, CGSize(width: maxX, height: y + rowH))
-    }
-}

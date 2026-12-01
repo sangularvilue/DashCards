@@ -343,7 +343,9 @@ private struct NextUpPanel: View {
     @AppStorage("run.game") private var game = false
     @AppStorage("run.speed") private var speedBonus = false
     @AppStorage("run.mode") private var mode = ScanMode.sweep.rawValue
+    @AppStorage("run.showWaiting") private var showWaiting = false
     @State private var editingSet: UUID?
+    @State private var newQuizFor: UUID?
 
     var body: some View {
         let lib = store.library
@@ -364,12 +366,7 @@ private struct NextUpPanel: View {
                     HStack(spacing: 12) {
                         if let set { Button(set.questions.isEmpty ? "Add questions" : "Edit quiz") { editingSet = set.id } }
                         if let cls {
-                            Button("New quiz") {
-                                if let new = store.update({ $0.addQuestionSet(to: cls.courseId, name: "Quiz \(sets.count + 1)") }) {
-                                    setId = new.id.uuidString
-                                    editingSet = new.id
-                                }
-                            }
+                            Button("New quiz") { newQuizFor = cls.courseId }
                         }
                     }
                     .buttonStyle(.link).font(.system(size: 12))
@@ -399,6 +396,9 @@ private struct NextUpPanel: View {
                             Text("Off").tag(0)
                             ForEach([10, 15, 20, 30, 45, 60, 90], id: \.self) { Text("\($0) seconds").tag($0) }
                         }
+                    }
+                    optionRow("Show who hasn't answered on the projector") {
+                        Toggle("Show who hasn't answered on the projector", isOn: $showWaiting)
                     }
                     optionRow("Game scores on the projector") {
                         Toggle("Game scores on the projector", isOn: $game)
@@ -440,6 +440,12 @@ private struct NextUpPanel: View {
         .onAppear { claimClass() }
         .onChange(of: classId) { claimClass() }
         .onChange(of: setId) { runner.pushIdleStatus() }
+        .sheet(item: $newQuizFor) { courseId in
+            NewQuizSheet(courseId: courseId) { id, _ in
+                setId = id.uuidString
+                editingSet = id
+            }
+        }
         .sheet(item: $editingSet) { id in
             NavigationStack {
                 QuestionSetEditor(setId: id)
@@ -490,6 +496,7 @@ private struct MacQuizList: View {
     @Environment(LibraryStore.self) private var store
     let courseId: UUID
     @State private var path = [UUID]()
+    @State private var showNewQuiz = false
 
     var body: some View {
         let lib = store.library
@@ -510,11 +517,10 @@ private struct MacQuizList: View {
             }
             .navigationTitle("\(lib.course(courseId)?.name ?? "") quizzes")
             .navigationDestination(for: UUID.self) { QuestionSetEditor(setId: $0) }
+            .sheet(isPresented: $showNewQuiz) { NewQuizSheet(courseId: courseId) { id, _ in path = [id] } }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        if let new = store.update({ $0.addQuestionSet(to: courseId, name: "Quiz \(sets.count + 1)") }) { path = [new.id] }
-                    } label: { Label("New quiz", systemImage: "plus") }
+                    Button { showNewQuiz = true } label: { Label("New quiz", systemImage: "plus") }
                 }
             }
         }

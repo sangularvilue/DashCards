@@ -21,6 +21,8 @@ final class SessionController {
         var teamSource: TeamSource = .random
         /// How many teams when they're random.
         var teamCount: Int = 2
+        /// List who hasn't answered yet on the projector.
+        var showWaiting = false
     }
 
     struct LiveAnswer { var answer: Int; var rtMs: Int; var changes: Int; var manual: Bool }
@@ -325,6 +327,10 @@ final class SessionController {
         st.timerSec = config.timerSec
         st.timeUp = lockedByTimer && phase == .results
         if phase == .open { st.endsAt = endsAt }
+        if phase == .open && config.showWaiting {
+            let done = answers()
+            st.waiting = roster.filter { done[$0.id] == nil }.map { WaitingStudent(card: $0.card, name: displayName($0)) }
+        }
         if phase == .results || phase == .reveal { st.counts = counts() }
         if phase == .reveal { st.correct = question?.correct }
         if phase == .scoreboard || (phase == .done && config.game) { st.leaderboard = leaderboard() }

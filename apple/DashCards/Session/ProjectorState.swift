@@ -28,13 +28,22 @@ struct ProjectorState: Equatable {
     var timeUp = false
     /// A team game: the leaderboard lists teams, and with `.rounds` scores are rounds won.
     var teamRule: TeamRule?
+    /// Students who haven't answered the open question, if the teacher shows them (card, name).
+    var waiting: [WaitingStudent]?
 
     static func == (a: ProjectorState, b: ProjectorState) -> Bool {
         a.phase == b.phase && a.title == b.title && a.index == b.index && a.total == b.total && a.question == b.question
             && a.options == b.options && a.letters == b.letters && a.endsAt == b.endsAt && a.answered == b.answered && a.expected == b.expected
             && a.counts == b.counts && a.correct == b.correct && a.leaderboard == b.leaderboard
-            && a.game == b.game && a.speedBonus == b.speedBonus && a.timerSec == b.timerSec && a.timeUp == b.timeUp && a.teamRule == b.teamRule
+            && a.game == b.game && a.speedBonus == b.speedBonus && a.timerSec == b.timerSec && a.timeUp == b.timeUp && a.teamRule == b.teamRule && a.waiting == b.waiting
     }
+}
+
+/// A student the projector lists as still to answer: their card number and first name or nickname.
+struct WaitingStudent: Equatable, Identifiable {
+    var card: Int
+    var name: String
+    var id: Int { card }
 }
 
 /// One line of the game scoreboard. Nicknames or first names only.

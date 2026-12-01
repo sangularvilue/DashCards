@@ -40,7 +40,8 @@ struct SessionSetupView: View {
                      scanMode: ScanMode(rawValue: d.string(forKey: "run.mode") ?? "") ?? .sweep,
                      teamRule: game ? TeamRule(rawValue: d.string(forKey: "run.teamRule") ?? "") : nil,
                      teamSource: TeamSource(rawValue: d.string(forKey: "run.teamSource") ?? "") ?? .random,
-                     teamCount: max(2, d.object(forKey: "run.teamCount") as? Int ?? 2))
+                     teamCount: max(2, d.object(forKey: "run.teamCount") as? Int ?? 2),
+                     showWaiting: d.bool(forKey: "run.showWaiting"))
     }
 
     @Environment(LibraryStore.self) private var store
@@ -52,7 +53,9 @@ struct SessionSetupView: View {
     @AppStorage("run.game") private var game = false
     @AppStorage("run.speed") private var speedBonus = false
     @AppStorage("run.mode") private var mode = ScanMode.sweep.rawValue
+    @AppStorage("run.showWaiting") private var showWaiting = false
     @State private var editingSet: UUID?
+    @State private var newQuizFor: UUID?
 
     var body: some View {
         let lib = store.library
@@ -102,12 +105,7 @@ struct SessionSetupView: View {
                         }
                     }
                     if let cls {
-                        Button {
-                            if let new = store.update({ $0.addQuestionSet(to: cls.courseId, name: "Quiz \(sets.count + 1)") }) {
-                                setId = new.id.uuidString
-                                editingSet = new.id
-                            }
-                        } label: { Label("Write a new quiz", systemImage: "plus") }
+                        Button { newQuizFor = cls.courseId } label: { Label("New quiz", systemImage: "plus") }
                     }
                 }
                 Section {
@@ -119,6 +117,7 @@ struct SessionSetupView: View {
                         Text("Off (I'll lock answers)").tag(0)
                         ForEach([10, 15, 20, 30, 45, 60, 90], id: \.self) { Text("\($0) seconds").tag($0) }
                     }
+                    Toggle("Show who hasn't answered on the projector", isOn: $showWaiting)
                     Toggle("Game mode (scores on the projector)", isOn: $game)
                     Toggle("Bonus for answering fast", isOn: Binding(get: { speedBonus && timerSec > 0 }, set: { on in
                         speedBonus = on
@@ -154,6 +153,12 @@ struct SessionSetupView: View {
             #endif
         }
         .formStyle(.grouped)
+        .sheet(item: $newQuizFor) { courseId in
+            NewQuizSheet(courseId: courseId) { id, _ in
+                setId = id.uuidString
+                editingSet = id
+            }
+        }
         .sheet(item: $editingSet) { id in
             NavigationStack {
                 QuestionSetEditor(setId: id)

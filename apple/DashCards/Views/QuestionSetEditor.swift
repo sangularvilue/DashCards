@@ -143,7 +143,7 @@ struct PasteQuestionsSheet: View {
     let onAdd: ([Question]) -> Void
 
     var body: some View {
-        let parsed = QuestionsText.parse(text)
+        let parsed = QuestionImport.parse(text)
         NavigationStack {
             Form {
                 Section {

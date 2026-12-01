@@ -6,6 +6,8 @@ import SwiftUI
 /// movement on the scoreboard and a podium at the end.
 struct ProjectorView: View {
     @State private var feed = ProjectorFeed.shared
+    /// Students who just answered: shown green for a moment before they leave the list.
+    @State private var leaving = [WaitingStudent]()
     private let ink = Theme.ink
     private let muted = Color(hex: 0x4F5A5B)
     private let track = Color(hex: 0xE6E8E8)
@@ -32,6 +34,42 @@ struct ProjectorView: View {
             .foregroundStyle(ink)
         }
         .environment(\.colorScheme, .light)
+        .onChange(of: feed.state.waiting) { old, new in
+            guard let old, let new else { leaving = []; return }
+            let still = Set(new.map(\.card))
+            let gone = old.filter { !still.contains($0.card) }
+            guard !gone.isEmpty else { return }
+            leaving += gone
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                withAnimation(.easeIn(duration: 0.3)) { leaving.removeAll { g in gone.contains { $0.card == g.card } } }
+            }
+        }
+    }
+
+    /// "Still to answer": a chip per student, like their card. Answered ones flash green and drop out.
+    private func waitingList(_ waiting: [WaitingStudent], h: CGFloat) -> some View {
+        let shown = (waiting + leaving).sorted { $0.card < $1.card }
+        let gone = Set(leaving.map(\.card))
+        return VStack(alignment: .leading, spacing: h * 0.012) {
+            Text(waiting.isEmpty ? "Everyone has answered" : "Still to answer")
+                .font(.system(size: h * 0.026, weight: .semibold)).foregroundStyle(muted)
+            FlowLayout(spacing: h * 0.012) {
+                ForEach(shown) { s in
+                    let done = gone.contains(s.card)
+                    HStack(spacing: h * 0.01) {
+                        Text("\(s.card)").font(Theme.display(h * 0.03)).monospacedDigit()
+                            .foregroundStyle(done ? Theme.right : .white)
+                            .frame(minWidth: h * 0.048, minHeight: h * 0.048)
+                            .background(RoundedRectangle(cornerRadius: h * 0.008, style: .continuous).fill(done ? Color.white : Color.white.opacity(0.16)))
+                        Text(s.name).font(.system(size: h * 0.034, weight: .semibold)).foregroundStyle(.white)
+                    }
+                    .padding(.leading, h * 0.009).padding(.trailing, h * 0.02).padding(.vertical, h * 0.009)
+                    .background(RoundedRectangle(cornerRadius: h * 0.014, style: .continuous).fill(done ? Theme.right : ink))
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(duration: 0.35), value: shown.map(\.card))
+        }
     }
 
     // MARK: Top bar
@@ -116,6 +154,7 @@ struct ProjectorView: View {
                     .lineLimit(4).minimumScaleFactor(0.5)
                     .fixedSize(horizontal: false, vertical: true)
                 options(st, h: h)
+                if st.phase == .open, let waiting = st.waiting { waitingList(waiting, h: h) }
             }
         }
     }

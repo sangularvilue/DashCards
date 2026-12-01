@@ -11,6 +11,7 @@ struct CoursesView: View {
     @Environment(LibraryStore.self) private var store
     @State private var showNew = false
     @State private var path = NavigationPath()
+    @State private var newQuizFor: UUID?
 
     var body: some View {
         let lib = store.library
@@ -32,11 +33,7 @@ struct CoursesView: View {
                                 }
                             }
                         }
-                        Button {
-                            if let set = store.update({ $0.addQuestionSet(to: course.id, name: "Quiz \(lib.questionSets(in: course.id).count + 1)") }) {
-                                path.append(Route.questionSet(set.id))
-                            }
-                        } label: { Label("New quiz", systemImage: "plus") }
+                        Button { newQuizFor = course.id } label: { Label("New quiz", systemImage: "plus") }
                         NavigationLink(value: Route.course(course.id)) {
                             Label("Course settings and classes", systemImage: "gearshape")
                         }
@@ -71,6 +68,9 @@ struct CoursesView: View {
                 }
             }
             .sheet(isPresented: $showNew) { NewCourseSheet() }
+            .sheet(item: $newQuizFor) { courseId in
+                NewQuizSheet(courseId: courseId) { id, _ in path.append(Route.questionSet(id)) }
+            }
         }
     }
 }
@@ -123,6 +123,7 @@ struct CourseDetailView: View {
     @State private var showAddClass = false
     @State private var confirmDelete = false
     @State private var openSet: UUID?
+    @State private var showNewQuiz = false
 
     var body: some View {
         let lib = store.library
@@ -151,9 +152,7 @@ struct CourseDetailView: View {
                         let sets = lib.questionSets(in: courseId)
                         store.update { l in idx.forEach { l.deleteQuestionSet(sets[$0].id) } }
                     }
-                    Button {
-                        openSet = store.update { $0.addQuestionSet(to: courseId, name: "Quiz \(lib.questionSets(in: courseId).count + 1)") }?.id
-                    } label: { Label("New quiz", systemImage: "plus") }
+                    Button { showNewQuiz = true } label: { Label("New quiz", systemImage: "plus") }
                 } header: { Text("Quizzes") } footer: { Text("Every class of this course can use these.") }
                 Section {
                     Button("Delete course", role: .destructive) { confirmDelete = true }
@@ -163,6 +162,7 @@ struct CourseDetailView: View {
             .navigationTitle(course.name)
             .sheet(isPresented: $showAddClass) { AddClassSheet(courseId: courseId) }
             .navigationDestination(item: $openSet) { QuestionSetEditor(setId: $0) }
+            .sheet(isPresented: $showNewQuiz) { NewQuizSheet(courseId: courseId) { id, _ in openSet = id } }
             .confirmationDialog("Delete \(course.name), its classes, questions and history?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     dismiss()
