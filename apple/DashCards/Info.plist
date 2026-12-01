@@ -39,6 +39,16 @@
 	<string>DashCards uses Bluetooth to send card answers between your phone and your Mac or iPad. Only card numbers and answers are sent.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>DashCards uses the camera to read students' answer cards. Video never leaves this device.</string>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/sangularvilue/DashCards/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>5hp/HyRRCIX6NOOCNIIJI9TY666YoiVv6s4m/5oy9Vs=</string>
 	<key>UIApplicationSupportsMultipleScenes</key>
 	<true/>
 	<key>UILaunchScreen</key>
