@@ -6,6 +6,7 @@ import DashCardsCore
 /// the first DashCards QR code it sees, with no other step.
 struct BeCameraView: View {
     @Environment(CameraScanner.self) private var scanner
+    @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var client = RemoteCameraClient()
 
@@ -33,6 +34,7 @@ struct BeCameraView: View {
             .padding()
         }
         .task {
+            client.attach(store)
             scanner.onQRCode = { [weak client] text in
                 guard let client, client.state != .connected else { return }
                 client.pair(text: text)
@@ -67,7 +69,7 @@ struct BeCameraView: View {
             switch client.state {
             case .unpaired:
                 Text("Point at the QR code").font(.headline)
-                Text("On the Mac or iPad, open DashCards → Run. It shows a code; this phone connects as soon as it sees it.")
+                Text("On the Mac or iPad, open DashCards → Run. It shows a code; this phone connects as soon as it sees it, and your courses, quizzes and results sync both ways.")
                     .font(.callout).multilineTextAlignment(.center)
             case .unavailable(let why):
                 Label(why, systemImage: "exclamationmark.triangle").font(.headline)
@@ -84,6 +86,9 @@ struct BeCameraView: View {
                     Label("Connected", systemImage: "checkmark.circle.fill").font(.headline)
                     Text("Waiting for the next question. \(scanner.detections.count) cards in view.").font(.callout)
                 }
+            }
+            if client.state == .connected, let sync = client.sync.summary {
+                Label(sync, systemImage: "arrow.triangle.2.circlepath").font(.caption).foregroundStyle(.secondary)
             }
             if let err = scanner.errorMessage { Text(err).font(.callout).foregroundStyle(.red) }
         }

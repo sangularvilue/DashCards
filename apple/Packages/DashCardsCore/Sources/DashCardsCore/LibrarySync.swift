@@ -1,0 +1,281 @@
+// Syncing the library between the teacher's devices with no server.
+//
+// Every record (course, class, student, enrollment, question set, session,
+// merge) has a UUID. The library remembers when each record last changed on
+// any device, and when deleted records were deleted. Two devices swap
+// manifests (id → time), each sends the records the other is missing or has
+// older, and each keeps the newer version of every record. Deleting wins
+// over an older edit and loses to a newer one.
+//
+// Times are whole milliseconds so they survive JSON unchanged.
+
+import Foundation
+
+public typealias SyncStamp = Int64
+
+struct SyncMeta: Codable, Sendable, Equatable {
+    var stamps: [UUID: SyncStamp] = [:]
+    var deleted: [UUID: SyncStamp] = [:]
+}
+
+/// What a device has: the time of every live record and every deletion.
+public struct SyncManifest: Codable, Sendable, Equatable {
+    public var live: [UUID: SyncStamp] = [:]
+    public var deleted: [UUID: SyncStamp] = [:]
+    public init() {}
+}
+
+/// Records one device sends another.
+public struct SyncBundle: Codable, Sendable, Equatable {
+    public var courses: [Course] = []
+    public var classes: [ClassGroup] = []
+    public var students: [Student] = []
+    public var enrollments: [Enrollment] = []
+    public var questionSets: [QuestionSet] = []
+    public var sessions: [Session] = []
+    public var merges: [MergeRecord] = []
+    public var stamps: [UUID: SyncStamp] = [:]
+    public var deleted: [UUID: SyncStamp] = [:]
+
+    public init() {}
+
+    public var isEmpty: Bool { stamps.isEmpty && deleted.isEmpty }
+    /// Records added or changed plus deletions.
+    public var count: Int { stamps.count + deleted.count }
+}
+
+public enum SyncClock {
+    public static func now() -> SyncStamp { SyncStamp((Date().timeIntervalSince1970 * 1000).rounded()) }
+}
+
+extension Library {
+    var sync: SyncMeta {
+        get { syncMeta ?? SyncMeta() }
+        set { syncMeta = newValue }
+    }
+
+    /// Unstamped records (from before syncing, or never changed) count as oldest.
+    func stamp(of id: UUID) -> SyncStamp? {
+        if let s = sync.stamps[id] { return s }
+        if let d = sync.deleted[id] { return d }
+        return allIds.contains(id) ? 0 : nil
+    }
+
+    private var allIds: Set<UUID> {
+        var ids = Set<UUID>()
+        courses.forEach { ids.insert($0.id) }
+        classes.forEach { ids.insert($0.id) }
+        students.forEach { ids.insert($0.id) }
+        enrollments.forEach { ids.insert($0.id) }
+        questionSets.forEach { ids.insert($0.id) }
+        sessions.forEach { ids.insert($0.id) }
+        merges.forEach { ids.insert($0.id) }
+        return ids
+    }
+
+    /// After a local change: stamp new and changed records, and remember removed ones as deleted.
+    public mutating func stampChanges(from old: Library, at now: SyncStamp = SyncClock.now()) {
+        var meta = sync
+        func diff<T: Identifiable & Equatable>(_ before: [T], _ after: [T]) where T.ID == UUID {
+            var was = [UUID: T](minimumCapacity: before.count)
+            for r in before { was[r.id] = r }
+            for r in after {
+                if was.removeValue(forKey: r.id) != r {
+                    meta.stamps[r.id] = now
+                    meta.deleted[r.id] = nil
+                }
+            }
+            for id in was.keys {
+                meta.stamps[id] = nil
+                meta.deleted[id] = now
+            }
+        }
+        diff(old.courses, courses)
+        diff(old.classes, classes)
+        diff(old.students, students)
+        diff(old.enrollments, enrollments)
+        diff(old.questionSets, questionSets)
+        diff(old.sessions, sessions)
+        diff(old.merges, merges)
+        sync = meta
+    }
+
+    public func manifest() -> SyncManifest {
+        var m = SyncManifest()
+        for id in allIds { m.live[id] = sync.stamps[id] ?? 0 }
+        m.deleted = sync.deleted
+        return m
+    }
+
+    /// The records and deletions the peer with this manifest is missing or has older.
+    public func changes(for peer: SyncManifest) -> SyncBundle {
+        var b = SyncBundle()
+        func newer(_ id: UUID) -> Bool {
+            guard let mine = stamp(of: id) else { return false }
+            guard let theirs = peer.live[id] ?? peer.deleted[id] else { return true }
+            return mine > theirs
+        }
+        func pick<T: Identifiable>(_ records: [T]) -> [T] where T.ID == UUID {
+            let out = records.filter { newer($0.id) }
+            for r in out { b.stamps[r.id] = sync.stamps[r.id] ?? 0 }
+            return out
+        }
+        b.courses = pick(courses)
+        b.classes = pick(classes)
+        b.students = pick(students)
+        b.enrollments = pick(enrollments)
+        b.questionSets = pick(questionSets)
+        b.sessions = pick(sessions)
+        b.merges = pick(merges)
+        // Only tell the peer about deletions of records it still has.
+        for (id, t) in sync.deleted {
+            if let theirs = peer.live[id], t > theirs { b.deleted[id] = t }
+        }
+        return b
+    }
+
+    /// Take the newer version of every record in the bundle. Returns how many records changed here.
+    @discardableResult
+    public mutating func merge(_ b: SyncBundle) -> Int {
+        var meta = sync
+        var ids = allIds
+        var changed = 0
+        func upsert<T: Identifiable>(_ incoming: [T], into list: inout [T]) where T.ID == UUID {
+            for r in incoming {
+                let t = b.stamps[r.id] ?? 0
+                let mine = meta.stamps[r.id] ?? meta.deleted[r.id] ?? (ids.contains(r.id) ? 0 : nil)
+                if let mine, mine >= t { continue }
+                if let i = list.firstIndex(where: { $0.id == r.id }) { list[i] = r } else { list.append(r) }
+                ids.insert(r.id)
+                meta.stamps[r.id] = t
+                meta.deleted[r.id] = nil
+                changed += 1
+            }
+        }
+        upsert(b.courses, into: &courses)
+        upsert(b.classes, into: &classes)
+        upsert(b.students, into: &students)
+        upsert(b.enrollments, into: &enrollments)
+        upsert(b.questionSets, into: &questionSets)
+        upsert(b.sessions, into: &sessions)
+        upsert(b.merges, into: &merges)
+        for (id, t) in b.deleted {
+            if ids.contains(id) {
+                // Deleting wins only over an older version.
+                guard (meta.stamps[id] ?? 0) < t else { continue }
+                courses.removeAll { $0.id == id }
+                classes.removeAll { $0.id == id }
+                students.removeAll { $0.id == id }
+                enrollments.removeAll { $0.id == id }
+                questionSets.removeAll { $0.id == id }
+                sessions.removeAll { $0.id == id }
+                merges.removeAll { $0.id == id }
+                ids.remove(id)
+                meta.stamps[id] = nil
+                meta.deleted[id] = t
+                changed += 1
+            } else {
+                meta.deleted[id] = max(meta.deleted[id] ?? t, t)
+            }
+        }
+        sync = meta
+        return changed
+    }
+}
+
+// MARK: Sending over the link
+
+/// The kinds of thing devices swap while syncing.
+public enum SyncMessage: Equatable, Sendable {
+    /// "Here's what I have; send me what I'm missing." With `replyWithManifest`, also "and tell me what you have".
+    case manifest(SyncManifest, replyWithManifest: Bool)
+    case bundle(SyncBundle)
+
+    public func encoded() throws -> Data {
+        // Exact dates (not ISO 8601 seconds), so a record arrives identical to how it left.
+        let enc = JSONEncoder()
+        let kind: UInt8
+        let json: Data
+        switch self {
+        case let .manifest(m, reply):
+            kind = reply ? 2 : 1
+            json = try enc.encode(m)
+        case let .bundle(b):
+            kind = 3
+            json = try enc.encode(b)
+        }
+        return Data([kind]) + (try (json as NSData).compressed(using: .zlib) as Data)
+    }
+
+    public init(_ data: Data) throws {
+        guard let kind = data.first else { throw CocoaError(.coderReadCorrupt) }
+        let json = try (data.dropFirst() as NSData).decompressed(using: .zlib) as Data
+        let dec = JSONDecoder()
+        switch kind {
+        case 1, 2: self = .manifest(try dec.decode(SyncManifest.self, from: json), replyWithManifest: kind == 2)
+        case 3: self = .bundle(try dec.decode(SyncBundle.self, from: json))
+        default: throw CocoaError(.coderReadCorrupt)
+        }
+    }
+}
+
+/// Splits sync messages into link-sized chunks and puts them back together.
+/// Chunk: [3][message id][index: UInt32][total: UInt32][bytes]. The link delivers chunks in order.
+public struct SyncChunker: Sendable {
+    public static let headerSize = 10
+    private var outgoing: [(id: UInt8, data: Data, next: Int, total: Int, size: Int)] = []
+    private var nextId: UInt8 = 0
+    private var incoming: (id: UInt8, total: Int, data: Data, next: Int)?
+
+    public init() {}
+
+    public var hasOutgoing: Bool { !outgoing.isEmpty }
+
+    public mutating func send(_ message: Data) {
+        nextId &+= 1
+        outgoing.append((nextId, message, 0, 0, 0))
+    }
+
+    /// The next chunk, no longer than `maxLength` bytes, or nil when nothing is waiting.
+    public mutating func nextChunk(maxLength: Int) -> Data? {
+        guard var m = outgoing.first else { return nil }
+        if m.next == 0 {
+            // Fix the chunk size for this message when it starts.
+            m.size = max(1, maxLength - Self.headerSize)
+            m.total = max(1, (m.data.count + m.size - 1) / m.size)
+        }
+        let start = m.data.startIndex + m.next * m.size
+        let piece = m.data[start..<min(m.data.endIndex, start + m.size)]
+        var d = Data([3, m.id])
+        withUnsafeBytes(of: UInt32(m.next).bigEndian) { d.append(contentsOf: $0) }
+        withUnsafeBytes(of: UInt32(m.total).bigEndian) { d.append(contentsOf: $0) }
+        d.append(piece)
+        m.next += 1
+        if m.next >= m.total { outgoing.removeFirst() } else { outgoing[0] = m }
+        return d
+    }
+
+    public static func isChunk(_ data: Data) -> Bool { data.first == 3 && data.count >= headerSize }
+
+    /// Feed one chunk; returns a whole message when its last chunk arrives.
+    public mutating func receive(_ chunk: Data) -> Data? {
+        let b = [UInt8](chunk)
+        guard b.count >= Self.headerSize, b[0] == 3 else { return nil }
+        let id = b[1]
+        let index = Int(b[2...5].reduce(UInt32(0)) { $0 << 8 | UInt32($1) })
+        let total = Int(b[6...9].reduce(UInt32(0)) { $0 << 8 | UInt32($1) })
+        if index == 0 { incoming = (id, total, Data(), 0) }
+        guard var m = incoming, m.id == id, m.next == index, m.total == total else {
+            incoming = nil // something was lost: drop this message
+            return nil
+        }
+        m.data.append(contentsOf: b[Self.headerSize...])
+        m.next += 1
+        if m.next == m.total {
+            incoming = nil
+            return m.data
+        }
+        incoming = m
+        return nil
+    }
+}

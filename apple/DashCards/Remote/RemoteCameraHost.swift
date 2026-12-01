@@ -27,6 +27,8 @@ final class RemoteCameraHost: NSObject {
 
     /// Reads from the phone, timed on arrival (SessionController.now() clock).
     var onReads: (([(card: Int, answer: Int)], Double) -> Void)?
+    /// Courses, quizzes and results sync with the phone while it's connected.
+    let sync = SyncLink()
 
     private var manager: CBPeripheralManager?
     private var toCamera: CBMutableCharacteristic?
@@ -45,7 +47,15 @@ final class RemoteCameraHost: NSObject {
         }
         super.init()
         save()
+        sync.sendChunk = { [weak self] chunk in
+            guard let self, let manager = self.manager, let toCamera = self.toCamera, let camera = self.camera else { return false }
+            return manager.updateValue(self.code.seal(chunk), for: toCamera, onSubscribedCentrals: [camera])
+        }
+        sync.maxChunk = { [weak self] in (self?.camera?.maximumUpdateValueLength ?? 182) - 28 }
+        sync.mayRun = { [weak self] in !(self?.status.active ?? false) }
     }
+
+    func attach(_ store: LibraryStore) { sync.attach(store) }
 
     var isConnected: Bool { if case .connected = state { true } else { false } }
 
@@ -62,6 +72,7 @@ final class RemoteCameraHost: NSObject {
         camera = nil
         subscribers = []
         state = .off
+        sync.didDisconnect()
     }
 
     /// A new code: phones paired with the old one can no longer connect.
@@ -85,6 +96,7 @@ final class RemoteCameraHost: NSObject {
         guard s != status else { return }
         status = s
         sendStatus()
+        if !s.active { sync.pump() } // syncing waits while a question is open
     }
 
     private func save() {
@@ -113,12 +125,18 @@ final class RemoteCameraHost: NSObject {
 
     private func handle(_ data: Data, from central: CBCentral) {
         // Anything not sealed with this code's key is ignored.
-        guard let plain = code.open(data), let msg = CameraMessage(plain) else { return }
+        guard let plain = code.open(data) else { return }
+        if SyncChunker.isChunk(plain) {
+            if central.identifier == camera?.identifier { sync.receive(plain) }
+            return
+        }
+        guard let msg = CameraMessage(plain) else { return }
         switch msg {
         case let .hello(name):
             camera = central
             state = .connected(name: name.isEmpty ? "Phone" : name)
             sendStatus()
+            sync.didConnect()
         case let .frame(reads, fps):
             guard central.identifier == camera?.identifier else { return }
             self.fps = fps
@@ -177,6 +195,7 @@ extension RemoteCameraHost: CBPeripheralManagerDelegate {
                 cardsInView = 0
                 fps = 0
                 state = .waiting
+                sync.didDisconnect()
             }
         }
     }
@@ -206,6 +225,7 @@ extension RemoteCameraHost: CBPeripheralManagerDelegate {
                 pendingStatus = false
                 sendStatus()
             }
+            sync.pump()
         }
     }
 }

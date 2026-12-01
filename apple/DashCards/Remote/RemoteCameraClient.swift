@@ -28,6 +28,8 @@ final class RemoteCameraClient: NSObject {
     private(set) var status = HostStatus()
     /// Host sends a new status: apply it to the camera.
     var onStatus: ((HostStatus) -> Void)?
+    /// Courses, quizzes and results sync with the host while connected.
+    let sync = SyncLink()
 
     private var manager: CBCentralManager?
     private var peripheral: CBPeripheral?
@@ -36,6 +38,14 @@ final class RemoteCameraClient: NSObject {
 
     override init() {
         super.init()
+        sync.sendChunk = { [weak self] chunk in
+            guard let self, let peripheral = self.peripheral, let toHost = self.toHost, let code = self.code,
+                  peripheral.canSendWriteWithoutResponse else { return false }
+            peripheral.writeValue(code.seal(chunk), for: toHost, type: .withoutResponse)
+            return true
+        }
+        sync.maxChunk = { [weak self] in (self?.peripheral?.maximumWriteValueLength(for: .withoutResponse) ?? 182) - 28 }
+        sync.mayRun = { [weak self] in !(self?.status.active ?? false) }
         if let data = UserDefaults.standard.data(forKey: Self.codeKey), let saved = try? JSONDecoder().decode(PairingCode.self, from: data) {
             code = saved
         }
@@ -46,7 +56,10 @@ final class RemoteCameraClient: NSObject {
         if manager == nil { manager = CBCentralManager(delegate: self, queue: .main) } else { scan() }
     }
 
+    func attach(_ store: LibraryStore) { sync.attach(store) }
+
     func stop() {
+        sync.didDisconnect()
         if let peripheral { manager?.cancelPeripheralConnection(peripheral) }
         manager?.stopScan()
         manager = nil
@@ -87,6 +100,7 @@ final class RemoteCameraClient: NSObject {
     }
 
     private func disconnect() {
+        sync.didDisconnect()
         if let peripheral { manager?.cancelPeripheralConnection(peripheral) }
         manager?.stopScan()
         peripheral = nil
@@ -155,10 +169,12 @@ extension RemoteCameraClient: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     private func lost() {
+        sync.didDisconnect()
         peripheral = nil
         toHost = nil
         status = HostStatus()
         onStatus?(status)
+        state = .searching
         scan()
         if code == nil { state = .unpaired }
     }
@@ -186,11 +202,25 @@ extension RemoteCameraClient: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
-            guard let v = characteristic.value, let plain = code?.open(v), let s = HostStatus(plain), s.accepted || state != .connected else { return }
+            guard let v = characteristic.value, let plain = code?.open(v) else { return }
+            if SyncChunker.isChunk(plain) {
+                sync.receive(plain)
+                return
+            }
+            guard let s = HostStatus(plain), s.accepted || state != .connected else { return }
+            let wasActive = status.active
             status = s
-            if s.accepted { state = .connected }
+            if s.accepted && state != .connected {
+                state = .connected
+                sync.didConnect()
+            }
+            if wasActive && !s.active { sync.pump() } // syncing waits while a question is open
             onStatus?(s)
         }
+    }
+
+    nonisolated func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        MainActor.assumeIsolated { sync.pump() }
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {

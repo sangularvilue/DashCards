@@ -23,8 +23,22 @@ struct CoursesView: View {
                                 LabeledContent(cls.name, value: "\(lib.roster(cls.id).count) students")
                             }
                         }
+                        ForEach(lib.questionSets(in: course.id)) { set in
+                            NavigationLink(value: Route.questionSet(set.id)) {
+                                LabeledContent {
+                                    Text("\(set.questions.count) questions")
+                                } label: {
+                                    Label(set.name, systemImage: "list.bullet.rectangle")
+                                }
+                            }
+                        }
+                        Button {
+                            if let set = store.update({ $0.addQuestionSet(to: course.id, name: "Quiz \(lib.questionSets(in: course.id).count + 1)") }) {
+                                path.append(Route.questionSet(set.id))
+                            }
+                        } label: { Label("New quiz", systemImage: "plus") }
                         NavigationLink(value: Route.course(course.id)) {
-                            Label("Questions and classes", systemImage: "list.bullet.rectangle")
+                            Label("Course settings and classes", systemImage: "gearshape")
                         }
                     } header: {
                         Text(course.name).font(.headline)
@@ -36,7 +50,7 @@ struct CoursesView: View {
                     ContentUnavailableView {
                         Label("No courses yet", systemImage: "books.vertical")
                     } description: {
-                        Text("A course (like Latin II) holds your questions. Each class period of it has its own roster.")
+                        Text("A course (like Latin II) holds your quizzes. Each class period of it has its own roster.")
                     } actions: {
                         Button("New course") { showNew = true }.buttonStyle(.borderedProminent)
                         Button("Try it with sample data") { store.replace(with: .sample()) }
@@ -108,6 +122,7 @@ struct CourseDetailView: View {
     let courseId: UUID
     @State private var showAddClass = false
     @State private var confirmDelete = false
+    @State private var openSet: UUID?
 
     var body: some View {
         let lib = store.library
@@ -137,9 +152,9 @@ struct CourseDetailView: View {
                         store.update { l in idx.forEach { l.deleteQuestionSet(sets[$0].id) } }
                     }
                     Button {
-                        store.update { $0.addQuestionSet(to: courseId, name: "Question set \(lib.questionSets(in: courseId).count + 1)") }
-                    } label: { Label("New question set", systemImage: "plus") }
-                } header: { Text("Questions") } footer: { Text("Every class of this course can use these.") }
+                        openSet = store.update { $0.addQuestionSet(to: courseId, name: "Quiz \(lib.questionSets(in: courseId).count + 1)") }?.id
+                    } label: { Label("New quiz", systemImage: "plus") }
+                } header: { Text("Quizzes") } footer: { Text("Every class of this course can use these.") }
                 Section {
                     Button("Delete course", role: .destructive) { confirmDelete = true }
                 }
@@ -147,6 +162,7 @@ struct CourseDetailView: View {
             .formStyle(.grouped)
             .navigationTitle(course.name)
             .sheet(isPresented: $showAddClass) { AddClassSheet(courseId: courseId) }
+            .navigationDestination(item: $openSet) { QuestionSetEditor(setId: $0) }
             .confirmationDialog("Delete \(course.name), its classes, questions and history?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     dismiss()

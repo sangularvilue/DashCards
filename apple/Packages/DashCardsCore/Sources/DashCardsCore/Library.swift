@@ -152,6 +152,9 @@ public struct Library: Codable, Sendable {
     public var questionSets: [QuestionSet] = []
     public var sessions: [Session] = []
     public var merges: [MergeRecord] = []
+    /// When each record last changed, for syncing between devices (see LibrarySync.swift).
+    /// Optional so libraries saved before syncing existed still load.
+    var syncMeta: SyncMeta?
 
     public init() {}
 

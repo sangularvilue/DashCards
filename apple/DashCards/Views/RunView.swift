@@ -73,6 +73,7 @@ struct SessionSetupView: View {
     @AppStorage("run.game") private var game = false
     @AppStorage("run.speed") private var speedBonus = false
     @AppStorage("run.mode") private var mode = ScanMode.sweep.rawValue
+    @State private var editingSet: UUID?
 
     var body: some View {
         let lib = store.library
@@ -88,6 +89,8 @@ struct SessionSetupView: View {
                 }
             }
             if lib.classes.isEmpty {
+                // A phone that's only the camera for a Mac doesn't need any courses of its own.
+                PhoneCameraSection()
                 Section {
                     ContentUnavailableView("Add a course first", systemImage: "books.vertical", description: Text("Under Courses, create a course, paste in your students' names, and add some questions."))
                 }
@@ -100,9 +103,22 @@ struct SessionSetupView: View {
                             }
                         }
                     }
-                    Picker("Questions", selection: Binding(get: { set?.id.uuidString ?? "" }, set: { setId = $0 })) {
-                        if sets.isEmpty { Text("No question sets in this course").tag("") }
+                    Picker("Quiz", selection: Binding(get: { set?.id.uuidString ?? "" }, set: { setId = $0 })) {
+                        if sets.isEmpty { Text("No quizzes in this course yet").tag("") }
                         ForEach(sets) { s in Text("\(s.name) (\(s.questions.count))").tag(s.id.uuidString) }
+                    }
+                    if let set {
+                        Button { editingSet = set.id } label: {
+                            Label(set.questions.isEmpty ? "Add questions to \(set.name)" : "Edit \(set.name)", systemImage: "square.and.pencil")
+                        }
+                    }
+                    if let cls {
+                        Button {
+                            if let new = store.update({ $0.addQuestionSet(to: cls.courseId, name: "Quiz \(sets.count + 1)") }) {
+                                setId = new.id.uuidString
+                                editingSet = new.id
+                            }
+                        } label: { Label("Write a new quiz", systemImage: "plus") }
                     }
                 }
                 Section {
@@ -115,13 +131,17 @@ struct SessionSetupView: View {
                         ForEach([10, 15, 20, 30, 45, 60, 90], id: \.self) { Text("\($0) seconds").tag($0) }
                     }
                     Toggle("Game mode (scores on the projector)", isOn: $game)
-                    Toggle("Bonus for answering fast", isOn: $speedBonus).disabled(!game || timerSec == 0)
+                    Toggle("Bonus for answering fast", isOn: Binding(get: { speedBonus && timerSec > 0 }, set: { on in
+                        speedBonus = on
+                        // The bonus is measured against the countdown, so it needs one.
+                        if on && timerSec == 0 { timerSec = 20 }
+                    }))
+                    .disabled(!game)
                 } footer: {
                     Text(mode == ScanMode.sweep.rawValue
                          ? "Point the phone at the class and move it slowly across the room. Each card counts after a few clear frames."
                          : "Put the device on a stand facing the class. A card counts once it's held steady for half a second.")
                 }
-                PhoneCameraSection()
                 Section {
                     Button {
                         guard let cls, let set else { return }
@@ -137,8 +157,18 @@ struct SessionSetupView: View {
                     ProjectorHint()
                 }
             }
+            if !lib.classes.isEmpty { PhoneCameraSection() }
         }
         .formStyle(.grouped)
+        .sheet(item: $editingSet) { id in
+            NavigationStack {
+                QuestionSetEditor(setId: id)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { editingSet = nil } } }
+            }
+            #if os(macOS)
+            .frame(minWidth: 600, minHeight: 560)
+            #endif
+        }
     }
 }
 
@@ -185,7 +215,7 @@ struct PhoneCameraSection: View {
         Section {
             if UIDevice.current.userInterfaceIdiom == .phone {
                 Button { beCamera = true } label: {
-                    Label("Be the camera for a Mac or iPad", systemImage: "camera.viewfinder")
+                    Label("Connect to a Mac or iPad", systemImage: "camera.viewfinder")
                 }
             }
             DisclosureGroup("Use an iPhone as this device's camera", isExpanded: $showHost) {
@@ -194,10 +224,14 @@ struct PhoneCameraSection: View {
         } header: {
             Text("Phone camera")
         } footer: {
-            Text("A phone can read the cards and send only card numbers and answers over Bluetooth to the device running the session.")
+            Text("Connected over Bluetooth, the phone is the camera for the device running the session: it sends only card numbers and answers. Courses, quizzes and results also sync both ways, with no server.")
         }
         .fullScreenCover(isPresented: $beCamera) { BeCameraView() }
         .onAppear { if host.isConnected { showHost = true } }
         #endif
     }
+}
+
+extension UUID: @retroactive Identifiable {
+    public var id: UUID { self }
 }

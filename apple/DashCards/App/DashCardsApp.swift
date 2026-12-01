@@ -16,6 +16,7 @@ struct DashCardsApp: App {
                 .environment(store)
                 .environment(scanner)
                 .environment(remoteHost)
+                .onAppear { remoteHost.attach(store) }
         }
         #if os(macOS)
         // On a Mac the projector view is its own window: drag it to the projector and make it full screen.

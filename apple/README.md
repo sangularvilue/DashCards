@@ -38,7 +38,7 @@ Pick an iPhone, iPad or "My Mac" and run. Signing uses team 7722S99HXA; the bund
 ## Not yet
 
 - **Encrypted backups** compatible with the web app.
-- **Sync between devices.**
+- **Two students given the same card on different devices** both keep it after syncing; the class page shows the clash to fix by hand.
 
 ## Phone as the camera (Bluetooth)
 
@@ -56,6 +56,16 @@ The Mac (or an iPad) runs the session and the projector; an iPhone held by the t
   - No video and no names cross the link.
 - **Security:** the QR code holds a 256-bit key. Every message both ways is sealed with it (ChaChaPoly), so a nearby device can't read answers or send fake ones.
 - **Wire format:** `Packages/DashCardsCore/Sources/DashCardsCore/RemoteLink.swift`, with tests.
+
+## Sync between devices, with no server
+
+While the phone and the Mac (or iPad) are connected, their libraries sync both ways over the same sealed Bluetooth link: courses, classes, students, quizzes, merges and session results.
+
+- **How:** every record has an ID, and the library remembers when each record last changed and when deleted ones were deleted. On connecting, each device sends a manifest (ID → time). The other sends back only what's missing or older, and each keeps the newer version of every record. A delete wins over an older edit and loses to a newer one.
+- **When:** on every connection, and a few seconds after any change while connected. It pauses while a question is open, so card reads stay quick.
+- **Size:** messages are compressed JSON split into Bluetooth-sized chunks. After the first sync, only changes travel.
+- **Code:** `Packages/DashCardsCore/Sources/DashCardsCore/LibrarySync.swift`, with tests.
+- **Later:** an optional paid DashCards+ cloud sync could use the same manifests and bundles. Not built.
 - **Web app:** not linked yet. Chrome's Web Bluetooth can only be a central, so a phone running the native app can't send to it this way.
 
 ## Card reader

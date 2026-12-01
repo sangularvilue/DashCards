@@ -44,12 +44,15 @@ struct RemoteCameraPanel: View {
                     Label(why, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 case .waiting:
                     Text("Use an iPhone as the camera").font(.headline)
-                    Text("Open DashCards on the iPhone, tap “Be the camera”, and point it at this code. It connects by itself, and reconnects next time without the code.")
+                    Text("Open DashCards on the iPhone, tap “Connect to a Mac or iPad”, and point it at this code. It connects by itself, reconnects next time without the code, and syncs your courses, quizzes and results both ways.")
                         .font(.callout).foregroundStyle(.secondary)
                 case .connected(let name):
                     Label("\(name) is the camera", systemImage: "iphone.gen3.radiowaves.left.and.right").font(.headline).foregroundStyle(.green)
                     Text("The phone reads the cards and sends only card numbers and answers. No video comes to this device.")
                         .font(.callout).foregroundStyle(.secondary)
+                    if let sync = host.sync.summary {
+                        Label(sync, systemImage: "arrow.triangle.2.circlepath").font(.callout)
+                    }
                 }
                 Button("New code…") { confirmNewCode = true }.font(.caption)
             }
@@ -77,7 +80,7 @@ struct RemoteCameraStatus: View {
                         .monospacedDigit().foregroundStyle(.secondary)
                 } else {
                     Text("The phone disconnected").font(.headline)
-                    Text("Open DashCards on the phone and tap “Be the camera”. It reconnects by itself.").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text("Open DashCards on the phone and tap “Connect to a Mac or iPad”. It reconnects by itself.").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
             }
             .padding()

@@ -3,11 +3,13 @@ import Observation
 import DashCardsCore
 
 /// The teacher's data, kept in memory and saved as JSON in Application Support.
-/// Nothing leaves the device.
+/// It leaves the device only to sync with the teacher's own devices over Bluetooth.
 @MainActor @Observable
 final class LibraryStore {
     private(set) var library = Library()
     var lastError: String?
+    /// Told about every change made on this device (so a connected device can sync it).
+    @ObservationIgnored var localChangeHandlers = [UUID: () -> Void]()
     private let url: URL
     private var saveTask: Task<Void, Never>?
 
@@ -28,8 +30,10 @@ final class LibraryStore {
     @discardableResult
     func update<T>(_ change: (inout Library) throws -> T) -> T? {
         do {
+            let old = library
             let result = try change(&library)
-            scheduleSave()
+            library.stampChanges(from: old)
+            changed()
             lastError = nil
             return result
         } catch {
@@ -39,8 +43,22 @@ final class LibraryStore {
     }
 
     func replace(with lib: Library) {
+        let old = library
         library = lib
+        library.stampChanges(from: old)
+        changed()
+    }
+
+    /// Records from another of the teacher's devices. Returns how many changed here.
+    func mergeRemote(_ bundle: SyncBundle) -> Int {
+        let n = library.merge(bundle)
+        if n > 0 { scheduleSave() }
+        return n
+    }
+
+    private func changed() {
         scheduleSave()
+        localChangeHandlers.values.forEach { $0() }
     }
 
     private func scheduleSave() {
