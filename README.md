@@ -89,3 +89,7 @@ The end-to-end test drives the real app in Chromium with the fake webcam:
 - **The projector window must be opened from the teacher page** in the same browser.
 - **Data lives in one browser on one computer.** Moving it means backup and restore.
 - **Reading speed on phones hasn't been measured.** Frames are processed at up to 2560 px.
+
+## License
+
+DashCards is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License](LICENSE), version 3 or (at your option) any later version. If you run a modified version for others over a network, you must offer them its source code.

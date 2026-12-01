@@ -23,6 +23,9 @@ export function Landing() {
         </a>
       </div>
       <p class="small muted">Tip: bookmark the teacher page on your laptop. On the phone, you'll normally open the camera page by scanning the pairing code the laptop shows.</p>
+      <p class="small muted">
+        DashCards is free software under the GNU AGPL-3.0. <a href="https://github.com/sangularvilue/DashCards">Source code</a>
+      </p>
     </div>
   );
 }
