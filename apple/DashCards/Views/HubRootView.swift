@@ -37,6 +37,7 @@ struct HubRootView: View {
         #if os(macOS)
         .frame(minWidth: 960, minHeight: 640)
         #endif
+        .backupFlows(saving: Bindable(BackupMenu.shared).saving, restoring: Bindable(BackupMenu.shared).restoring)
         .onChange(of: welcomeDone) { _, isDone in
             if isDone {
                 showWelcome = false

@@ -52,6 +52,9 @@ struct DashCardsApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { updater.checkForUpdates(nil) }
+                Divider()
+                Button("Save Backup…") { BackupMenu.shared.saving = true }
+                Button("Restore Backup…") { BackupMenu.shared.restoring = true }
             }
         }
         #endif

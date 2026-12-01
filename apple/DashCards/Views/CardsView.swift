@@ -8,9 +8,7 @@ struct CardsView: View {
     @State private var count = 30
     @State private var size = CardPDF.Size.standard
     @State private var importing = false
-    @State private var confirmRestore: Library?
     @State private var savingBackup = false
-    @State private var lockedFile: Data?
     @State private var unifyResult: String?
 
     var body: some View {
@@ -55,10 +53,10 @@ struct CardsView: View {
                     }
                 }
                 Section {
-                    Button { savingBackup = true } label: { Label("Save an encrypted backup…", systemImage: "lock.doc") }
+                    Button { savingBackup = true } label: { Label("Save a backup…", systemImage: "lock.doc") }
                     Button { importing = true } label: { Label("Restore or import a backup…", systemImage: "arrow.counterclockwise") }
                 } header: { Text("Backup") } footer: {
-                    Text("Your classes, quizzes and results live on your own devices. A backup is locked with a passphrase you choose, so it's safe to keep in iCloud Drive, Google Drive or email. Without the passphrase nobody, including you, can open it.")
+                    Text("Your classes, quizzes and results live on your own devices. Lock a backup with a passphrase and it's safe to keep in iCloud Drive, Google Drive or email: without the passphrase nobody, including you, can open it. Also in the DashCards menu.")
                 }
             }
             .formStyle(.grouped)
@@ -66,36 +64,7 @@ struct CardsView: View {
             .alert("One card per student", isPresented: Binding(get: { unifyResult != nil }, set: { if !$0 { unifyResult = nil } })) {
                 Button("OK") { unifyResult = nil }
             } message: { Text(unifyResult ?? "") }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-                guard case .success(let url) = result else { return }
-                let ok = url.startAccessingSecurityScopedResource()
-                defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                guard let data = try? Data(contentsOf: url) else { store.lastError = "Couldn't read that file."; return }
-                if Backup.isEncrypted(data) {
-                    lockedFile = data
-                } else {
-                    do { confirmRestore = try Backup.open(data, passphrase: nil) } catch { store.lastError = error.localizedDescription }
-                }
-            }
-            .confirmationDialog("Bring in this backup?", isPresented: Binding(get: { confirmRestore != nil }, set: { if !$0 { confirmRestore = nil } }), titleVisibility: .visible) {
-                Button("Add it to what's here") {
-                    if let lib = confirmRestore, let r = store.update({ $0.importBackup(lib) }) {
-                        store.notice = "Imported \(r.records) change\(r.records == 1 ? "" : "s"). Where both had the same item, the newer one was kept."
-                            + (r.cardChanges.isEmpty ? "" : " " + LibraryStore.describe(r.cardChanges, why: "Some cards clashed, so"))
-                    }
-                    confirmRestore = nil
-                }
-                Button("Replace everything on this device", role: .destructive) { if let lib = confirmRestore { store.replace(with: lib) }; confirmRestore = nil }
-            } message: {
-                Text("Adding keeps everything here and brings in what's new from the backup. Replacing makes this device match the backup exactly.")
-            }
-            .sheet(isPresented: $savingBackup) { SaveBackupSheet() }
-            .sheet(item: Binding(get: { lockedFile.map(LockedFile.init) }, set: { if $0 == nil { lockedFile = nil } })) { file in
-                UnlockBackupSheet(data: file.data) { lib in
-                    lockedFile = nil
-                    confirmRestore = lib
-                }
-            }
+            .backupFlows(saving: $savingBackup, restoring: $importing)
         }
     }
 
@@ -125,70 +94,9 @@ struct CardThumbnail: View {
     }
 }
 
-private struct LockedFile: Identifiable {
+struct LockedFile: Identifiable {
     let data: Data
     var id: Int { data.hashValue }
-}
-
-/// Choose a passphrase, then save or share the sealed backup.
-struct SaveBackupSheet: View {
-    @Environment(LibraryStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State private var pass = ""
-    @State private var again = ""
-    @State private var file: URL?
-    @State private var working = false
-    @State private var error: String?
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                if let file {
-                    Section {
-                        Label("Backup ready", systemImage: "checkmark.circle").foregroundStyle(Theme.right)
-                        ShareLink(item: file) { Label("Save or share it", systemImage: "square.and.arrow.up") }
-                    } footer: {
-                        Text("Keep the passphrase somewhere safe, like a password manager. It can't be recovered.")
-                    }
-                } else {
-                    Section {
-                        SecureField("Passphrase (at least 8 characters)", text: $pass)
-                        SecureField("Type it again", text: $again)
-                        if !again.isEmpty && pass != again { Text("The two don't match.").foregroundStyle(Theme.wrong) }
-                        if let error { Text(error).foregroundStyle(Theme.wrong) }
-                    } footer: {
-                        Text("You'll need this passphrase to open the backup. Nobody can open it without it, and it can't be reset.")
-                    }
-                    Section {
-                        Button(working ? "Locking…" : "Make the backup") { make() }
-                            .disabled(pass.count < 8 || pass != again || working)
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .navigationTitle("Encrypted backup")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-        #if os(macOS)
-        .frame(minWidth: 440, minHeight: 300)
-        #endif
-    }
-
-    private func make() {
-        working = true
-        let lib = store.library, pass = self.pass
-        Task.detached {
-            do {
-                let data = try Backup.seal(lib, passphrase: pass)
-                let url = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("DashCards backup \(Date().formatted(.iso8601.year().month().day())).json")
-                try data.write(to: url, options: .atomic)
-                await MainActor.run { file = url; working = false }
-            } catch {
-                await MainActor.run { self.error = error.localizedDescription; working = false }
-            }
-        }
-    }
 }
 
 /// Ask for the passphrase of an encrypted backup.
