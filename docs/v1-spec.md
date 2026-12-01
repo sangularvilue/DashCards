@@ -1,6 +1,6 @@
 # DashCards v1: decisions and spec
 
-Decisions confirmed with the product owner. The iOS-specific plan is in `ios/README.md`.
+Decisions confirmed with the product owner. The iOS-specific plan is in `apple/README.md`.
 
 ## Confirmed
 

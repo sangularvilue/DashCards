@@ -1,0 +1,358 @@
+// The teacher's data: courses, classes (periods of a course), students and
+// their enrollments, question sets and session history. See docs/v1-spec.md.
+
+import Foundation
+
+public struct Course: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var name: String
+    public var createdAt = Date()
+}
+
+/// One period or section of a course, e.g. "3rd Period" of "Latin II".
+public struct ClassGroup: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var courseId: UUID
+    public var name: String
+    public var createdAt = Date()
+}
+
+/// One real person, across all their classes.
+public struct Student: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var name: String
+}
+
+/// A student in a class, with the name as written for that class and their card.
+public struct Enrollment: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var classId: UUID
+    public var studentId: UUID
+    public var name: String
+    public var card: Int
+    /// Shown on the projector scoreboard instead of the name, if set.
+    public var nickname: String?
+    /// Removed from the class; kept so history still has their name.
+    public var archived = false
+}
+
+public struct Question: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var text: String
+    /// 2 to 4 options, shown as A-D.
+    public var options: [String]
+    /// Index of the correct option, or nil for opinion questions.
+    public var correct: Int?
+    public var tags: [String] = []
+
+    public init(id: UUID = UUID(), text: String, options: [String], correct: Int?, tags: [String] = []) {
+        self.id = id
+        self.text = text
+        self.options = options
+        self.correct = correct
+        self.tags = tags
+    }
+}
+
+public struct QuestionSet: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var courseId: UUID
+    public var name: String
+    public var questions: [Question] = []
+    public var createdAt = Date()
+    public var updatedAt = Date()
+}
+
+public struct StudentResponse: Codable, Hashable, Sendable {
+    public var enrollmentId: UUID
+    public var answer: Int
+    public var rtMs: Int
+    public var changes: Int
+    /// Entered or changed by the teacher by hand.
+    public var manual = false
+}
+
+public struct AskedQuestion: Codable, Hashable, Sendable {
+    /// Snapshot, so history survives later edits to the set.
+    public var question: Question
+    public var openedAt: Date
+    public var lockedAt: Date
+    public var timerSec: Int
+    /// Enrollments on the roster when the question was asked.
+    public var rosterIds: [UUID]
+    public var responses: [StudentResponse]
+}
+
+public struct Session: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var classId: UUID
+    public var setId: UUID
+    public var setName: String
+    public var startedAt = Date()
+    public var endedAt: Date?
+    public var game: Bool
+    public var speedBonus: Bool
+    public var asked: [AskedQuestion] = []
+}
+
+public struct MergeRecord: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var date = Date()
+    public var kept: UUID
+    /// The student that was folded into `kept`, so the merge can be undone.
+    public var removed: Student
+    public var movedEnrollments: [UUID]
+}
+
+public enum LibraryError: LocalizedError, Equatable {
+    case sameClass(className: String)
+    case cardsFull
+    case unknown
+
+    public var errorDescription: String? {
+        switch self {
+        case .sameClass(let c): "Both students are in \(c). Remove one of them from that class first, then merge."
+        case .cardsFull: "This class already uses all \(CodeFamily.standard.cardCount) cards."
+        case .unknown: "Something went wrong."
+        }
+    }
+}
+
+public struct Library: Codable, Sendable {
+    public var version = 1
+    public var courses: [Course] = []
+    public var classes: [ClassGroup] = []
+    public var students: [Student] = []
+    public var enrollments: [Enrollment] = []
+    public var questionSets: [QuestionSet] = []
+    public var sessions: [Session] = []
+    public var merges: [MergeRecord] = []
+
+    public init() {}
+
+    // MARK: Lookups
+
+    public func course(_ id: UUID) -> Course? { courses.first { $0.id == id } }
+    public func classGroup(_ id: UUID) -> ClassGroup? { classes.first { $0.id == id } }
+    public func student(_ id: UUID) -> Student? { students.first { $0.id == id } }
+    public func enrollment(_ id: UUID) -> Enrollment? { enrollments.first { $0.id == id } }
+
+    public func classes(in courseId: UUID) -> [ClassGroup] {
+        classes.filter { $0.courseId == courseId }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Active roster of a class, by card number.
+    public func roster(_ classId: UUID) -> [Enrollment] {
+        enrollments.filter { $0.classId == classId && !$0.archived }.sorted { $0.card < $1.card }
+    }
+
+    public func enrollments(of studentId: UUID) -> [Enrollment] {
+        enrollments.filter { $0.studentId == studentId && !$0.archived }
+    }
+
+    public func questionSets(in courseId: UUID) -> [QuestionSet] {
+        questionSets.filter { $0.courseId == courseId }.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// "3rd Period Latin II"
+    public func displayName(_ c: ClassGroup) -> String {
+        guard let course = course(c.courseId) else { return c.name }
+        return "\(c.name) \(course.name)"
+    }
+
+    // MARK: Courses and classes
+
+    /// Creates a course with its first class, and enrolls any pasted names in it.
+    @discardableResult
+    public mutating func addCourse(name: String, firstClassName: String, pastedNames: String = "") -> (Course, ClassGroup) {
+        let course = Course(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        courses.append(course)
+        let cls = addClass(to: course.id, name: firstClassName, pastedNames: pastedNames)
+        return (course, cls)
+    }
+
+    @discardableResult
+    public mutating func addClass(to courseId: UUID, name: String, pastedNames: String = "") -> ClassGroup {
+        let cls = ClassGroup(courseId: courseId, name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        classes.append(cls)
+        _ = try? enroll(names: Self.parseNames(pastedNames), in: cls.id)
+        return cls
+    }
+
+    public mutating func deleteCourse(_ id: UUID) {
+        let classIds = Set(classes.filter { $0.courseId == id }.map(\.id))
+        classes.removeAll { classIds.contains($0.id) }
+        enrollments.removeAll { classIds.contains($0.classId) }
+        sessions.removeAll { classIds.contains($0.classId) }
+        questionSets.removeAll { $0.courseId == id }
+        courses.removeAll { $0.id == id }
+        removeOrphanStudents()
+    }
+
+    public mutating func deleteClass(_ id: UUID) {
+        classes.removeAll { $0.id == id }
+        enrollments.removeAll { $0.classId == id }
+        sessions.removeAll { $0.classId == id }
+        removeOrphanStudents()
+    }
+
+    private mutating func removeOrphanStudents() {
+        let used = Set(enrollments.map(\.studentId))
+        students.removeAll { !used.contains($0.id) }
+    }
+
+    // MARK: Enrolling
+
+    /// One name per line; blank lines and surrounding spaces are ignored.
+    public static func parseNames(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    public func nextFreeCard(in classId: UUID, after used: Set<Int> = []) -> Int? {
+        let taken = Set(roster(classId).map(\.card)).union(used)
+        return (1...CodeFamily.standard.cardCount).first { !taken.contains($0) }
+    }
+
+    /// Adds new students (one per name) to a class with the next free cards.
+    @discardableResult
+    public mutating func enroll(names: [String], in classId: UUID) throws -> [Enrollment] {
+        var added = [Enrollment]()
+        for name in names {
+            guard let card = nextFreeCard(in: classId) else { throw LibraryError.cardsFull }
+            let s = Student(name: name)
+            students.append(s)
+            let e = Enrollment(classId: classId, studentId: s.id, name: name, card: card)
+            enrollments.append(e)
+            added.append(e)
+        }
+        return added
+    }
+
+    /// Adds an existing student to another class.
+    @discardableResult
+    public mutating func enroll(studentId: UUID, in classId: UUID, name: String? = nil) throws -> Enrollment {
+        if let existing = roster(classId).first(where: { $0.studentId == studentId }) { return existing }
+        guard let card = nextFreeCard(in: classId), let s = student(studentId) else { throw LibraryError.cardsFull }
+        let e = Enrollment(classId: classId, studentId: studentId, name: name ?? s.name, card: card)
+        enrollments.append(e)
+        return e
+    }
+
+    public mutating func updateEnrollment(_ e: Enrollment) {
+        guard let i = enrollments.firstIndex(where: { $0.id == e.id }) else { return }
+        enrollments[i] = e
+    }
+
+    /// Removes a student from a class but keeps their past answers.
+    public mutating func unenroll(_ enrollmentId: UUID) {
+        guard let i = enrollments.firstIndex(where: { $0.id == enrollmentId }) else { return }
+        enrollments[i].archived = true
+    }
+
+    // MARK: Finding and merging students
+
+    private static let nicknames: [String: Set<String>] = [
+        "william": ["will", "bill", "billy", "liam"], "robert": ["rob", "bob", "bobby", "robbie"],
+        "elizabeth": ["liz", "beth", "eliza", "lizzie", "betsy"], "katherine": ["kate", "katie", "kat", "kathy"],
+        "catherine": ["cate", "cathy", "kate"], "michael": ["mike", "mikey"], "james": ["jim", "jimmy", "jamie"],
+        "john": ["jack", "johnny"], "margaret": ["maggie", "meg", "peggy"], "thomas": ["tom", "tommy"],
+        "alexander": ["alex", "xander"], "alexandra": ["alex", "lexi"], "christopher": ["chris"],
+        "nicholas": ["nick"], "benjamin": ["ben"], "daniel": ["dan", "danny"], "joseph": ["joe", "joey"],
+        "matthew": ["matt"], "jonathan": ["jon"], "samuel": ["sam"], "samantha": ["sam"], "anthony": ["tony"],
+        "edward": ["ed", "eddie", "ned"], "theodore": ["theo", "ted"], "abigail": ["abby"], "rebecca": ["becca", "becky"],
+        "victoria": ["tori"], "isabella": ["bella", "izzy"], "josephine": ["josie"], "andrew": ["andy", "drew"],
+    ]
+
+    static func nameParts(_ name: String) -> (first: String, last: String) {
+        let parts = name.lowercased().split(whereSeparator: { !$0.isLetter && $0 != "'" && $0 != "-" }).map(String.init)
+        return (parts.first ?? "", parts.count > 1 ? parts.last! : "")
+    }
+
+    static func firstNamesMatch(_ a: String, _ b: String) -> Bool {
+        if a.isEmpty || b.isEmpty { return false }
+        if a == b || a.hasPrefix(b) || b.hasPrefix(a) { return true }
+        return nicknames[a]?.contains(b) == true || nicknames[b]?.contains(a) == true
+    }
+
+    /// Existing students who are probably the same person as `name` (same last
+    /// name, compatible first name). Never merges anything by itself.
+    public func likelyMatches(for name: String, excluding: Set<UUID> = []) -> [Student] {
+        let n = Self.nameParts(name)
+        return students.filter { s in
+            if excluding.contains(s.id) { return false }
+            let names = [s.name] + enrollments(of: s.id).map(\.name)
+            return names.contains { other in
+                let o = Self.nameParts(other)
+                return !n.last.isEmpty && o.last == n.last && Self.firstNamesMatch(n.first, o.first)
+            }
+        }
+    }
+
+    /// Folds `remove` into `keep`: all of `remove`'s classes move to `keep`. Each
+    /// class keeps the name and card it had. Answers are untouched.
+    @discardableResult
+    public mutating func mergeStudents(keep: UUID, remove: UUID) throws -> MergeRecord {
+        guard keep != remove, let removed = student(remove), student(keep) != nil else { throw LibraryError.unknown }
+        let keepClasses = Set(enrollments.filter { $0.studentId == keep && !$0.archived }.map(\.classId))
+        if let clash = enrollments.first(where: { $0.studentId == remove && !$0.archived && keepClasses.contains($0.classId) }) {
+            let name = classGroup(clash.classId).map(displayName) ?? "the same class"
+            throw LibraryError.sameClass(className: name)
+        }
+        var moved = [UUID]()
+        for i in enrollments.indices where enrollments[i].studentId == remove {
+            enrollments[i].studentId = keep
+            moved.append(enrollments[i].id)
+        }
+        students.removeAll { $0.id == remove }
+        let record = MergeRecord(kept: keep, removed: removed, movedEnrollments: moved)
+        merges.append(record)
+        return record
+    }
+
+    public mutating func undoMerge(_ recordId: UUID) {
+        guard let i = merges.firstIndex(where: { $0.id == recordId }) else { return }
+        let r = merges.remove(at: i)
+        if student(r.removed.id) == nil { students.append(r.removed) }
+        for j in enrollments.indices where r.movedEnrollments.contains(enrollments[j].id) {
+            enrollments[j].studentId = r.removed.id
+        }
+    }
+
+    // MARK: Questions and sessions
+
+    @discardableResult
+    public mutating func addQuestionSet(to courseId: UUID, name: String, questions: [Question] = []) -> QuestionSet {
+        let s = QuestionSet(courseId: courseId, name: name, questions: questions)
+        questionSets.append(s)
+        return s
+    }
+
+    public mutating func save(_ set: QuestionSet) {
+        var s = set
+        s.updatedAt = Date()
+        if let i = questionSets.firstIndex(where: { $0.id == s.id }) { questionSets[i] = s } else { questionSets.append(s) }
+    }
+
+    public mutating func deleteQuestionSet(_ id: UUID) { questionSets.removeAll { $0.id == id } }
+
+    public mutating func save(_ session: Session) {
+        if let i = sessions.firstIndex(where: { $0.id == session.id }) { sessions[i] = session } else { sessions.append(session) }
+    }
+
+    public mutating func deleteSession(_ id: UUID) { sessions.removeAll { $0.id == id } }
+
+    // MARK: Files
+
+    public func encoded() throws -> Data {
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        enc.outputFormatting = [.sortedKeys]
+        return try enc.encode(self)
+    }
+
+    public static func decode(_ data: Data) throws -> Library {
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        return try dec.decode(Library.self, from: data)
+    }
+}

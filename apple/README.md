@@ -34,9 +34,9 @@ Status: **planned.** It has to be built in Xcode on a Mac. This folder holds the
 ## Card reader
 
 - **Port:** a Swift port of `src/detector/detect.ts`, plus the matching in `src/family.ts`, the codes in `src/codes-data.ts`, and the steady-answer rule in `src/tracker.ts`.
-- **Must pass `DetectorVectors/`:** nine frames covering orientations, small blurry cards, perspective, clutter, a dark thumb touching the code, glare and roster filtering.
+- **Must pass `Packages/DashCardsCore/Tests/DashCardsCoreTests/Vectors/`:** nine frames covering orientations, small blurry cards, perspective, clutter, a dark thumb touching the code, glare and roster filtering.
   - `vectors.json` lists the cards and answers the TypeScript reader returns. The port must return the same set, with corners within about 1.5 px.
-  - Regenerate the frames with `MAKE_VECTORS=ios/DetectorVectors npx vitest run e2e/make-vectors.test.ts`.
+  - Regenerate the frames with `MAKE_VECTORS=apple/Packages/DashCardsCore/Tests/DashCardsCoreTests/Vectors npx vitest run e2e/make-vectors.test.ts`.
 - **Capture:** AVFoundation at 4K where available, otherwise 1080p.
   - Read the Y (brightness) plane of the camera buffer directly. It's already grayscale, so no conversion is needed.
   - Process on a background queue. Target 5+ frames per second on recent devices.

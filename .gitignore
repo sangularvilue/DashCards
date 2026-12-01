@@ -5,3 +5,8 @@ e2e/screenshots/
 study/*.json
 .vercel
 .env*
+apple/Packages/DashCardsCore/.build/
+apple/build/
+apple/*.xcodeproj/xcuserdata/
+apple/*.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcuserstate

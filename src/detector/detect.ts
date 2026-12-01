@@ -522,6 +522,9 @@ function answerFromTurns(quad: Point[], turns: number): number {
   return (topEdge - turns + 4) % 4;
 }
 
+/** Most outlines per frame to try the straight-side fallback on. */
+const FALLBACK_LIMIT = 40;
+
 /** Split outline pixels (flat x,y list) into 8-connected chains. */
 function splitChains(flat: number[], w: number): Point[][] {
   const n = flat.length / 2;
@@ -601,8 +604,8 @@ function quadsFromLines(pts: Point[], minSize: number, seed: number): Point[][] 
   const lines: { line: Line; pts: Point[] }[] = [];
   for (let k = 0; k < 10 && remaining.length > minSize; k++) {
     let best: { nx: number; ny: number; d: number; n: number } | null = null;
-    const step = Math.max(1, Math.floor(remaining.length / 1200));
-    for (let it = 0; it < 220; it++) {
+    const step = Math.max(1, Math.floor(remaining.length / 300));
+    for (let it = 0; it < 120; it++) {
       const a = remaining[rand(remaining.length)];
       const b = remaining[rand(remaining.length)];
       const dx = b[0] - a[0];
@@ -619,7 +622,10 @@ function quadsFromLines(pts: Point[], minSize: number, seed: number): Point[][] 
       }
       if (!best || n > best.n) best = { nx, ny, d, n };
     }
-    if (!best || best.n * Math.max(1, Math.floor(remaining.length / 1200)) < minSize * 0.7) break;
+    // A code side is at least ~minSize long; the first line must be clearly longer
+    // (most clutter outlines have no long straight run and stop here).
+    const need = k === 0 ? minSize * 1.2 : minSize * 0.7;
+    if (!best || best.n * step < need) break;
     const inl: Point[] = [];
     const rest: Point[] = [];
     for (const p of remaining) {
@@ -750,6 +756,7 @@ export function detect(gray: Uint8Array, w: number, h: number, opts: DetectOptio
     }
   }
   const found = new Map<number, Detection>();
+  const fallback: { pts: Point[]; key: number }[] = [];
   const tryQuad = (quad: Point[], pts: Point[]): boolean => {
     const refined = refineQuad(quad, pts);
     const q = quadOk(refined, minSize) ? refined : quad;
@@ -798,16 +805,23 @@ export function detect(gray: Uint8Array, w: number, h: number, opts: DetectOptio
       } else {
         count('notQuad');
       }
-      // Something dark may be touching the code: look for its straight sides.
+      // Something dark may be touching the code: look for its straight
+      // sides later, if there's time.
       if (n > 4000 || n < minSize * 3.2) continue;
-      let tries = 0;
-      const cands = quadsFromLines(pts, minSize, (key + n) % 2147483647);
-      for (const q of cands) {
-        if (++tries > 60) break;
-        if (tryQuad(q, pts)) {
-          count('rescued');
-          break;
-        }
+      fallback.push({ pts, key });
+    }
+  }
+  // Straight-side fallback, largest outlines first, within a fixed budget per
+  // frame. A code with a hand attached has a big outline; the tracker sees
+  // each card many times, so a card skipped this frame gets another chance.
+  fallback.sort((a, b) => b.pts.length - a.pts.length);
+  for (const { pts, key } of fallback.slice(0, FALLBACK_LIMIT)) {
+    let tries = 0;
+    for (const q of quadsFromLines(pts, minSize, (key + pts.length) % 2147483647)) {
+      if (++tries > 60) break;
+      if (tryQuad(q, pts)) {
+        count('rescued');
+        break;
       }
     }
   }
