@@ -1,5 +1,8 @@
 import SwiftUI
 import DashCardsCore
+#if os(macOS)
+import Sparkle
+#endif
 
 @main
 struct DashCardsApp: App {
@@ -12,6 +15,10 @@ struct DashCardsApp: App {
     /// This device as the camera and clicker for another (normally a phone for a Mac).
     @State private var remoteClient = RemoteCameraClient()
     @State private var runner: SessionRunner
+    #if os(macOS)
+    /// Checks for new versions in the background and installs them (Sparkle).
+    private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    #endif
 
     init() {
         let store = LibraryStore(), scanner = CameraScanner(), host = RemoteCameraHost()
@@ -37,6 +44,11 @@ struct DashCardsApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1280, height: 820)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updater.checkForUpdates(nil) }
+            }
+        }
         #endif
         #if os(macOS)
         // On a Mac the projector view is its own window: drag it to the projector and make it full screen.

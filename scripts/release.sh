@@ -64,13 +64,35 @@ ditto -c -k --keepParent "$BUILD/mac/DashCards.app" "$BUILD/$zip"
 cp "$BUILD/$zip" "$BUILD/DashCards-mac.zip"
 sha=$(shasum -a 256 "$BUILD/$zip" | cut -d' ' -f1)
 
+# Sparkle feed: installed Mac apps check releases/latest/download/appcast.xml and update themselves.
+sign_update=$(find "$APPLE/build" -path '*sparkle/Sparkle/bin/sign_update' -type f | head -1)
+[ -n "$sign_update" ] || { xcodebuild -resolvePackageDependencies -project DashCards.xcodeproj -scheme DashCards -derivedDataPath "$BUILD/dd" -quiet; sign_update=$(find "$APPLE/build" -path '*sparkle/Sparkle/bin/sign_update' -type f | head -1); }
+sig=$("$sign_update" "$BUILD/$zip")   # sparkle:edSignature="…" length="…", from the key in the login keychain
+cat > "$BUILD/appcast.xml" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>DashCards</title>
+    <link>https://dashcards.grannis.xyz/</link>
+    <item>
+      <title>DashCards $version ($new)</title>
+      <pubDate>$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")</pubDate>
+      <sparkle:version>$new</sparkle:version>
+      <sparkle:shortVersionString>$version</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/$REPO/releases/download/$tag/$zip" $sig type="application/octet-stream"/>
+    </item>
+  </channel>
+</rss>
+EOF
+
 # 4. Commit the bump and publish the release (the site links to releases/latest).
 cd "$ROOT"
 git add apple/project.yml
 git commit -qm "Release DashCards $version ($new)" || true
 git push -q origin HEAD
 git push -q origin HEAD:main
-gh release create "$tag" "$BUILD/$zip" "$BUILD/DashCards-mac.zip" --repo "$REPO" --title "DashCards $version ($new)" \
+gh release create "$tag" "$BUILD/$zip" "$BUILD/DashCards-mac.zip" "$BUILD/appcast.xml" --repo "$REPO" --title "DashCards $version ($new)" \
   --notes "Mac: download DashCards-mac.zip, or \`brew install --cask sangularvilue/tap/dashcards\`. iPhone and iPad: TestFlight build $new." --latest
 
 # 5. Homebrew.

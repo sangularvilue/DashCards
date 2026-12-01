@@ -15,6 +15,9 @@ settings:
 packages:
   DashCardsCore:
     path: Packages/DashCardsCore
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.6.0
 targets:
   DashCards:
     type: application
@@ -23,12 +26,19 @@ targets:
       - path: DashCards
     dependencies:
       - package: DashCardsCore
+      - package: Sparkle
+        destinationFilters: [macOS]
     info:
       path: DashCards/Info.plist
       properties:
         CFBundleDisplayName: DashCards
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SUFeedURL: https://github.com/sangularvilue/DashCards/releases/latest/download/appcast.xml
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: true
+        SUEnableInstallerLauncherService: true
+        SUPublicEDKey: 5hp/HyRRCIX6NOOCNIIJI9TY666YoiVv6s4m/5oy9Vs=
         LSApplicationCategoryType: public.app-category.education
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: DashCards uses the camera to read students' answer cards. Video never leaves this device.
