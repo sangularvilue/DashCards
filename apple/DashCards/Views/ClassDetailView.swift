@@ -12,6 +12,7 @@ struct ClassDetailView: View {
     @State private var checkingRoom = false
     @State private var takingAttendance = false
     @State private var showAttendance = false
+    @State private var scanningTests = false
 
     var body: some View {
         let lib = store.library
@@ -47,6 +48,9 @@ struct ClassDetailView: View {
                         Button { checkingRoom = true } label: { Label("Check the room", systemImage: "camera.viewfinder") }
                     }
                     Button { showAttendance = true } label: { Label("Attendance history", systemImage: "calendar") }
+                    if !roster.isEmpty && !lib.tests(in: cls.courseId).isEmpty {
+                        Button { scanningTests = true } label: { Label("Scan paper tests", systemImage: "doc.viewfinder") }
+                    }
                     Button { showTeams = true } label: {
                         Label(lib.teams(in: classId).isEmpty ? "Make teams" : "Teams (\(lib.teams(in: classId).count))", systemImage: "person.3")
                     }
@@ -77,6 +81,7 @@ struct ClassDetailView: View {
             .sheet(isPresented: $checkingRoom) { RoomCheckView(classId: classId) }
             .sheet(isPresented: $takingAttendance) { RoomCheckView(classId: classId, mode: .attendance) }
             .sheet(isPresented: $showAttendance) { AttendanceHistoryView(classId: classId) }
+            .sheet(isPresented: $scanningTests) { TestScanView(courseId: cls.courseId, classId: classId) }
             .sheet(item: $editing) { e in EditEnrollmentSheet(enrollment: e) }
             .confirmationDialog("Delete this class and its history?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {

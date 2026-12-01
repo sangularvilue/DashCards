@@ -53,6 +53,7 @@ struct DashCardsApp: App {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { updater.checkForUpdates(nil) }
             }
+            CommandGroup(after: .importExport) { ImportScansCommand() }
         }
         #endif
         #if os(macOS)
@@ -65,6 +66,12 @@ struct DashCardsApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 720)
+
+        // File ▸ Import Scans…: read a stack of scanned test pages from PDFs or pictures.
+        Window("Import Scans", id: "import-scans") {
+            ScanImportView(courseId: nil, inWindow: true).environment(store)
+        }
+        .defaultSize(width: 640, height: 620)
         #endif
     }
 }
@@ -106,6 +113,14 @@ final class ExternalDisplay {
 }
 
 #if os(macOS)
+private struct ImportScansCommand: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("Import Scans…") { openWindow(id: "import-scans") }
+            .keyboardShortcut("i", modifiers: [.command, .shift])
+    }
+}
+
 /// macOS can bring back only the projector window after a relaunch; the main window always comes too.
 private struct ReopenMainWindow: ViewModifier {
     @Environment(\.openWindow) private var openWindow

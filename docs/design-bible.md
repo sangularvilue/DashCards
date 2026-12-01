@@ -337,9 +337,17 @@ The same sweep takes the register ("Take attendance" on the class page):
   edges. Bubbles are circles with the option letter inside, in Space
   Grotesk; written answers get ruled boxes. Each copy is padded to an even
   page count, so double-sided printing never mixes students.
-- **Scanning:** auto-captures each page once it reads the same way twice,
-  with a short sound and "Page 2 of 3 · Ada ✓". Only the answer boxes are
-  kept, never the whole photo.
+- **Scanning:** one session takes a whole stack for the course, any test
+  and any class: every page says whose it is. It auto-captures each page
+  once it reads the same way twice, with a short sound, a haptic and
+  "Ada Lovelace · Chapter 4 Test · page 2 ✓", and keeps a big count and a
+  log. "Missing" lists who's short which pages ("Will Grannis — page 4 not
+  scanned", "Not handed in: 3 students"). Only the answer boxes are kept,
+  never the whole photo.
+- **Importing scans:** "Import scans…" (File ▸ Import Scans…, ⇧⌘I on the
+  Mac) reads PDFs from a copier and photos of pages the same way, with
+  "Reading page 12 of 96", Stop, and a summary of what was saved and which
+  pages couldn't be read, and why.
 - **Grading (Mac first):**
   - Anonymous by default: "Student 7 of 24", in a shuffled order that's
     the same on every device.

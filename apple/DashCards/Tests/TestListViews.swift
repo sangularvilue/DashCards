@@ -49,6 +49,8 @@ struct CourseTestList: View {
     @State private var path = [UUID]()
     @State private var grading: TestClassTarget?
     @State private var deleting: PaperTest?
+    @State private var scanningCourse = false
+    @State private var importing = false
 
     var body: some View {
         let lib = store.library
@@ -94,7 +96,15 @@ struct CourseTestList: View {
                     Button { path = [makeNewTest(in: courseId, store: store)] } label: { Label("New test", systemImage: "plus") }
                         .keyboardShortcut("n", modifiers: [.command, .shift])
                 }
+                if !tests.isEmpty {
+                    ToolbarItem {
+                        Menu { Button("Import scans…") { importing = true } } label: { Label("Scan tests", systemImage: "doc.viewfinder") } primaryAction: { scanningCourse = true }
+                            .help("Scan a stack of any of this course's tests")
+                    }
+                }
             }
+            .sheet(isPresented: $scanningCourse) { TestScanView(courseId: courseId) }
+            .sheet(isPresented: $importing) { ScanImportView(courseId: courseId) }
             .gradingPresenter($grading)
             .confirmationDialog("Delete \(deleting?.displayName ?? "this test") and its scans and grades?",
                                 isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
@@ -134,6 +144,8 @@ struct CourseTestsSection: View {
     /// Opens a test (the new one, after New test).
     let open: (UUID) -> Void
     @State private var deleting: PaperTest?
+    @State private var scanning = false
+    @State private var importing = false
 
     var body: some View {
         let tests = store.library.tests(in: courseId)
@@ -152,7 +164,13 @@ struct CourseTestsSection: View {
             }
             .onDelete { idx in if let i = idx.first { deleting = tests[i] } }
             Button { open(makeNewTest(in: courseId, store: store)) } label: { Label("New test", systemImage: "plus") }
+            if !tests.isEmpty {
+                Button { scanning = true } label: { Label("Scan tests", systemImage: "doc.viewfinder") }
+                Button { importing = true } label: { Label("Import scans…", systemImage: "square.and.arrow.down") }
+            }
         } header: { Text("Tests") } footer: { Text("Printed one per student, answered with a pen, scanned and graded.") }
+        .sheet(isPresented: $scanning) { TestScanView(courseId: courseId) }
+        .sheet(isPresented: $importing) { ScanImportView(courseId: courseId) }
         .confirmationDialog("Delete \(deleting?.displayName ?? "this test") and its scans and grades?",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -205,6 +223,7 @@ struct TestClassesPanel: View {
     let testId: UUID
     @State private var grading: TestClassTarget?
     @State private var scanning: TestClassTarget?
+    @State private var importing = false
 
     var body: some View {
         let lib = store.library
@@ -227,6 +246,7 @@ struct TestClassesPanel: View {
                                 Text("\(roster.count) students · \(scanned) scanned · \(graded) graded")
                                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint).monospacedDigit()
                             }
+                            if scanned > 0 { MissingPagesList(testId: testId, classId: cls.id, compact: true) }
                             HStack(spacing: 8) {
                                 TestPrintMenu(test: test, classId: cls.id).fixedSize()
                                 Button("Scan…") { scanning = TestClassTarget(testId: testId, classId: cls.id) }
@@ -238,11 +258,17 @@ struct TestClassesPanel: View {
                         }
                     }
                 }
+                if !classes.isEmpty {
+                    Button("Import scans…") { importing = true }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .help("Read PDFs or pictures of scanned pages, for any class")
+                }
                 Text("Students write on the printed test. Bubbles are read when you scan; written answers are graded here, with names hidden.")
                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
             }
             .gradingPresenter($grading)
             .scanPresenter($scanning)
+            .sheet(isPresented: $importing) { ScanImportView(courseId: test.courseId) }
         }
     }
 }

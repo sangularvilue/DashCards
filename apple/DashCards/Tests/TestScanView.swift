@@ -7,11 +7,22 @@ import AudioToolbox
 import AppKit
 #endif
 
-/// Scan a class's paper tests with this device's camera: hold each page in view
-/// and it's read by itself. Shown as a sheet.
+/// Scan a stack of paper tests with this device's camera: point it at the stack and turn the pages.
+/// Every page says which test, class, student and page it is, so one session takes any test and any
+/// class in the course. Shown as a sheet (or pushed on the phone).
 struct TestScanView: View {
-    let testId: UUID
-    let classId: UUID
+    /// The course being scanned. Opened from a test or class, that one is shown first.
+    private let start: Start
+
+    enum Start: Hashable {
+        case test(UUID, classId: UUID?)
+        case course(UUID, classId: UUID?)
+    }
+
+    /// From a test (and class): scans the whole course, with that test and class shown first.
+    init(testId: UUID, classId: UUID?) { start = .test(testId, classId: classId) }
+    /// From a course or class.
+    init(courseId: UUID, classId: UUID? = nil) { start = .course(courseId, classId: classId) }
 
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -25,44 +36,76 @@ struct TestScanView: View {
     @State private var holding: String?
     @State private var emptyReads = 0
     @State private var cameraId: String?
+    /// Pages saved this session, newest first.
+    @State private var log: [ScanLogEntry] = []
+    @State private var tab = Tab.saved
+    /// The test and class whose students are listed (picked by the teacher).
+    @State private var picked: TestClassTarget?
+    @State private var importing = false
 
     enum Status: Equatable {
-        case looking, partial(Int), reading, holding(String), otherTest, blankCopy, notInClass, noSuchPage
+        case looking, partial(Int), reading, holding(String), problem(String)
     }
 
-    private var test: PaperTest? { store.library.test(testId) }
-    private var roster: [Enrollment] { store.library.roster(classId) }
+    enum Tab: String, CaseIterable { case saved = "Saved", missing = "Missing", students = "Students" }
+
+    private var courseId: UUID? {
+        switch start {
+        case .test(let id, _): store.library.test(id)?.courseId
+        case .course(let id, _): store.library.course(id)?.id
+        }
+    }
+
+    /// The test and class to show first.
+    private var focus: TestClassTarget? {
+        let lib = store.library
+        guard let courseId else { return nil }
+        let classId: UUID? = switch start { case .test(_, let c), .course(_, let c): c }
+        let testId: UUID? = switch start {
+        case .test(let t, _): t
+        case .course: log.first?.testId ?? lib.tests(in: courseId).last(where: { !lib.submissions(for: $0.id).isEmpty })?.id ?? lib.tests(in: courseId).last?.id
+        }
+        guard let testId, let cls = classId ?? log.first?.classId ?? lib.classes(in: courseId).first?.id else { return nil }
+        return TestClassTarget(testId: testId, classId: cls)
+    }
+
+    private var shown: TestClassTarget? { picked ?? focus }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            if let test {
-                let layout = TestPDF.layout(test, studentId: nil, in: store.library)
+            if let courseId {
                 GeometryReader { geo in
                     if geo.size.width > 720 {
                         HStack(spacing: 0) {
                             camera
                             Divider()
-                            rosterList(test: test, layout: layout).frame(width: 300)
+                            panel(courseId: courseId).frame(width: 340)
                         }
                     } else {
                         VStack(spacing: 0) {
-                            camera.frame(height: max(260, geo.size.height * 0.55))
+                            camera.frame(height: max(260, geo.size.height * 0.5))
                             Divider()
-                            rosterList(test: test, layout: layout)
+                            panel(courseId: courseId)
                         }
                     }
                 }
-                .task(id: cameraId) { await run(layout: layout) }
+                .task(id: cameraId) { await run(courseId: courseId) }
             } else {
-                ContentUnavailableView("This test was deleted", systemImage: "doc.questionmark")
+                ContentUnavailableView("This course or test was deleted", systemImage: "doc.questionmark")
             }
         }
         .background(Theme.window)
         #if os(macOS)
-        .frame(minWidth: 940, minHeight: 620)
+        .frame(minWidth: 980, minHeight: 640)
         #endif
+        .sensoryFeedback(.success, trigger: log.count)
+        .sheet(isPresented: $importing) {
+            if let courseId {
+                ScanImportView(courseId: courseId, onRecord: { entry in log.insert(entry, at: 0) })
+            }
+        }
         .onDisappear {
             scanner.stop()
             // Hand the camera back as it was (reading answer cards).
@@ -77,7 +120,7 @@ struct TestScanView: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Scan tests").font(.system(size: 17, weight: .bold))
-                Text([test?.name, store.library.classGroup(classId).map(store.library.displayName)].compactMap { $0 }.joined(separator: " · "))
+                Text(courseId.flatMap { store.library.course($0)?.name }.map { "\($0) · any test, any class" } ?? "")
                     .font(.system(size: 12)).foregroundStyle(Theme.textMuted)
             }
             Spacer()
@@ -103,6 +146,7 @@ struct TestScanView: View {
                     Label(toast, systemImage: "checkmark.circle.fill")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
+                        .lineLimit(2)
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(Capsule().fill(Theme.right))
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -111,9 +155,10 @@ struct TestScanView: View {
                 Text(statusText)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
                     .padding(.horizontal, 12).padding(.vertical, 7)
-                    .background(Capsule().fill(.black.opacity(0.65)))
-                Text(scanner.errorMessage ?? "Only the written answers are kept, as pictures on this device. Nothing leaves it.")
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(statusIsProblem ? Theme.wrong.opacity(0.9) : .black.opacity(0.65)))
+                Text(scanner.errorMessage ?? "Only the written answers are kept, as pictures on this device.")
                     .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(0.85))
                     .multilineTextAlignment(.center)
@@ -127,68 +172,176 @@ struct TestScanView: View {
         .background(Color.black)
     }
 
+    private var statusIsProblem: Bool { if case .problem = status { true } else { false } }
+
     private var statusText: String {
         switch status {
         case .looking: "Hold a page flat, with all four corner codes in view."
-        case .partial(let n): "\(n) of 4 corners in view. Show the whole page."
+        case .partial(let n): "Show all four corner codes (\(n) of 4 found)."
         case .reading: "Reading… hold still."
-        case .holding(let s): "\(s) is saved. Show the next page."
-        case .otherTest: "That page is from a different test."
-        case .blankCopy: "That's the blank preview copy, not a student's."
-        case .notInClass: "That student isn't in this class."
-        case .noSuchPage: "That page doesn't match this test. Was it changed after printing?"
+        case .holding(let s): "\(s) is saved. Turn to the next page."
+        case .problem(let s): s
         }
     }
 
-    private func rosterList(test: PaperTest, layout: TestLayout) -> some View {
-        let subs = Dictionary(store.library.submissions(for: test.id, in: classId).map { ($0.enrollmentId, $0) }, uniquingKeysWith: { a, _ in a })
-        let bubbled = Set(test.items.filter(\.kind.isBubbled).map(\.id))
-        let done = roster.filter { (subs[$0.id]?.pagesScanned.count ?? 0) >= layout.pageCount }.count
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                SectionLabel("Students")
+    // MARK: The panel: count, then what was saved, what's missing, the class
+
+    private func panel(courseId: UUID) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(log.count)")
+                        .font(Theme.display(44)).monospacedDigit()
+                        .foregroundStyle(Theme.text)
+                        .contentTransition(.numericText())
+                        .animation(.snappy, value: log.count)
+                    Text(log.count == 1 ? "page saved this session" : "pages saved this session")
+                        .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                }
+                .accessibilityElement(children: .combine)
                 Spacer()
-                Text("\(done) of \(roster.count) done").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.textFaint)
+                Button("Import scans…") { importing = true }
+                    .buttonStyle(SecondaryButtonStyle())
             }
-            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 8)
-            if roster.isEmpty {
-                Text("This class has no students yet.").font(.system(size: 13)).foregroundStyle(Theme.textMuted).padding(16)
+            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
+            Picker("Show", selection: $tab) {
+                ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-            List(roster) { e in
-                let s = subs[e.id]
-                let pages = s?.pagesScanned.count ?? 0
-                let review = s.map { sub in sub.responses.filter { bubbled.contains($0.key) && $0.value.needsReview }.count } ?? 0
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 16).padding(.bottom, 8)
+            switch tab {
+            case .saved: savedList
+            case .missing: missingList(courseId: courseId)
+            case .students: rosterList(courseId: courseId)
+            }
+        }
+        .background(Theme.window)
+    }
+
+    @ViewBuilder private var savedList: some View {
+        if log.isEmpty {
+            Text("Each page is saved by itself as soon as it reads the same way twice. Any test and any class in the course.")
+                .font(.system(size: 13)).foregroundStyle(Theme.textMuted)
+                .padding(16)
+            Spacer()
+        } else {
+            List(log) { e in
                 HStack(spacing: 10) {
                     CardChip(number: e.card)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(e.name).font(.system(size: 13)).foregroundStyle(Theme.text).lineLimit(1)
-                        if review > 0 {
-                            Label("\(review) to check", systemImage: "exclamationmark.triangle.fill")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(Theme.wrong)
-                        }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(e.studentName).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                        Text("\(e.testName) · page \(e.page) of \(e.pageCount)\(e.replaced ? " · replaced" : "")")
+                            .font(.system(size: 11)).foregroundStyle(Theme.textFaint).lineLimit(1)
                     }
                     Spacer()
-                    if pages >= layout.pageCount {
-                        Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.right)
-                            .accessibilityLabel("all pages scanned")
-                    }
-                    Text("\(pages)/\(layout.pageCount)")
-                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(pages == 0 ? Theme.textFaint : Theme.text)
-                        .accessibilityLabel("\(pages) of \(layout.pageCount) pages")
+                    Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.right)
+                        .accessibilityLabel("saved")
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 1)
+                .accessibilityElement(children: .combine)
             }
             .listStyle(.plain)
         }
-        .background(Theme.window)
+    }
+
+    /// Every test and class scanned this session (and the one opened from), with who's missing what.
+    private func missingList(courseId: UUID) -> some View {
+        let lib = store.library
+        var targets = [TestClassTarget]()
+        for t in log.reversed().map(\.target) + [focus].compactMap({ $0 }) where !targets.contains(t) { targets.append(t) }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if targets.isEmpty {
+                    Text("Scan some pages to see who's missing which.").font(.system(size: 13)).foregroundStyle(Theme.textMuted)
+                }
+                ForEach(targets) { t in
+                    if let test = lib.test(t.testId), let cls = lib.classGroup(t.classId) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SectionLabel("\(test.displayName) · \(cls.name)")
+                            MissingPagesList(testId: t.testId, classId: t.classId)
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func rosterList(courseId: UUID) -> some View {
+        let lib = store.library
+        let tests = lib.tests(in: courseId), classes = lib.classes(in: courseId)
+        return VStack(alignment: .leading, spacing: 0) {
+            if let shown, let test = lib.test(shown.testId) {
+                let progress = TestPageCounts.progress(test: test, classId: shown.classId, in: lib)
+                let subs = Dictionary(lib.submissions(for: test.id, in: shown.classId).map { ($0.enrollmentId, $0) }, uniquingKeysWith: { a, _ in a })
+                let bubbled = Set(test.items.filter(\.kind.isBubbled).map(\.id))
+                HStack {
+                    Menu {
+                        ForEach(tests) { t in
+                            Section(t.displayName) {
+                                ForEach(classes) { c in
+                                    Button(c.name) { picked = TestClassTarget(testId: t.id, classId: c.id) }
+                                }
+                            }
+                        }
+                    } label: {
+                        Text("\(test.displayName) · \(lib.classGroup(shown.classId)?.name ?? "")").lineLimit(1)
+                    }
+                    #if os(macOS)
+                    .menuStyle(.borderlessButton)
+                    #endif
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Text("\(progress.complete.count) of \(progress.students.count) done")
+                        .font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.textFaint)
+                }
+                .padding(.horizontal, 16).padding(.bottom, 6)
+                if progress.students.isEmpty {
+                    Text("This class has no students yet.").font(.system(size: 13)).foregroundStyle(Theme.textMuted).padding(16)
+                }
+                List(progress.students) { s in
+                    let review = subs[s.id].map { sub in sub.responses.filter { bubbled.contains($0.key) && $0.value.needsReview }.count } ?? 0
+                    HStack(spacing: 10) {
+                        CardChip(number: s.enrollment.card)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(s.enrollment.name).font(.system(size: 13)).foregroundStyle(Theme.text).lineLimit(1)
+                            if s.handedIn && !s.isComplete {
+                                Text("\(describePages(s.missing).capitalizedFirst) not scanned")
+                                    .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
+                            }
+                            if review > 0 {
+                                Label("\(review) to check", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(Theme.wrong)
+                            }
+                        }
+                        Spacer()
+                        if s.isComplete {
+                            Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.right)
+                                .accessibilityLabel("all pages scanned")
+                        }
+                        Text("\(s.scanned.count)/\(s.pageCount)")
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(s.scanned.isEmpty ? Theme.textFaint : Theme.text)
+                            .accessibilityLabel("\(s.scanned.count) of \(s.pageCount) pages")
+                    }
+                    .padding(.vertical, 2)
+                }
+                .listStyle(.plain)
+            } else {
+                Text("This course has no tests yet.").font(.system(size: 13)).foregroundStyle(Theme.textMuted).padding(16)
+                Spacer()
+            }
+        }
     }
 
     // MARK: Reading
 
     /// Starts the camera and reads a few frames a second until the sheet closes.
-    private func run(layout: TestLayout) async {
+    private func run(courseId: UUID) async {
+        _ = TestPDF.registerFonts
         scanner.preferredPresets = [.hd4K3840x2160, .hd1920x1080]
         scanner.setReadsCards(false)
         scanner.setKeepsLatestFrame(true)
@@ -196,7 +349,7 @@ struct TestScanView: View {
         await scanner.start(camera: chosen)
         let scanner = self.scanner
         while !Task.isCancelled {
-            let lib = store.library, courseId = test?.courseId ?? UUID()
+            let lib = store.library
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { break }
             let result = await Task.detached(priority: .userInitiated) { () -> (CGImage, Result<TestPageRead, TestPageReadFailure>)? in
@@ -204,36 +357,39 @@ struct TestScanView: View {
                 return (frame, TestPageReader.read(frame, courseId: courseId, library: lib, withImages: false))
             }.value
             guard let (frame, outcome) = result else { continue }
-            await handle(outcome, frame: frame, layout: layout)
+            await handle(outcome, frame: frame, courseId: courseId)
         }
     }
 
-    private func handle(_ outcome: Result<TestPageRead, TestPageReadFailure>, frame: CGImage, layout: TestLayout) async {
+    private func handle(_ outcome: Result<TestPageRead, TestPageReadFailure>, frame: CGImage, courseId: UUID) async {
+        let lib = store.library
         let read: TestPageRead
         switch outcome {
         case .failure(let f):
             pending = nil
             switch f {
             case .noCodes:
-                // The page has left the view (allow a missed frame or two) — it can be scanned again.
+                // The page has left the view (allow a missed frame or two): it can be scanned again.
                 emptyReads += 1
                 if emptyReads >= 3 { holding = nil }
                 if holding == nil { status = .looking }
-            case .tooFewCorners(let n): if holding == nil { status = n == 0 ? .looking : .partial(n) }
-            case .noLayout: status = .notInClass
-            case .noSuchPage: status = .noSuchPage
+            case .tooFewCorners(let n):
+                if holding == nil { status = n == 0 ? .looking : .partial(n) }
+            case .noLayout, .noSuchPage:
+                emptyReads = 0
+                status = .problem(ScanWords.failure(f, courseId: courseId, in: lib))
             }
             return
         case .success(let r): read = r
         }
         emptyReads = 0
-        let lib = store.library
-        guard let test, let owner = TestPageReader.owner(of: read.id, courseId: test.courseId, in: lib) else { status = .notInClass; pending = nil; return }
-        guard owner.test.id == testId else { status = .otherTest; pending = nil; return }
-        guard owner.classId == classId else { status = .notInClass; pending = nil; return }
-        let student = owner.enrollment
-        let key = "\(student.id)#\(read.page)"
-        let label = "Page \(read.page) of \(owner.layout.pageCount) · \(student.name)"
+        guard let owner = TestPageReader.owner(of: read.id, courseId: courseId, in: lib) else {
+            status = .problem(ScanWords.unknownPage(read.id, courseId: courseId, in: lib))
+            pending = nil
+            return
+        }
+        let key = "\(owner.test.id)#\(owner.enrollment.id)#\(read.page)"
+        let label = "\(owner.enrollment.name) · \(owner.test.displayName) · page \(read.page)"
         if holding == key {
             status = .holding(label)
             return
@@ -245,15 +401,15 @@ struct TestScanView: View {
         }
         // Two matching reads in a row: keep it. Cut out the written answers from this frame.
         pending = nil
-        let courseId = test.courseId
         let full = await Task.detached(priority: .userInitiated) { TestPageReader.read(frame, courseId: courseId, library: lib, withImages: true) }.value
         guard case .success(var final) = full, final.sameReading(as: read) else { return }
         final.choices = read.choices
-        guard TestPageReader.record(final, owner: owner, store: store) != nil else { return }
+        guard let entry = TestPageReader.recordAndDescribe(final, owner: owner, store: store) else { return }
         holding = key
         status = .holding(label)
+        log.insert(entry, at: 0)
         playCaptureSound()
-        show(toast: "\(label) ✓")
+        show(toast: "\(label) ✓" + (entry.replaced ? " (replaced)" : ""))
     }
 
     private func show(toast text: String) {
@@ -273,4 +429,8 @@ struct TestScanView: View {
         NSSound(named: "Tink")?.play()
         #endif
     }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
