@@ -149,30 +149,31 @@ struct BeCameraView: View {
 #endif
 
 #if os(iOS)
-/// From the phone's camera screen: pick a test and class (synced from the Mac), then scan.
-/// Scans stay on the phone and move to the Mac the next time they connect.
+/// From the phone's camera screen: pick a course (synced from the Mac), then scan a stack of
+/// any of its tests, any class. Scans stay on the phone and move to the Mac the next time they connect.
 private struct PhoneTestScanPicker: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var path = [Pick]()
-
-    struct Pick: Hashable { let testId: UUID; let classId: UUID }
+    @State private var path = [UUID]()
+    @State private var openedOnlyCourse = false
 
     var body: some View {
         let lib = store.library
+        let courses = lib.courses.filter { !lib.tests(in: $0.id).isEmpty }
         NavigationStack(path: $path) {
             List {
-                if lib.tests.isEmpty {
+                if courses.isEmpty {
                     Text("No tests yet. Make one on the Mac (a course's Tests), and it arrives here the next time the phone connects.")
                         .foregroundStyle(Theme.textMuted)
                 }
-                ForEach(lib.tests) { t in
-                    Section(t.name) {
-                        ForEach(lib.classes(in: t.courseId)) { c in
-                            let done = lib.submissions(for: t.id, in: c.id).count
-                            NavigationLink(value: Pick(testId: t.id, classId: c.id)) {
-                                LabeledContent(lib.displayName(c), value: "\(done) of \(lib.roster(c.id).count) scanned")
-                            }
+                ForEach(courses) { c in
+                    let tests = lib.tests(in: c.id)
+                    let scanned = tests.reduce(0) { $0 + lib.submissions(for: $1.id).filter { !$0.pagesScanned.isEmpty }.count }
+                    NavigationLink(value: c.id) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.name).fontWeight(.medium)
+                            Text("\(tests.count) test\(tests.count == 1 ? "" : "s") · \(lib.classes(in: c.id).count) classes · \(scanned) copies scanned")
+                                .font(.footnote).foregroundStyle(Theme.textFaint).monospacedDigit()
                         }
                     }
                 }
@@ -180,11 +181,15 @@ private struct PhoneTestScanPicker: View {
             .navigationTitle("Scan paper tests")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
-            .navigationDestination(for: Pick.self) { p in TestScanView(testId: p.testId, classId: p.classId) }
+            .navigationDestination(for: UUID.self) { id in TestScanView(courseId: id).toolbar(.hidden, for: .navigationBar) }
             .safeAreaInset(edge: .bottom) {
-                Text("Scans stay on this phone and go to your Mac the next time they connect.")
+                Text("Point at the stack and turn the pages: any test, any class in the course. Scans stay on this phone and go to your Mac the next time they connect.")
                     .font(.footnote).foregroundStyle(Theme.textFaint).padding()
             }
+        }
+        .onAppear {
+            // With one course there's nothing to pick: go straight to the camera.
+            if courses.count == 1, !openedOnlyCourse { openedOnlyCourse = true; path = [courses[0].id] }
         }
     }
 }
