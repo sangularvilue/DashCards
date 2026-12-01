@@ -13,6 +13,19 @@ struct RootView: View {
     enum Tab: String, Hashable { case run, courses, students, history, cards }
 
     var body: some View {
+        #if os(macOS)
+        MacRootView()
+            .alert("Something went wrong", isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
+                Button("OK") { store.lastError = nil }
+            } message: {
+                Text(store.lastError ?? "")
+            }
+        #else
+        tabs
+        #endif
+    }
+
+    private var tabs: some View {
         TabView(selection: $tab) {
             RunView().tabItem { Label("Run", systemImage: "play.rectangle") }.tag(Tab.run)
             CoursesView().tabItem { Label("Courses", systemImage: "books.vertical") }.tag(Tab.courses)

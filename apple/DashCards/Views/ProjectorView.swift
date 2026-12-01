@@ -1,36 +1,55 @@
 import SwiftUI
 
-/// What the class sees. Never shows who has or hasn't answered.
+/// What the class sees (design bible §7, "Projector"). Always light. Never
+/// shows who has or hasn't answered; counts appear only after the lock.
 struct ProjectorView: View {
     @State private var feed = ProjectorFeed.shared
-    private let teal = Color(red: 0.055, green: 0.42, blue: 0.40)
-    private let green = Color(red: 0.11, green: 0.48, blue: 0.27)
+    private let ink = Theme.ink
+    private let muted = Color(hex: 0x4F5A5B)
 
     var body: some View {
         GeometryReader { geo in
             let h = geo.size.height
             let st = feed.state
             ZStack {
-                Color(red: 0.985, green: 0.98, blue: 0.97).ignoresSafeArea()
-                VStack(alignment: .leading, spacing: h * 0.03) {
-                    HStack {
-                        Text(st.title)
-                        Spacer()
-                        if st.total > 0, st.phase != .idle { Text("Question \(min(st.index + 1, st.total)) of \(st.total)") }
-                    }
-                    .font(.system(size: h * 0.024))
-                    .foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
+                Color.white.ignoresSafeArea()
+                VStack(alignment: .leading, spacing: h * 0.045) {
+                    topBar(st, h: h)
                     content(st, h: h)
                     Spacer(minLength: 0)
                     footer(st, h: h)
                 }
-                .padding(.horizontal, geo.size.width * 0.04)
-                .padding(.vertical, h * 0.03)
+                .padding(.horizontal, h * 0.1)
+                .padding(.top, h * 0.08)
+                .padding(.bottom, h * 0.07)
             }
-            .foregroundStyle(Color(white: 0.09))
+            .foregroundStyle(ink)
         }
         .environment(\.colorScheme, .light)
+    }
+
+    private func topBar(_ st: ProjectorState, h: CGFloat) -> some View {
+        HStack(spacing: h * 0.018) {
+            DashCardsMark(size: h * 0.042)
+            Group {
+                if st.total > 0, [.open, .results, .reveal].contains(st.phase) {
+                    Text("Question \(min(st.index + 1, st.total)) of \(st.total)")
+                } else {
+                    Text(st.title)
+                }
+            }
+            .font(.system(size: h * 0.027, weight: .medium))
+            .foregroundStyle(muted)
+            Spacer()
+            if st.phase == .open, let ends = st.endsAt {
+                TimelineView(.periodic(from: .now, by: 0.2)) { ctx in
+                    let left = max(0, Int(ceil(ends.timeIntervalSince(ctx.date))))
+                    Text(String(format: "%d:%02d", left / 60, left % 60))
+                        .font(Theme.display(h * 0.054)).monospacedDigit()
+                        .foregroundStyle(left <= 5 ? Theme.wrong : ink)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -43,89 +62,87 @@ struct ProjectorView: View {
         case .done where st.leaderboard.isEmpty:
             centered("All done", sub: nil, h: h)
         case .scoreboard, .done:
-            VStack(spacing: h * 0.018) {
-                Text(st.phase == .done ? "Final scores" : "Top scores").font(.system(size: h * 0.06, weight: .heavy))
+            VStack(alignment: .leading, spacing: h * 0.02) {
+                Text(st.phase == .done ? "Final scores" : "Top scores").font(Theme.display(h * 0.07))
                 ForEach(Array(st.leaderboard.enumerated()), id: \.offset) { i, r in
-                    HStack {
-                        Text("\(i + 1)").frame(width: h * 0.06, alignment: .leading)
-                        Text(r.name)
+                    HStack(spacing: h * 0.025) {
+                        LetterTile(letter: "\(i + 1)", size: h * 0.07)
+                        Text(r.name).font(.system(size: h * 0.045, weight: .semibold))
                         Spacer()
-                        Text(r.score.formatted()).foregroundStyle(teal)
+                        Text(r.score.formatted()).font(Theme.display(h * 0.05)).monospacedDigit()
                     }
-                    .font(.system(size: h * 0.044, weight: .bold))
-                    .padding(.horizontal, h * 0.025).padding(.vertical, h * 0.014)
-                    .background(RoundedRectangle(cornerRadius: h * 0.016).fill(.white))
-                    .overlay(RoundedRectangle(cornerRadius: h * 0.016).stroke(Color(white: 0.85), lineWidth: 2))
                 }
-                if st.leaderboard.isEmpty { Text("No points yet.").font(.system(size: h * 0.03)) }
+                if st.leaderboard.isEmpty { Text("No points yet.").font(.system(size: h * 0.035)) }
             }
-            .frame(maxWidth: h * 1.6)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: h * 1.5, alignment: .leading)
         default:
-            VStack(alignment: .leading, spacing: h * 0.03) {
-                Text(st.question ?? "").font(.system(size: h * 0.052, weight: .bold)).fixedSize(horizontal: false, vertical: true)
-                let total = max(1, st.counts.reduce(0, +))
-                let showCounts = st.phase == .results || st.phase == .reveal
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: h * 0.025), GridItem(.flexible())], spacing: h * 0.02) {
-                    ForEach(Array(st.options.enumerated()), id: \.offset) { i, o in
-                        let right = st.phase == .reveal && st.correct == i
-                        let dim = st.phase == .reveal && st.correct != nil && st.correct != i
-                        HStack(spacing: h * 0.02) {
-                            Text(st.letters[safe: i] ?? "?")
-                                .font(.system(size: h * 0.04, weight: .heavy)).foregroundStyle(.white)
-                                .frame(width: h * 0.07, height: h * 0.07)
-                                .background(RoundedRectangle(cornerRadius: h * 0.012).fill(right ? green : teal))
-                            Text(o).font(.system(size: h * 0.036, weight: .semibold)).lineLimit(2)
-                            Spacer()
-                            if showCounts { Text("\(st.counts[safe: i] ?? 0)").font(.system(size: h * 0.04, weight: .heavy)) }
+            VStack(alignment: .leading, spacing: h * 0.05) {
+                Text(st.question ?? "")
+                    .font(Theme.display(h * 0.094)).tracking(-h * 0.0025)
+                    .lineLimit(4).minimumScaleFactor(0.5)
+                    .fixedSize(horizontal: false, vertical: true)
+                options(st, h: h)
+            }
+        }
+    }
+
+    private func options(_ st: ProjectorState, h: CGFloat) -> some View {
+        let total = max(1, st.counts.reduce(0, +))
+        let showCounts = st.phase == .results || st.phase == .reveal
+        return LazyVGrid(columns: [GridItem(.flexible(), spacing: h * 0.05), GridItem(.flexible())], alignment: .leading, spacing: h * 0.028) {
+            ForEach(Array(st.options.enumerated()), id: \.offset) { i, o in
+                let right = st.phase == .reveal && st.correct == i
+                let dim = st.phase == .reveal && st.correct != nil && st.correct != i
+                VStack(alignment: .leading, spacing: h * 0.012) {
+                    HStack(spacing: h * 0.027) {
+                        LetterTile(letter: st.letters[safe: i] ?? "?", size: h * 0.089, fill: right ? Theme.right : ink)
+                        Text(o).font(.system(size: h * 0.05, weight: .medium)).lineLimit(2).minimumScaleFactor(0.6)
+                        Spacer(minLength: 0)
+                        if showCounts { Text("\(st.counts[safe: i] ?? 0)").font(Theme.display(h * 0.05)).monospacedDigit() }
+                    }
+                    if showCounts {
+                        GeometryReader { g in
+                            Capsule().fill(Color(hex: 0xE6E8E8))
+                                .overlay(alignment: .leading) {
+                                    Capsule().fill(right ? Theme.right : ink)
+                                        .frame(width: g.size.width * CGFloat(st.counts[safe: i] ?? 0) / CGFloat(total))
+                                        .animation(.easeOut(duration: 0.6), value: st.counts)
+                                }
                         }
-                        .padding(h * 0.016)
-                        .background(alignment: .leading) {
-                            GeometryReader { g in
-                                Rectangle().fill(right ? green.opacity(0.18) : teal.opacity(0.14))
-                                    .frame(width: showCounts ? g.size.width * CGFloat(st.counts[safe: i] ?? 0) / CGFloat(total) : 0)
-                                    .animation(.easeOut(duration: 0.6), value: st.counts)
-                            }
-                        }
-                        .background(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: h * 0.016))
-                        .overlay(RoundedRectangle(cornerRadius: h * 0.016).stroke(right ? green : Color(white: 0.85), lineWidth: 2))
-                        .opacity(dim ? 0.45 : 1)
+                        .frame(height: h * 0.012)
                     }
                 }
+                .opacity(dim ? 0.35 : 1)
             }
         }
     }
 
     @ViewBuilder
     private func footer(_ st: ProjectorState, h: CGFloat) -> some View {
-        HStack {
-            if st.phase == .open {
-                Text("\(st.answered) of \(st.expected) answered").bold()
-                Spacer()
-                if let ends = st.endsAt {
-                    TimelineView(.periodic(from: .now, by: 0.2)) { ctx in
-                        let left = max(0, Int(ceil(ends.timeIntervalSince(ctx.date))))
-                        Text("\(left)").font(.system(size: h * 0.08, weight: .heavy).monospacedDigit())
-                            .foregroundStyle(left <= 5 ? Color(red: 0.66, green: 0.2, blue: 0.12) : teal)
-                    }
-                } else {
-                    Text("Hold up your card")
+        if st.phase == .open {
+            HStack(spacing: h * 0.03) {
+                GeometryReader { g in
+                    Capsule().fill(Color(hex: 0xE6E8E8))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(ink).frame(width: g.size.width * CGFloat(st.answered) / CGFloat(max(1, st.expected)))
+                                .animation(.easeOut(duration: 0.3), value: st.answered)
+                        }
                 }
-            } else if st.phase == .results || st.phase == .reveal {
-                Text("\(st.answered) answered").bold()
-                Spacer()
+                .frame(height: h * 0.017)
+                Text("\(st.answered) of \(st.expected) answered").font(.system(size: h * 0.037, weight: .semibold)).monospacedDigit()
             }
+        } else if st.phase == .results || st.phase == .reveal {
+            Text("\(st.answered) answered").font(.system(size: h * 0.037, weight: .semibold)).monospacedDigit()
         }
-        .font(.system(size: h * 0.032))
     }
 
     private func centered(_ title: String, sub: String?, h: CGFloat) -> some View {
-        VStack(spacing: h * 0.02) {
-            Text(title).font(.system(size: h * 0.08, weight: .heavy))
-            if let sub { Text(sub).font(.system(size: h * 0.032)).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+        VStack(alignment: .leading, spacing: h * 0.025) {
+            Text(title).font(Theme.display(h * 0.1)).tracking(-h * 0.003)
+            if let sub { Text(sub).font(.system(size: h * 0.04)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true) }
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: h * 1.5, alignment: .leading)
+        .padding(.top, h * 0.08)
     }
 }
 

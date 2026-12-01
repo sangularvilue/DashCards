@@ -1,0 +1,232 @@
+# DashCards design bible
+
+How DashCards looks, reads and behaves, on every screen and platform.
+This is direction D from the design exploration: the quiet Mac look of A,
+with the logo and the black "Answered" card from B.
+
+Code: `apple/DashCards/Design/Theme.swift` holds every token below. Use
+the tokens, never raw colors or sizes, in views.
+
+---
+
+## 1. Principles
+
+1. **The teacher is teaching, not using software.** Every screen answers
+   "what happens next?" with one obvious action. Everything else is quieter.
+2. **One black object.** The printed cards are black shapes on white paper.
+   On screen, ink black is reserved for things that *are* cards or answers:
+   the logo, answer-letter tiles, card numbers and the Answered card. If
+   something else wants to be black, it's wrong.
+3. **One accent.** Teal means "do this" (the primary button) or "this is
+   selected". Never decoration.
+4. **Privacy you can see.** The design shows what stays private:
+   - Counts stay hidden until the teacher locks.
+   - The projector never shows who has or hasn't answered.
+   - The phone sends no video.
+   The copy says so in plain words where it matters.
+5. **Calm, then big.** The library is small and dense like any Mac app. The
+   live session and projector use big type so they read from across a room.
+6. **Build only what exists.** Mockups show direction, not features. Don't
+   add an element for something the app doesn't do.
+
+## 2. Brand
+
+### The mark
+
+A black rounded card with four white rounded bars, drawn on a 70-unit grid:
+
+| Part | x | y | w | h | corner radius |
+|---|---|---|---|---|---|
+| Card (ink) | 0 | 0 | 70 | 70 | 14 |
+| Bar | 12 | 12 | 28 | 12 | 6 |
+| Bar | 46 | 12 | 12 | 30 | 6 |
+| Bar | 12 | 34 | 12 | 12 | 6 |
+| Bar | 28 | 46 | 30 | 12 | 6 |
+
+- **Not a code:** the mark is not a readable card code; cameras ignore it.
+- **Sizes:** at least 16 pt. 22–26 pt in toolbars and the sidebar, 34 pt
+  on the projector.
+- **Clear space:** keep a quarter of its width clear on every side.
+- **Colors:** ink on light, or white card with ink bars on dark. Never teal,
+  never a gradient.
+- **App icon:** the mark centred on white at 62% of the icon's width.
+
+### The wordmark
+
+"DashCards": one word, capital D and C, Space Grotesk Bold, tracking −2%.
+The iOS App Store name is "DashCards Scanner"; everywhere else it's DashCards.
+
+## 3. Color
+
+| Token | Light | Use |
+|---|---|---|
+| `ink` | `#141414` | Logo, letter tiles, card numbers, Answered card |
+| `inkMuted` | `#8E8B84` | Second half of "17/24" on the Answered card |
+| `inkLine` | `#C9C7C1` | Labels on the Answered card |
+| `accent` | `#0E7C7B` | Primary button, selection, "answered" mark |
+| `accentText` | `#0E6B6A` | Teal text and links on white (5.6:1) |
+| `accentSoft` | `#E9F3F3` | Answered tile fill |
+| `accentLine` | `#9CCACA` | Answered tile border |
+| `text` | `#1B1F1F` | Body text |
+| `textMuted` | `#4F5A5B` | Secondary text (7.0:1 on white) |
+| `textFaint` | `#5B6566` | Captions, column heads (5.9:1 on white) |
+| `window` | `#FFFFFF` | Main content |
+| `canvas` | `#F6F7F7` | Live session background, option rows |
+| `sidebar` | `#EEF1F1` | Sidebar, search fields, segmented controls |
+| `line` | `#E3E7E7` | Card borders, dividers |
+| `lineStrong` | `#CBD2D2` | Secondary button borders |
+| `right` | `#1F8F5A` | Correct answer (with a ✓, never color alone) |
+| `wrong` | `#C86A2E` | Wrong answer: orange, not red, so it's distinct from green in lightness too |
+
+- **Dark mode:** the Mac and iPad app follow the system appearance. Every
+  token has a dark value in `Theme.swift`. The Answered card and letter
+  tiles stay ink-black (on a near-black window they get a hairline border).
+- **Projector:** always light. It's read from across a room through a
+  washed-out projector.
+- **Contrast:** text is at least 4.5:1 against its background. Colors that
+  must be told apart (right/wrong, answered/waiting) also differ in
+  lightness or carry a symbol (✓ / … / ✗).
+
+## 4. Type
+
+| Role | Font | Size / weight |
+|---|---|---|
+| UI body | SF Pro (system) | 13 pt regular |
+| UI emphasis | SF Pro | 13 pt semibold |
+| Caption, column head | SF Pro | 11–12 pt medium, `textFaint` |
+| Section label | SF Pro | 11 pt semibold, +4% tracking, uppercase |
+| Page title | SF Pro | 22 pt bold, −1% tracking |
+| Question (teacher) | SF Pro | 24 pt bold |
+| Wordmark, big numbers, letter tiles | Space Grotesk | Bold; "17/24" at 84 pt, timer 18 pt |
+| Projector question | Space Grotesk | 9.4% of screen height, bold |
+
+- **Numbers:** always tabular (`.monospacedDigit()`).
+- **Font split:** the mockups use Inter because they're web pages. The app
+  uses the system font (SF Pro), which Inter was modelled on, so nothing
+  needs bundling except Space Grotesk.
+- **Space Grotesk is for numbers and letters only:** the wordmark, letter
+  tiles, the Answered count, the timer, and the projector question. Never
+  body copy or buttons.
+
+## 5. Shape and space
+
+- **Grid:** 4 pt base. Common gaps: 4, 8, 12, 16, 20, 24.
+- **Radii:**
+  - 6: sidebar rows, small chips
+  - 8: letter tiles (30 pt)
+  - 9: tiles, option rows
+  - 10: buttons
+  - 12: cards
+  - 18: the Answered card
+  - 999: pills
+- **Borders:** 1 pt `line`. Waiting tiles use a dashed `lineStrong` border,
+  which reads as "not yet".
+- **Shadows:** none, except the selected segment of a segmented control.
+- **Window:** 1100 × 720 pt minimum on the Mac.
+
+## 6. Components
+
+**Letter tile.** A rounded square in ink with a white Space Grotesk letter
+(A–D). It shows which card edge goes up for an option. On a true/false
+question the tiles read A and C.
+
+**Card number chip.** A small ink rounded rectangle with the card number in
+white, semibold. It's used wherever a student's card is named (roster,
+"still to answer").
+
+**Answered card.** The one black object on the live screen:
+- "Answered" label, with the countdown on the right
+- the count, e.g. "17/24", with the total muted
+- a dot grid, one dot per student: white = counted, ink with a hairline
+  ring = waiting
+
+It never shows answers before the lock.
+
+**Primary button.** Teal fill, white semibold text, 10 pt radius. At most
+one per screen. Its label says exactly what happens ("Lock answers",
+"Start", "Reveal answer").
+
+**Secondary button.** White fill, `lineStrong` border, `text` color.
+
+**Student tile.** Name, card number, and a mark:
+- **Answered:** `accentSoft` fill, `accentLine` border, teal ✓.
+- **Waiting:** white fill, dashed border, "…".
+- **After lock:** the letter, with * if it was entered by hand.
+- **After reveal:** green or orange fill, plus ✓ or ✗.
+
+**Status row (phone).** A phone glyph in teal, one bold line ("iPhone is
+the camera"), one muted line (cards in view, fps, "No video comes to this
+Mac."). It sits at the bottom of the sidebar.
+
+**Section label.** 11 pt semibold uppercase `textFaint`, e.g. "NEXT UP",
+"PROJECTOR".
+
+## 7. Screens
+
+### Mac: library
+
+- **Sidebar:** in order:
+  1. the mark and wordmark
+  2. All students, History, Print cards
+  3. one group per course, listing its classes (with student counts) and
+     its quizzes
+  4. a "New course" button
+  5. the phone status row, at the bottom
+- **Class page:** a title ("3rd Period", with "Latin II · 24 students" under
+  it) and the roster table (card chip, name, "also in…").
+- **Inspector:** on the right, "Next up":
+  1. the quiz picker
+  2. that quiz's questions
+  3. options (countdown, game, speed bonus, camera)
+  4. one teal Start button, with the shortcut and "or the button on the
+     phone" under it
+
+### Live session (all platforms)
+
+The session takes over the window.
+- **Header:** the mark, the class and quiz, question pills (done / current
+  / next), and End session.
+- **Left:** the question card with its letter tiles and the Lock button,
+  then the projector preview.
+- **Right:** the Answered card and the phone card ("Still to answer" with
+  card chips), then the class grid.
+- **Shortcuts:** Space, → and Page Down advance, so a clicker or the
+  phone's volume button works.
+
+### Projector
+
+White. The mark and "Question 2 of 3" top left, the timer top right. The
+question in huge Space Grotesk, the options with big letter tiles, and a
+progress bar with "17 of 24 answered" at the bottom. Counts and bars appear
+only after the lock; the right answer turns green only after Reveal.
+Scores show nicknames or first names only.
+
+### Phone (accessory)
+
+When paired, the phone is a camera and a clicker for the Mac, and nothing
+else:
+- the camera view, with counted cards outlined green and the rest yellow
+- the progress line
+- one big button for the Mac's next step
+- the volume buttons click it too
+
+## 8. Words
+
+- **Teacher's words:** class, quiz, question, card, answer, lock, reveal,
+  scores. Never "poll", "item", "respondent" or "submission".
+- **Plain sentences in sentence case.** No exclamation marks.
+- **Buttons say what happens:** "Start", "Lock answers", "Print cards
+  (one per page)".
+- **Numbers as numerals:** "17 of 24 answered".
+- **Privacy in plain words:** "No video comes to this Mac." "Counts stay
+  hidden until you lock."
+
+## 9. Accessibility
+
+- **Real controls:** every control is a real button, toggle or picker with
+  a label. Icon-only buttons have an accessibility label.
+- **Never color alone:** right/wrong and answered/waiting always pair color
+  with a symbol or text.
+- **Keyboard:** every live action has a keyboard shortcut.
+- **Dynamic Type** works on iPhone and iPad. Live type scales with the
+  window.

@@ -1,0 +1,515 @@
+#if os(macOS)
+import SwiftUI
+import DashCardsCore
+
+/// The Mac app (design bible §7, "Mac: library"): sidebar → class → "Next up"
+/// inspector. A running session takes over the whole window.
+struct MacRootView: View {
+    @Environment(LibraryStore.self) private var store
+    @Environment(SessionRunner.self) private var runner
+    @Environment(RemoteCameraHost.self) private var remoteHost
+    @State private var selection: SidebarItem?
+
+    enum SidebarItem: Hashable {
+        case students, history, cards
+        case classGroup(UUID)
+        case quizzes(UUID)
+    }
+
+    var body: some View {
+        Group {
+            if let controller = runner.controller, runner.inSession {
+                LiveSessionView(controller: controller) { runner.end() }
+            } else {
+                NavigationSplitView {
+                    MacSidebar(selection: $selection)
+                        .navigationSplitViewColumnWidth(240)
+                } detail: {
+                    detail
+                }
+            }
+        }
+        .frame(minWidth: 960, minHeight: 640)
+        .onAppear {
+            remoteHost.start()
+            if selection == nil, let first = store.library.classes.first { selection = .classGroup(first.id) }
+            // For screenshots and demos: launch with -startSession YES.
+            if UserDefaults.standard.bool(forKey: "startSession"), let config = SessionSetupView.savedConfig(store.library) { runner.start(config) }
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
+        switch selection {
+        case .classGroup(let id) where store.library.classGroup(id) != nil:
+            MacClassPage(classId: id)
+        case .quizzes(let id) where store.library.course(id) != nil:
+            MacQuizList(courseId: id)
+        case .students:
+            StudentsView()
+        case .history:
+            HistoryView()
+        case .cards:
+            CardsView()
+        default:
+            if store.library.courses.isEmpty {
+                ContentUnavailableView {
+                    Label("No courses yet", systemImage: "books.vertical")
+                } description: {
+                    Text("A course (like Latin II) holds your quizzes. Each class period of it has its own roster.")
+                } actions: {
+                    Button("Try it with sample data") { store.replace(with: .sample()) }
+                }
+            } else {
+                ContentUnavailableView("Choose a class", systemImage: "sidebar.left")
+            }
+        }
+    }
+}
+
+// MARK: - Sidebar
+
+private struct MacSidebar: View {
+    @Environment(LibraryStore.self) private var store
+    @Binding var selection: MacRootView.SidebarItem?
+    @State private var showNewCourse = false
+    @State private var addClassTo: UUID?
+    @State private var settingsFor: UUID?
+
+    var body: some View {
+        let lib = store.library
+        List(selection: $selection) {
+            Section {
+                Label("All students", systemImage: "person.2").tag(MacRootView.SidebarItem.students)
+                Label("History", systemImage: "chart.bar").tag(MacRootView.SidebarItem.history)
+                Label("Print cards", systemImage: "printer").tag(MacRootView.SidebarItem.cards)
+            }
+            ForEach(lib.courses.sorted { $0.createdAt < $1.createdAt }) { course in
+                Section {
+                    ForEach(lib.classes(in: course.id)) { cls in
+                        HStack {
+                            Text(cls.name)
+                            Spacer()
+                            Text("\(lib.roster(cls.id).count)").monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        .tag(MacRootView.SidebarItem.classGroup(cls.id))
+                    }
+                    HStack {
+                        Text("Quizzes")
+                        Spacer()
+                        Text("\(lib.questionSets(in: course.id).count)").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .tag(MacRootView.SidebarItem.quizzes(course.id))
+                } header: {
+                    Text(course.name)
+                        .contextMenu {
+                            Button("Add a class…") { addClassTo = course.id }
+                            Button("Course settings…") { settingsFor = course.id }
+                        }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .top) {
+            Wordmark(size: 17).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 6)
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(alignment: .leading, spacing: 10) {
+                Button { showNewCourse = true } label: { Label("New course", systemImage: "plus") }
+                    .buttonStyle(.plain).foregroundStyle(Theme.accentText)
+                PhoneStatusRow()
+            }
+            .padding(12)
+        }
+        .sheet(isPresented: $showNewCourse) { NewCourseSheet() }
+        .sheet(item: $addClassTo) { AddClassSheet(courseId: $0) }
+        .sheet(item: $settingsFor) { CourseSettingsSheet(courseId: $0) }
+    }
+}
+
+/// The phone's state at the bottom of the sidebar. Click it for the pairing code.
+private struct PhoneStatusRow: View {
+    @Environment(RemoteCameraHost.self) private var host
+    @State private var showPairing = false
+
+    var body: some View {
+        Button { showPairing = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "iphone").font(.system(size: 18)).foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+                    Text(detail).font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                }
+                Spacer(minLength: 0)
+                Circle().fill(host.isConnected ? Theme.right : Theme.lineStrong).frame(width: 8, height: 8)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.window))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $showPairing, arrowEdge: .trailing) {
+            RemoteCameraPanel(host: host).padding(20).frame(width: 460)
+        }
+    }
+
+    private var title: String {
+        switch host.state {
+        case .connected(let name): "\(name) · camera ready"
+        case .waiting: "No phone connected"
+        case .unavailable: "Bluetooth unavailable"
+        case .off: "Phone camera off"
+        }
+    }
+
+    private var detail: String {
+        switch host.state {
+        case .connected: host.sync.summary ?? "Connected"
+        case .waiting: "Click to pair an iPhone"
+        case .unavailable(let why): why
+        case .off: "Starting Bluetooth…"
+        }
+    }
+}
+
+/// Rename or delete a course.
+private struct CourseSettingsSheet: View {
+    @Environment(LibraryStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let courseId: UUID
+    @State private var confirmDelete = false
+
+    var body: some View {
+        let course = store.library.course(courseId)
+        NavigationStack {
+            Form {
+                TextField("Course name", text: Binding(get: { course?.name ?? "" }, set: { v in store.update { l in
+                    if let i = l.courses.firstIndex(where: { $0.id == courseId }) { l.courses[i].name = v }
+                } }))
+                Section {
+                    Button("Delete course", role: .destructive) { confirmDelete = true }
+                } footer: {
+                    Text("Deletes its classes, quizzes and history.")
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Course settings")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .confirmationDialog("Delete \(course?.name ?? "this course"), its classes, quizzes and history?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    dismiss()
+                    store.update { $0.deleteCourse(courseId) }
+                }
+            }
+        }
+        .frame(minWidth: 420, minHeight: 240)
+    }
+}
+
+// MARK: - Class page
+
+private struct MacClassPage: View {
+    @Environment(LibraryStore.self) private var store
+    let classId: UUID
+    @State private var selected = Set<UUID>()
+    @State private var editing: Enrollment?
+    @State private var showAdd = false
+    @State private var confirmDelete = false
+    @State private var showInspector = true
+    @State private var renaming = false
+    @State private var newName = ""
+
+    var body: some View {
+        let lib = store.library
+        if let cls = lib.classGroup(classId) {
+            let roster = lib.roster(classId)
+            HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                header(cls, roster: roster)
+                Divider().overlay(Theme.line)
+                Table(roster, selection: $selected) {
+                    TableColumn("Card") { e in CardChip(number: e.card) }.width(56)
+                    TableColumn("Name") { e in
+                        HStack(spacing: 6) {
+                            Text(e.name).fontWeight(.medium)
+                            if let nick = e.nickname, !nick.isEmpty { Text("“\(nick)”").foregroundStyle(Theme.textFaint) }
+                        }
+                    }
+                    TableColumn("Also in") { e in
+                        let others = lib.enrollments(of: e.studentId).filter { $0.classId != classId }.compactMap { lib.classGroup($0.classId) }
+                        Text(others.map(lib.displayName).joined(separator: ", ")).foregroundStyle(Theme.textFaint)
+                    }
+                }
+                .contextMenu(forSelectionType: UUID.self) { ids in
+                    if ids.count == 1, let e = roster.first(where: { ids.contains($0.id) }) {
+                        Button("Edit…") { editing = e }
+                    }
+                    Button("Remove from class", role: .destructive) {
+                        store.update { l in ids.forEach { l.unenroll($0) } }
+                    }
+                } primaryAction: { ids in
+                    if let e = roster.first(where: { ids.contains($0.id) }) { editing = e }
+                }
+                .overlay {
+                    if roster.isEmpty {
+                        ContentUnavailableView {
+                            Label("No students yet", systemImage: "person.badge.plus")
+                        } actions: {
+                            Button("Add students") { showAdd = true }
+                        }
+                    }
+                }
+                Divider().overlay(Theme.line)
+                footer(cls, roster: roster)
+            }
+            .background(Theme.window)
+            // A plain column, not .inspector: an inspector beside a Table in a split view
+            // sent AppKit into a constraint loop at launch.
+            if showInspector {
+                Divider().overlay(Theme.line)
+                NextUpPanel(classId: classId).frame(width: 340)
+            }
+            }
+            .toolbar {
+                ToolbarItem {
+                    Button { showInspector.toggle() } label: { Label("Next up", systemImage: "sidebar.right") }
+                }
+            }
+            .navigationTitle("")
+            .sheet(isPresented: $showAdd) { AddStudentsSheet(classId: classId) }
+            .sheet(item: $editing) { e in EditEnrollmentSheet(enrollment: e) }
+            .alert("Rename class", isPresented: $renaming) {
+                TextField("Class name", text: $newName)
+                Button("Rename") {
+                    let name = newName.trimmingCharacters(in: .whitespaces)
+                    guard !name.isEmpty else { return }
+                    store.update { l in if let i = l.classes.firstIndex(where: { $0.id == classId }) { l.classes[i].name = name } }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .confirmationDialog("Delete this class and its history?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { store.update { $0.deleteClass(classId) } }
+            }
+        }
+    }
+
+    private func header(_ cls: ClassGroup, roster: [Enrollment]) -> some View {
+        let lib = store.library
+        let cards = roster.map(\.card)
+        var sub = [lib.course(cls.courseId)?.name ?? "", "\(roster.count) student\(roster.count == 1 ? "" : "s")"]
+        if let lo = cards.min(), let hi = cards.max() { sub.append(lo == hi ? "card \(lo)" : "cards \(lo)–\(hi)") }
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(cls.name).font(.system(size: 22, weight: .bold))
+            Text(sub.filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.textFaint)
+        }
+        .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func footer(_ cls: ClassGroup, roster: [Enrollment]) -> some View {
+        HStack(spacing: 10) {
+            Text("Double-click a student to edit their name, card or nickname.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+            Spacer()
+            Button("Add students") { showAdd = true }.buttonStyle(SecondaryButtonStyle())
+            if !roster.isEmpty { PrintCardsMenu(roster: roster, title: store.library.displayName(cls)).fixedSize() }
+            Menu {
+                Button("Rename class…") { newName = cls.name; renaming = true }
+                Button("Delete class…", role: .destructive) { confirmDelete = true }
+            } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityLabel("More")
+        }
+        .padding(.horizontal, 24).padding(.vertical, 12)
+    }
+}
+
+// MARK: - Next up
+
+/// The inspector: pick a quiz and options for this class, then Start.
+private struct NextUpPanel: View {
+    @Environment(LibraryStore.self) private var store
+    @Environment(SessionRunner.self) private var runner
+    let classId: UUID
+    @AppStorage("run.classId") private var savedClassId = ""
+    @AppStorage("run.setId") private var setId = ""
+    @AppStorage("run.timer") private var timerSec = 0
+    @AppStorage("run.game") private var game = false
+    @AppStorage("run.speed") private var speedBonus = false
+    @AppStorage("run.mode") private var mode = ScanMode.sweep.rawValue
+    @State private var editingSet: UUID?
+
+    var body: some View {
+        let lib = store.library
+        let cls = lib.classGroup(classId)
+        let sets = cls.map { lib.questionSets(in: $0.courseId) } ?? []
+        let set = sets.first { $0.id.uuidString == setId } ?? sets.first
+        let rosterCount = lib.roster(classId).count
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                SectionLabel("Next up")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Quiz").font(.system(size: 12)).foregroundStyle(Theme.textMuted)
+                    Picker("Quiz", selection: Binding(get: { set?.id.uuidString ?? "" }, set: { setId = $0 })) {
+                        if sets.isEmpty { Text("No quizzes in this course yet").tag("") }
+                        ForEach(sets) { s in Text("\(s.name) · \(s.questions.count) question\(s.questions.count == 1 ? "" : "s")").tag(s.id.uuidString) }
+                    }
+                    .labelsHidden()
+                    HStack(spacing: 12) {
+                        if let set { Button(set.questions.isEmpty ? "Add questions" : "Edit quiz") { editingSet = set.id } }
+                        if let cls {
+                            Button("New quiz") {
+                                if let new = store.update({ $0.addQuestionSet(to: cls.courseId, name: "Quiz \(sets.count + 1)") }) {
+                                    setId = new.id.uuidString
+                                    editingSet = new.id
+                                }
+                            }
+                        }
+                    }
+                    .buttonStyle(.link).font(.system(size: 12))
+                }
+                if let set, !set.questions.isEmpty {
+                    VStack(spacing: 8) {
+                        ForEach(Array(set.questions.enumerated()), id: \.element.id) { i, q in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(i + 1)" + (q.tags.isEmpty ? "" : " · " + q.tags.joined(separator: ", ")))
+                                    .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                                Text(q.text).font(.system(size: 13, weight: .medium)).fixedSize(horizontal: false, vertical: true)
+                                Text(q.options.indices.map { k in "\(q.letter(k)) \(q.options[k])" + (q.correct == k ? " ✓" : "") }.joined(separator: " · "))
+                                    .font(.system(size: 12)).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).fill(Theme.window))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).strokeBorder(Theme.line))
+                        }
+                    }
+                }
+
+                SectionLabel("Options").padding(.top, 4)
+                VStack(spacing: 10) {
+                    optionRow("Countdown") {
+                        Picker("Countdown", selection: $timerSec) {
+                            Text("Off").tag(0)
+                            ForEach([10, 15, 20, 30, 45, 60, 90], id: \.self) { Text("\($0) seconds").tag($0) }
+                        }
+                    }
+                    optionRow("Game scores on the projector") {
+                        Toggle("Game scores on the projector", isOn: $game)
+                    }
+                    optionRow("Bonus for answering fast") {
+                        Toggle("Bonus for answering fast", isOn: Binding(get: { speedBonus && timerSec > 0 }, set: { on in
+                            speedBonus = on
+                            if on && timerSec == 0 { timerSec = 20 }
+                        }))
+                    }
+                    .disabled(!game)
+                    optionRow("Camera") {
+                        Picker("Camera", selection: $mode) {
+                            Text("Hold and sweep").tag(ScanMode.sweep.rawValue)
+                            Text("On a stand").tag(ScanMode.stand.rawValue)
+                        }
+                    }
+                }
+                .toggleStyle(.switch).controlSize(.small)
+
+                VStack(spacing: 8) {
+                    Button(set.map { "Start \($0.name)" } ?? "Start") {
+                        if let config = SessionSetupView.savedConfig(store.library) { runner.start(config) }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(set?.questions.isEmpty != false || rosterCount == 0)
+                    Text(startHint(set: set, rosterCount: rosterCount))
+                        .font(.system(size: 12)).foregroundStyle(Theme.textFaint).multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(.top, 8)
+                ProjectorButton().padding(.top, 4)
+            }
+            .padding(20)
+        }
+        .background(Theme.canvas)
+        .onAppear { claimClass() }
+        .onChange(of: classId) { claimClass() }
+        .onChange(of: setId) { runner.pushIdleStatus() }
+        .sheet(item: $editingSet) { id in
+            NavigationStack {
+                QuestionSetEditor(setId: id)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { editingSet = nil } } }
+            }
+            .frame(minWidth: 640, minHeight: 600)
+        }
+    }
+
+    private func optionRow<C: View>(_ label: String, @ViewBuilder control: () -> C) -> some View {
+        HStack {
+            Text(label).font(.system(size: 13))
+            Spacer(minLength: 8)
+            control().labelsHidden().fixedSize()
+        }
+    }
+
+    /// The class on screen is the one the phone's Start button starts.
+    private func claimClass() {
+        savedClassId = classId.uuidString
+        runner.pushIdleStatus()
+    }
+
+    private func startHint(set: QuestionSet?, rosterCount: Int) -> String {
+        if rosterCount == 0 { return "Add students to this class first." }
+        guard let set else { return "Write a quiz for this course first." }
+        if set.questions.isEmpty { return "Add questions to \(set.name) first." }
+        return "⌘↩ here, or the button on the phone"
+    }
+}
+
+/// Opens the projector window.
+private struct ProjectorButton: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionLabel("Projector")
+            Button("Open projector window") { openWindow(id: "projector") }.buttonStyle(SecondaryButtonStyle())
+            Text("Drag it to the projector and make it full screen. It shows only what the class should see.")
+                .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+// MARK: - Quizzes
+
+private struct MacQuizList: View {
+    @Environment(LibraryStore.self) private var store
+    let courseId: UUID
+    @State private var path = [UUID]()
+
+    var body: some View {
+        let lib = store.library
+        let sets = lib.questionSets(in: courseId)
+        NavigationStack(path: $path) {
+            List {
+                ForEach(sets) { set in
+                    NavigationLink(value: set.id) {
+                        LabeledContent(set.name, value: "\(set.questions.count) question\(set.questions.count == 1 ? "" : "s")")
+                    }
+                }
+                .onDelete { idx in store.update { l in idx.forEach { l.deleteQuestionSet(sets[$0].id) } } }
+            }
+            .overlay {
+                if sets.isEmpty {
+                    ContentUnavailableView("No quizzes yet", systemImage: "list.bullet.rectangle", description: Text("Every class of \(lib.course(courseId)?.name ?? "this course") can use its quizzes."))
+                }
+            }
+            .navigationTitle("\(lib.course(courseId)?.name ?? "") quizzes")
+            .navigationDestination(for: UUID.self) { QuestionSetEditor(setId: $0) }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        if let new = store.update({ $0.addQuestionSet(to: courseId, name: "Quiz \(sets.count + 1)") }) { path = [new.id] }
+                    } label: { Label("New quiz", systemImage: "plus") }
+                }
+            }
+        }
+    }
+}
+#endif

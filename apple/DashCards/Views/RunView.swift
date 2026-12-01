@@ -2,20 +2,17 @@ import SwiftUI
 import DashCardsCore
 
 struct RunView: View {
-    @Environment(LibraryStore.self) private var store
-    @Environment(CameraScanner.self) private var scanner
-    @Environment(RemoteCameraHost.self) private var remoteHost
-    @State private var controller: SessionController?
+    @Environment(SessionRunner.self) private var runner
     @AppStorage("run.classId") private var classId = ""
     @AppStorage("run.setId") private var setId = ""
 
     var body: some View {
         NavigationStack {
             Group {
-                if let controller, controller.phase != .done {
-                    LiveSessionView(controller: controller) { end() }
+                if let controller = runner.controller, runner.inSession {
+                    LiveSessionView(controller: controller) { runner.end() }
                 } else {
-                    SessionSetupView(finished: controller) { start($0) }
+                    SessionSetupView(finished: runner.finished) { runner.start($0) }
                 }
             }
             .navigationTitle("Run")
@@ -23,83 +20,9 @@ struct RunView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
         }
-        #if os(macOS)
-        // A Mac is usually the host: be ready for a phone camera from the start.
-        .onAppear { remoteHost.start() }
-        #endif
-        .onChange(of: remoteHost.isConnected) { _, connected in
-            // A phone took over as the camera mid-session: this device's camera isn't needed.
-            if connected, inSession { scanner.stop() }
-            if !inSession { pushIdleStatus() }
-        }
-        .onAppear {
-            remoteHost.onControl = { control in handle(control) }
-            if !inSession { pushIdleStatus() }
-        }
-        .onChange(of: classId) { if !inSession { pushIdleStatus() } }
-        .onChange(of: setId) { if !inSession { pushIdleStatus() } }
-    }
-
-    private var inSession: Bool { controller.map { $0.phase != .done } ?? false }
-
-    /// A button pressed on the phone that's the camera.
-    private func handle(_ control: RemoteControl) {
-        switch control {
-        case .advance:
-            if let controller, inSession {
-                controller.advance()
-            } else if let config = SessionSetupView.savedConfig(store.library) {
-                start(config)
-            }
-        case .endSession:
-            if inSession { end() }
-        }
-    }
-
-    /// Between sessions the phone's button starts one with the choices on this screen.
-    private func pushIdleStatus() {
-        let config = SessionSetupView.savedConfig(store.library)
-        remoteHost.update(roster: [], active: false, counted: [],
-                          button: config == nil ? "" : "Start",
-                          caption: config?.title ?? "Choose a class and a quiz with questions on the Mac or iPad",
-                          inSession: false)
-    }
-
-    private func start(_ config: SessionController.Config) {
-        let c = SessionController(config: config, store: store)
-        scanner.setRoster(c.rosterCards)
-        scanner.setActive(false)
-        c.onActiveChange = { [weak scanner] active in scanner?.setActive(active) }
-        scanner.onReads = { [weak c] reads, t in c?.ingest(reads, at: t) }
-        remoteHost.onReads = { [weak c] reads, t in c?.ingest(reads, at: t) }
-        c.onPublish = { [weak c, weak remoteHost] in
-            guard let c, let remoteHost else { return }
-            if c.phase == .done {
-                pushIdleStatus()
-            } else {
-                remoteHost.update(roster: c.rosterCards, active: c.phase == .open, counted: c.countedCards,
-                                  button: c.advanceLabel, caption: c.phase == .ready ? c.config.title : "Question \(c.index + 1) of \(c.total)",
-                                  inSession: true)
-            }
-        }
-        c.publish()
-        controller = c
-        // With a phone as the camera, this device's camera stays off.
-        if !remoteHost.isConnected { Task { await scanner.start() } }
-        #if os(iOS)
-        UIApplication.shared.isIdleTimerDisabled = true
-        #endif
-    }
-
-    private func end() {
-        controller?.finish()
-        scanner.stop()
-        scanner.onReads = nil
-        remoteHost.onReads = nil
-        pushIdleStatus()
-        #if os(iOS)
-        UIApplication.shared.isIdleTimerDisabled = false
-        #endif
+        .onAppear { runner.pushIdleStatus() }
+        .onChange(of: classId) { runner.pushIdleStatus() }
+        .onChange(of: setId) { runner.pushIdleStatus() }
     }
 }
 
@@ -118,7 +41,7 @@ struct SessionSetupView: View {
     }
 
     @Environment(LibraryStore.self) private var store
-    let finished: SessionController?
+    let finished: Session?
     let onStart: (SessionController.Config) -> Void
     @AppStorage("run.classId") private var classId = ""
     @AppStorage("run.setId") private var setId = ""
@@ -134,7 +57,7 @@ struct SessionSetupView: View {
         let sets = cls.map { lib.questionSets(in: $0.courseId) } ?? []
         let set = sets.first { $0.id.uuidString == setId } ?? sets.first
         Form {
-            if let done = finished?.session, done.endedAt != nil {
+            if let done = finished, done.endedAt != nil {
                 Section {
                     let answered = done.asked.reduce(0) { $0 + $1.responses.count }
                     let possible = done.asked.reduce(0) { $0 + $1.rosterIds.count }

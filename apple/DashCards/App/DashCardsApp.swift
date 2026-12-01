@@ -6,28 +6,42 @@ struct DashCardsApp: App {
     #if os(iOS)
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     #endif
-    @State private var store = LibraryStore()
-    @State private var scanner = CameraScanner()
-    @State private var remoteHost = RemoteCameraHost()
+    @State private var store: LibraryStore
+    @State private var scanner: CameraScanner
+    @State private var remoteHost: RemoteCameraHost
     /// This device as the camera and clicker for another (normally a phone for a Mac).
     @State private var remoteClient = RemoteCameraClient()
+    @State private var runner: SessionRunner
+
+    init() {
+        let store = LibraryStore(), scanner = CameraScanner(), host = RemoteCameraHost()
+        _store = State(initialValue: store)
+        _scanner = State(initialValue: scanner)
+        _remoteHost = State(initialValue: host)
+        _runner = State(initialValue: SessionRunner(store: store, scanner: scanner, remoteHost: host))
+    }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main") {
             RootView()
                 .environment(store)
                 .environment(scanner)
                 .environment(remoteHost)
                 .environment(remoteClient)
+                .environment(runner)
+                .onChange(of: remoteHost.isConnected) { _, connected in runner.phoneConnectionChanged(connected) }
                 .onAppear {
                     remoteHost.attach(store)
                     remoteClient.attach(store)
                 }
         }
         #if os(macOS)
+        .defaultSize(width: 1280, height: 820)
+        #endif
+        #if os(macOS)
         // On a Mac the projector view is its own window: drag it to the projector and make it full screen.
         Window("Projector", id: "projector") {
-            ProjectorView()
+            ProjectorView().modifier(ReopenMainWindow())
         }
         .defaultSize(width: 1280, height: 720)
         #endif
@@ -69,3 +83,16 @@ final class ExternalDisplay {
     static let shared = ExternalDisplay()
     var connected = false
 }
+
+#if os(macOS)
+/// macOS can bring back only the projector window after a relaunch; the main window always comes too.
+private struct ReopenMainWindow: ViewModifier {
+    @Environment(\.openWindow) private var openWindow
+    func body(content: Content) -> some View {
+        content.onAppear {
+            let hasMain = NSApp.windows.contains { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }
+            if !hasMain { openWindow(id: "main") }
+        }
+    }
+}
+#endif

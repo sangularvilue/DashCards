@@ -1,7 +1,9 @@
 import SwiftUI
 import DashCardsCore
 
-/// The teacher's screen during a session: camera, question, results and who has answered.
+/// The teacher's screen during a session (design bible §7, "Live session"):
+/// the question and the one next-step button on the left, the Answered card,
+/// the camera and the class on the right.
 struct LiveSessionView: View {
     @Environment(CameraScanner.self) private var scanner
     @Environment(RemoteCameraHost.self) private var remoteHost
@@ -11,32 +13,39 @@ struct LiveSessionView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let wide = geo.size.width > 700
-            Group {
-                if wide {
-                    HStack(alignment: .top, spacing: 16) {
-                        VStack(spacing: 12) { camera; questionCard }.frame(maxWidth: .infinity)
-                        roster.frame(width: min(420, geo.size.width * 0.4))
-                    }
-                } else {
-                    ScrollView {
-                        VStack(spacing: 12) { camera.frame(height: 240); questionCard; roster }
+            let wide = geo.size.width > 900
+            VStack(spacing: 0) {
+                header
+                Divider().overlay(Theme.line)
+                ScrollView {
+                    if wide {
+                        HStack(alignment: .top, spacing: 20) {
+                            VStack(spacing: 16) { questionCard; advanceButton; projectorPreview }
+                                .frame(width: min(500, geo.size.width * 0.38))
+                            VStack(spacing: 16) {
+                                HStack(alignment: .top, spacing: 16) { answeredCard; cameraCard }
+                                classGrid
+                            }
+                        }
+                        .padding(20)
+                    } else {
+                        VStack(spacing: 16) { answeredCard; questionCard; advanceButton; cameraCard; classGrid }
+                            .padding(16)
                     }
                 }
             }
-            .padding()
+            .background(Theme.canvas)
         }
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("End session", role: .destructive, action: onEnd)
-            }
-        }
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
         .background {
-            // Hardware keys and Bluetooth presentation clickers: → , Space, Page Down = next step.
+            // Hardware keys and presentation clickers: → , Space, Page Down = next step.
             Group {
                 Button("") { controller.advance() }.keyboardShortcut(.rightArrow, modifiers: [])
                 Button("") { controller.advance() }.keyboardShortcut(.space, modifiers: [])
                 Button("") { controller.advance() }.keyboardShortcut(.pageDown, modifiers: [])
+                Button("") { onEnd() }.keyboardShortcut(".", modifiers: .command)
             }
             .opacity(0)
         }
@@ -50,30 +59,78 @@ struct LiveSessionView: View {
         }
     }
 
-    @ViewBuilder private var camera: some View {
-        if !scanner.isRunning && remoteHost.state != .off {
-            RemoteCameraStatus(host: remoteHost)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(alignment: .bottomTrailing) {
-                    Button("Use this device's camera") { Task { await scanner.start() } }
-                        .font(.caption).buttonStyle(.bordered).padding(8)
+    // MARK: Header
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            DashCardsMark(size: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(controller.config.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.textFaint).lineLimit(1)
+            }
+            Spacer(minLength: 12)
+            questionPills
+            Spacer(minLength: 12)
+            Button("End session", action: onEnd).buttonStyle(SecondaryButtonStyle())
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(Theme.window)
+    }
+
+    private var subtitle: String {
+        var parts = [String]()
+        if controller.config.game { parts.append("game on") }
+        if controller.config.timerSec > 0 { parts.append("\(controller.config.timerSec) s countdown") }
+        parts.append(controller.config.scanMode == .sweep ? "hold and sweep" : "on a stand")
+        return parts.joined(separator: " · ")
+    }
+
+    private var questionPills: some View {
+        let asked = controller.session.asked
+        return HStack(spacing: 6) {
+            ForEach(0..<controller.total, id: \.self) { i in
+                let isCurrent = i == controller.index && controller.phase != .ready
+                let done = i < asked.count && !(isCurrent && controller.phase == .open)
+                Group {
+                    if isCurrent {
+                        Text("\(i + 1) · \(phaseLabel)").fontWeight(.semibold).foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 4)
+                            .background(Capsule().fill(Theme.accent))
+                    } else if done {
+                        Text("\(i + 1)\(rightSummary(asked[i]))").foregroundStyle(Theme.right)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Capsule().fill(Theme.right.opacity(0.12)))
+                    } else {
+                        Text("\(i + 1)").foregroundStyle(Theme.textMuted)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Capsule().fill(Theme.sidebar))
+                    }
                 }
-                .frame(minHeight: 200)
-        } else {
-            localCamera
+                .font(.system(size: 12).monospacedDigit())
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Question \(controller.index + 1) of \(controller.total), \(phaseLabel)")
+    }
+
+    private func rightSummary(_ a: AskedQuestion) -> String {
+        guard let key = a.question.correct else { return "" }
+        return " · \(a.responses.filter { $0.answer == key }.count)/\(a.rosterIds.count) right"
+    }
+
+    private var phaseLabel: String {
+        switch controller.phase {
+        case .ready: "ready"
+        case .open: "answering"
+        case .results: "results"
+        case .reveal: "answer shown"
+        case .scoreboard: "scores"
+        case .done: "done"
         }
     }
 
-    private var localCamera: some View {
-        CameraPreview(scanner: scanner)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(alignment: .topLeading) {
-                Text(scanner.errorMessage ?? "\(scanner.detections.count) cards in view · \(Int(scanner.fps.rounded())) fps")
-                    .font(.caption.weight(.semibold)).padding(6)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 6)).padding(8)
-            }
-            .frame(minHeight: 200)
-    }
+    // MARK: Question
 
     private var questionCard: some View {
         let q = controller.question
@@ -81,107 +138,278 @@ struct LiveSessionView: View {
         let total = max(1, counts.reduce(0, +))
         let showResults = [.results, .reveal, .scoreboard].contains(controller.phase)
         let revealed = controller.phase == .reveal || controller.phase == .scoreboard
-        return VStack(alignment: .leading, spacing: 10) {
+        return Panel(padding: 20) {
+            VStack(alignment: .leading, spacing: 14) {
+                if controller.phase == .ready {
+                    Text("Ready").foregroundStyle(Theme.textFaint)
+                    Text("The projector says “Get your cards ready”. Start when the class is ready.")
+                        .font(.system(size: 20, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                } else if let q {
+                    Text("Question \(controller.index + 1) of \(controller.total)" + (q.tags.isEmpty ? "" : " · " + q.tags.joined(separator: ", ")))
+                        .foregroundStyle(Theme.textFaint)
+                    Text(q.text).font(.system(size: 24, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 8) {
+                        ForEach(Array(q.options.enumerated()), id: \.offset) { i, o in
+                            let isKey = q.correct == i
+                            HStack(spacing: 12) {
+                                LetterTile(letter: q.letter(i), fill: revealed && isKey ? Theme.right : Theme.ink)
+                                Text(o).font(.system(size: 14))
+                                Spacer()
+                                if isKey && !revealed { Text("key").font(.system(size: 12)).foregroundStyle(Theme.textFaint) }
+                                if showResults { Text("\(counts[i])").font(.system(size: 15, weight: .bold).monospacedDigit()) }
+                            }
+                            .padding(.leading, 8).padding(.trailing, 12).padding(.vertical, 8)
+                            .background(alignment: .leading) {
+                                GeometryReader { g in
+                                    Rectangle().fill(revealed && isKey ? Theme.right.opacity(0.16) : Theme.accentSoft)
+                                        .frame(width: showResults ? g.size.width * CGFloat(counts[i]) / CGFloat(total) : 0)
+                                }
+                            }
+                            .background(Theme.canvas)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+                        }
+                    }
+                    if controller.phase == .open {
+                        Text("Counts stay hidden until you lock, here and on the projector.").foregroundStyle(Theme.textMuted)
+                    }
+                }
+            }
+        }
+    }
+
+    private var advanceButton: some View {
+        VStack(spacing: 6) {
+            Button(controller.advanceLabel) { controller.advance() }
+                .buttonStyle(PrimaryButtonStyle(large: true))
+            Text("Space, →, a presentation clicker, or the phone's volume button")
+                .font(.system(size: 12)).foregroundStyle(Theme.textFaint).multilineTextAlignment(.center)
+        }
+    }
+
+    private var projectorPreview: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("Projector")
+            ProjectorView()
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
+                .allowsHitTesting(false)
+                .accessibilityLabel("Projector preview")
+            ProjectorHint().font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+        }
+    }
+
+    // MARK: Answered card
+
+    private var answeredCard: some View {
+        let answers = controller.answers()
+        let roster = controller.roster
+        return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Question \(controller.index + 1) of \(controller.total)").foregroundStyle(.secondary)
+                Text("Answered").foregroundStyle(Theme.inkLine).font(.system(size: 13, weight: .medium))
                 Spacer()
                 if controller.phase == .open, let ends = controller.endsAt {
                     TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
-                        Text("\(max(0, Int(ceil(ends.timeIntervalSince(ctx.date)))))s").monospacedDigit().bold()
+                        let left = max(0, Int(ceil(ends.timeIntervalSince(ctx.date))))
+                        Text(String(format: "%d:%02d", left / 60, left % 60)).font(Theme.display(18)).monospacedDigit().foregroundStyle(.white)
                     }
                 }
-                Text(phaseLabel).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(.quaternary))
             }
-            if controller.phase == .ready {
-                Text("The projector says “Get your cards ready”. Start when the class is ready.").foregroundStyle(.secondary)
-            } else if let q {
-                Text(q.text).font(.title3.weight(.semibold))
-                ForEach(Array(q.options.enumerated()), id: \.offset) { i, o in
-                    HStack {
-                        Text(q.letter(i)).bold().frame(width: 28, height: 28)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(revealed && q.correct == i ? Color.green : Color.secondary.opacity(0.2)))
-                            .foregroundStyle(revealed && q.correct == i ? .white : .primary)
-                        Text(o)
-                        if q.correct == i { Text("(answer)").font(.caption).foregroundStyle(.secondary) }
-                        Spacer()
-                        if showResults { Text("\(counts[i])").bold().monospacedDigit() }
-                    }
-                    .padding(6)
-                    .background(alignment: .leading) {
-                        GeometryReader { g in
-                            Rectangle().fill(Color.accentColor.opacity(0.15))
-                                .frame(width: showResults ? g.size.width * CGFloat(counts[i]) / CGFloat(total) : 0)
+            (Text("\(answers.count)").foregroundStyle(.white) + Text("/\(roster.count)").foregroundStyle(Theme.inkMuted))
+                .font(Theme.display(84)).tracking(-4).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .accessibilityLabel("\(answers.count) of \(roster.count) answered")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 12), spacing: 4) {
+                ForEach(roster) { e in
+                    let done = answers[e.id] != nil
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(done ? Color.white : Theme.ink)
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(done ? Color.white : Color(hex: 0x6B6964), lineWidth: 1.5))
+                        .aspectRatio(1, contentMode: .fit)
+                }
+            }
+            .padding(.top, 8)
+            .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 22).padding(.vertical, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).fill(Theme.ink))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+    }
+
+    // MARK: Camera
+
+    @ViewBuilder private var cameraCard: some View {
+        let answers = controller.answers()
+        let waiting = controller.roster.filter { answers[$0.id] == nil }
+        VStack(alignment: .leading, spacing: 10) {
+            if !scanner.isRunning && remoteHost.state != .off {
+                phoneStatus
+            } else {
+                CameraPreview(scanner: scanner)
+                    .frame(height: 150)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Text(scanner.errorMessage ?? "This device's camera · \(scanner.detections.count) cards in view · \(Int(scanner.fps.rounded())) fps")
+                    .font(.system(size: 12)).foregroundStyle(Theme.textMuted)
+            }
+            if controller.phase == .open && !waiting.isEmpty {
+                Text("Still to answer").font(.system(size: 13, weight: .semibold)).padding(.top, 2)
+                FlowLayout(spacing: 6) {
+                    ForEach(waiting) { e in
+                        HStack(spacing: 6) {
+                            CardChip(number: e.card)
+                            Text(controller.displayName(e)).font(.system(size: 13))
                         }
+                        .padding(.leading, 3).padding(.trailing, 10).padding(.vertical, 3)
+                        .overlay(Capsule().strokeBorder(Theme.lineStrong))
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
             }
-            Button { controller.advance() } label: {
-                Text(controller.advanceLabel).frame(maxWidth: .infinity)
+            if !controller.strangers.isEmpty {
+                Text("Not on this class: card \(controller.strangers.sorted().map(String.init).joined(separator: ", "))")
+                    .font(.system(size: 12)).foregroundStyle(Theme.wrong)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            ProjectorHint().font(.caption).foregroundStyle(.secondary)
         }
-        .padding()
-        .background(RoundedRectangle(cornerRadius: 12).fill(.background.secondary))
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).fill(Theme.window))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).strokeBorder(Theme.line))
     }
 
-    private var phaseLabel: String {
-        switch controller.phase {
-        case .ready: "Ready"
-        case .open: "Answering"
-        case .results: "Results"
-        case .reveal: "Answer shown"
-        case .scoreboard: "Scores"
-        case .done: "Done"
+    private var phoneStatus: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let fresh = remoteHost.lastFrameAt.map { ctx.date.timeIntervalSince($0) < 2 } ?? false
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Image(systemName: "iphone").foregroundStyle(Theme.accent)
+                    if case .connected(let name) = remoteHost.state {
+                        Text("\(name) is the camera").font(.system(size: 13, weight: .semibold))
+                    } else {
+                        Text("The phone disconnected").font(.system(size: 13, weight: .semibold))
+                    }
+                }
+                Group {
+                    if remoteHost.isConnected {
+                        Text(fresh ? "\(remoteHost.cardsInView) cards in view · \(remoteHost.fps) fps. No video comes to this device." : "Waiting for the phone's camera…")
+                    } else {
+                        Text("Open DashCards on the phone. It reconnects by itself.")
+                    }
+                }
+                .font(.system(size: 13)).foregroundStyle(Theme.textMuted)
+                Button("Use this device's camera") { Task { await scanner.start() } }
+                    .buttonStyle(SecondaryButtonStyle())
+            }
         }
     }
 
-    private var roster: some View {
+    // MARK: Class grid
+
+    private var classGrid: some View {
         let answers = controller.answers()
         let q = controller.question
         let revealed = controller.phase == .reveal || controller.phase == .scoreboard
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("\(answers.count) of \(controller.roster.count) answered").font(.headline)
-                Spacer()
-                if !controller.strangers.isEmpty {
-                    Text("Not on this class: card \(controller.strangers.sorted().map(String.init).joined(separator: ", "))")
-                        .font(.caption).foregroundStyle(.orange)
-                }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("Class").font(.system(size: 16, weight: .bold))
+                Text("Letters appear after you lock. Click a student to enter an answer by hand.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 6)], spacing: 6) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
                 ForEach(controller.roster) { e in
                     let a = answers[e.id]
-                    let fill: Color = {
-                        guard let a else { return .clear }
-                        if revealed, let key = q?.correct { return a.answer == key ? .green.opacity(0.2) : .red.opacity(0.18) }
-                        return Color.accentColor.opacity(0.15)
-                    }()
+                    let state = TileState(answer: a, phase: controller.phase, key: q?.correct, revealed: revealed)
                     Button { if controller.phase != .ready { picking = e } } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(e.name).font(.callout.weight(.semibold)).lineLimit(1)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(e.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                             HStack {
-                                Text("#\(e.card)").font(.caption).foregroundStyle(.secondary)
+                                Text("#\(e.card)").foregroundStyle(Theme.textMuted)
                                 Spacer()
-                                Text(a == nil ? (controller.phase == .open ? "…" : "–")
-                                     : controller.phase == .open ? "✓" : (q?.letter(a!.answer) ?? "?") + (a!.manual ? "*" : ""))
-                                    .font(.caption.weight(.bold))
+                                Text(mark(a, state: state, q: q)).fontWeight(.bold).foregroundStyle(state.markColor)
                             }
+                            .font(.system(size: 12).monospacedDigit())
                         }
-                        .padding(8)
+                        .padding(.horizontal, 10).padding(.vertical, 9)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(fill))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(a == nil ? Color.secondary.opacity(0.4) : Color.accentColor.opacity(0.6),
-                                                                               style: StrokeStyle(lineWidth: 1, dash: a == nil && controller.phase == .open ? [4] : [])))
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).fill(state.fill))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous)
+                            .strokeBorder(state.border, style: StrokeStyle(lineWidth: 1, dash: state.dashed ? [4, 3] : [])))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("\(e.name), \(state.spoken)")
                 }
             }
-            Text("While answering, tiles show only who has answered. Letters appear after you lock. Tap a student to enter an answer by hand (*).")
-                .font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private func mark(_ a: SessionController.LiveAnswer?, state: TileState, q: Question?) -> String {
+        guard let a else { return controller.phase == .open ? "…" : "–" }
+        if controller.phase == .open { return "✓" }
+        let letter = (q?.letter(a.answer) ?? "?") + (a.manual ? "*" : "")
+        if state.revealed, let key = q?.correct { return letter + (a.answer == key ? " ✓" : " ✗") }
+        return letter
+    }
+}
+
+/// How a student tile looks in each phase (design bible §6, "Student tile").
+private struct TileState {
+    var fill: Color
+    var border: Color
+    var dashed: Bool
+    var markColor: Color
+    var spoken: String
+    var revealed: Bool
+
+    init(answer: SessionController.LiveAnswer?, phase: SessionController.Phase, key: Int?, revealed: Bool) {
+        self.revealed = revealed
+        guard let answer else {
+            fill = Theme.window; border = Theme.lineStrong; dashed = phase == .open; markColor = Theme.textFaint
+            spoken = "no answer yet"
+            return
+        }
+        dashed = false
+        if revealed, let key {
+            let ok = answer.answer == key
+            fill = (ok ? Theme.right : Theme.wrong).opacity(0.14)
+            border = (ok ? Theme.right : Theme.wrong).opacity(0.5)
+            markColor = ok ? Theme.right : Theme.wrong
+            spoken = ok ? "right" : "wrong"
+        } else {
+            fill = Theme.accentSoft; border = Theme.accentLine; markColor = Theme.accentText
+            spoken = "answered"
+        }
+    }
+}
+
+/// Wraps its children onto as many rows as needed.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        rows(for: proposal.width ?? .infinity, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (i, p) in rows(for: bounds.width, subviews: subviews).points.enumerated() {
+            subviews[i].place(at: CGPoint(x: bounds.minX + p.x, y: bounds.minY + p.y), proposal: .unspecified)
+        }
+    }
+
+    private func rows(for width: CGFloat, subviews: Subviews) -> (points: [CGPoint], size: CGSize) {
+        var points = [CGPoint]()
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxX: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width {
+                x = 0
+                y += rowH + spacing
+                rowH = 0
+            }
+            points.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            rowH = max(rowH, size.height)
+            maxX = max(maxX, x - spacing)
+        }
+        return (points, CGSize(width: maxX, height: y + rowH))
     }
 }

@@ -1,6 +1,6 @@
 # DashCards for iPhone, iPad and Mac
 
-One SwiftUI app (`DashCards/`) for iOS/iPadOS 17+ and macOS 14+, plus a Swift package (`Packages/DashCardsCore/`) with the card reader, data model and statistics. Confirmed decisions and the data model are in [`docs/v1-spec.md`](../docs/v1-spec.md).
+One SwiftUI app (`DashCards/`) for iOS/iPadOS 17+ and macOS 14+, plus a Swift package (`Packages/DashCardsCore/`) with the card reader, data model and statistics. Confirmed decisions and the data model are in [`docs/v1-spec.md`](../docs/v1-spec.md). How it looks: [`docs/design-bible.md`](../docs/design-bible.md), with the tokens and shared components in `DashCards/Design/Theme.swift`.
 
 ## Build and run
 

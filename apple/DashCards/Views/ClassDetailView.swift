@@ -72,6 +72,16 @@ struct ClassDetailView: View {
     }
 
     private func printMenu(roster: [Enrollment], title: String) -> some View {
+        PrintCardsMenu(roster: roster, title: title)
+    }
+}
+
+/// Print a class's cards: one student per page, or two to a page.
+struct PrintCardsMenu: View {
+    let roster: [Enrollment]
+    let title: String
+
+    var body: some View {
         Menu {
             if let url = try? CardPDF.make(for: roster, size: .large, title: title) {
                 ShareLink(item: url) { Label("One student per page (8 in)", systemImage: "doc") }
