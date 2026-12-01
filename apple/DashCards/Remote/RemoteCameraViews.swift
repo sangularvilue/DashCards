@@ -44,7 +44,7 @@ struct RemoteCameraPanel: View {
                     Label(why, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 case .waiting:
                     Text("Use an iPhone as the camera").font(.headline)
-                    Text("Open DashCards on the iPhone, tap “Connect to a Mac or iPad”, and point it at this code. It connects by itself, reconnects next time without the code, and syncs your courses, quizzes and results both ways.")
+                    Text("Scan this code with the iPhone's Camera app. The iPhone becomes this device's camera and clicker, reconnects by itself next time, and syncs your courses, quizzes and results both ways.")
                         .font(.callout).foregroundStyle(.secondary)
                 case .connected(let name):
                     Label("\(name) is the camera", systemImage: "iphone.gen3.radiowaves.left.and.right").font(.headline).foregroundStyle(.green)

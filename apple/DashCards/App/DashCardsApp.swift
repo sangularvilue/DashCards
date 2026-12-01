@@ -9,6 +9,8 @@ struct DashCardsApp: App {
     @State private var store = LibraryStore()
     @State private var scanner = CameraScanner()
     @State private var remoteHost = RemoteCameraHost()
+    /// This device as the camera and clicker for another (normally a phone for a Mac).
+    @State private var remoteClient = RemoteCameraClient()
 
     var body: some Scene {
         WindowGroup {
@@ -16,7 +18,11 @@ struct DashCardsApp: App {
                 .environment(store)
                 .environment(scanner)
                 .environment(remoteHost)
-                .onAppear { remoteHost.attach(store) }
+                .environment(remoteClient)
+                .onAppear {
+                    remoteHost.attach(store)
+                    remoteClient.attach(store)
+                }
         }
         #if os(macOS)
         // On a Mac the projector view is its own window: drag it to the projector and make it full screen.

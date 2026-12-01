@@ -2,13 +2,15 @@ import SwiftUI
 import DashCardsCore
 
 #if os(iOS)
-/// The phone as the camera for a Mac or iPad running the session. Pairs with
-/// the first DashCards QR code it sees, with no other step.
+import AVKit
+
+/// The phone as an accessory to a Mac or iPad: its camera and its clicker.
+/// The Mac or iPad is the hub; this screen only reads cards and moves the
+/// session on. Pairs with the first DashCards QR code it sees, with no other step.
 struct BeCameraView: View {
     @Environment(CameraScanner.self) private var scanner
-    @Environment(LibraryStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State private var client = RemoteCameraClient()
+    @Environment(RemoteCameraClient.self) private var client
+    @AppStorage("accessoryMode") private var accessoryMode = false
 
     var body: some View {
         let status = client.status
@@ -27,8 +29,6 @@ struct BeCameraView: View {
                     .controlSize(.large)
                 }
                 HStack {
-                    Button("Done") { dismiss() }
-                        .buttonStyle(.bordered)
                     Spacer()
                     if client.code != nil {
                         Menu {
@@ -36,16 +36,22 @@ struct BeCameraView: View {
                                 Button("End the session", role: .destructive) { client.sendControl(.endSession) }
                             }
                             Button("Pair with a different Mac or iPad", role: .destructive) { client.forget() }
+                            Button("Use this phone on its own") { accessoryMode = false }
                         } label: {
                             Image(systemName: "ellipsis.circle").font(.title2)
                         }
+                    } else {
+                        Button("Use this phone on its own") { accessoryMode = false }.buttonStyle(.bordered)
                     }
                 }
             }
             .padding()
         }
+        .background {
+            // The volume buttons are the clicker, so the teacher can keep their eyes on the class.
+            if client.state == .connected { HardwareButtons { client.sendControl(.advance) }.frame(width: 1, height: 1) }
+        }
         .task {
-            client.attach(store)
             scanner.onQRCode = { [weak client] text in
                 guard let client, client.state != .connected else { return }
                 client.pair(text: text)
@@ -109,6 +115,32 @@ struct BeCameraView: View {
         .padding(12)
         .frame(maxWidth: .infinity)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+#endif
+
+#if os(iOS)
+/// Turns the volume buttons into a clicker while the camera runs (iOS 17.2+).
+private struct HardwareButtons: UIViewRepresentable {
+    let action: () -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        if #available(iOS 17.2, *) {
+            let i = AVCaptureEventInteraction { event in
+                if event.phase == .ended { context.coordinator.action() }
+            }
+            v.addInteraction(i)
+        }
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) { context.coordinator.action = action }
+    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+
+    final class Coordinator {
+        var action: () -> Void
+        init(action: @escaping () -> Void) { self.action = action }
     }
 }
 #endif

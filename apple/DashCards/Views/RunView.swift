@@ -252,7 +252,7 @@ struct PhoneCameraSection: View {
     @Environment(RemoteCameraHost.self) private var host
     #if os(iOS)
     @State private var showHost = false
-    @State private var beCamera = false
+    @AppStorage("accessoryMode") private var accessoryMode = false
     #endif
 
     var body: some View {
@@ -267,7 +267,7 @@ struct PhoneCameraSection: View {
         #else
         Section {
             if UIDevice.current.userInterfaceIdiom == .phone {
-                Button { beCamera = true } label: {
+                Button { accessoryMode = true } label: {
                     Label("Connect to a Mac or iPad", systemImage: "camera.viewfinder")
                 }
             }
@@ -279,7 +279,6 @@ struct PhoneCameraSection: View {
         } footer: {
             Text("Connected over Bluetooth, the phone is the camera for the device running the session: it sends only card numbers and answers. Courses, quizzes and results also sync both ways, with no server.")
         }
-        .fullScreenCover(isPresented: $beCamera) { BeCameraView() }
         .onAppear { if host.isConnected { showHost = true } }
         #endif
     }
