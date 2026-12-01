@@ -16,6 +16,11 @@ final class SessionController {
         var game: Bool
         var speedBonus: Bool
         var scanMode: ScanMode
+        /// A team game with this rule, if the source gives teams. Needs `game`.
+        var teamRule: TeamRule? = nil
+        var teamSource: TeamSource = .random
+        /// How many teams when they're random.
+        var teamCount: Int = 2
     }
 
     struct LiveAnswer { var answer: Int; var rtMs: Int; var changes: Int; var manual: Bool }
@@ -46,7 +51,11 @@ final class SessionController {
         self.store = store
         roster = store.library.roster(config.classGroup.id)
         byCard = Dictionary(roster.map { ($0.card, $0) }, uniquingKeysWith: { a, _ in a })
-        session = Session(classId: config.classGroup.id, setId: config.set.id, setName: config.set.name, game: config.game, speedBonus: config.speedBonus)
+        let teamGame = config.game ? config.teamRule.flatMap {
+            store.library.teamGame(for: config.classGroup.id, rule: $0, source: config.teamSource, randomCount: config.teamCount)
+        } : nil
+        session = Session(classId: config.classGroup.id, setId: config.set.id, setName: config.set.name, game: config.game,
+                          speedBonus: config.speedBonus, teamGame: teamGame)
         store.update { $0.save(session) }
         publish()
     }
@@ -236,17 +245,13 @@ final class SessionController {
 
     /// Points per student, over the first `through` questions asked (all by default).
     func scores(through: Int? = nil) -> [UUID: Int] {
-        var out = [UUID: Int]()
-        for a in session.asked.prefix(through ?? session.asked.count) {
-            guard let key = a.question.correct else { continue }
-            let limit = Double(a.timerSec * 1000)
-            for r in a.responses where r.answer == key {
-                var pts = 1000
-                if config.speedBonus && limit > 0 && !r.manual { pts = Int((1000 * (1 - 0.5 * min(Double(r.rtMs) / limit, 1))).rounded()) }
-                out[r.enrollmentId, default: 0] += pts
-            }
-        }
-        return out
+        GameScoring.studentScores(session.asked.prefix(through ?? session.asked.count), speedBonus: config.speedBonus)
+    }
+
+    /// The team each student plays for in this session's team game.
+    func team(of enrollmentId: UUID) -> Team? {
+        guard let g = session.teamGame, let t = g.teamOf[enrollmentId] else { return nil }
+        return g.teams.first { $0.id == t }
     }
 
     func displayName(_ e: Enrollment) -> String {
@@ -259,7 +264,9 @@ final class SessionController {
     }
 
     /// The top `n`, with points won on the last question and places moved since the question before.
+    /// In a team game, the teams (all of them).
     func leaderboard(_ n: Int = 5) -> [LeaderRow] {
+        if let game = session.teamGame { return teamLeaderboard(game) }
         let now = scores()
         let before = scores(through: max(0, session.asked.count - 1))
         func ranking(_ sc: [UUID: Int]) -> [UUID] {
@@ -271,6 +278,21 @@ final class SessionController {
             let was = rankBefore.firstIndex(of: id)
             return LeaderRow(name: displayName(e), score: now[id] ?? 0, gained: (now[id] ?? 0) - (before[id] ?? 0),
                              move: was.map { $0 - i } ?? 0, isNew: was == nil && session.asked.count > 1)
+        }
+    }
+
+    private func teamLeaderboard(_ game: TeamGame) -> [LeaderRow] {
+        let now = GameScoring.teamScores(session.asked, game: game, speedBonus: config.speedBonus)
+        let before = GameScoring.teamScores(session.asked.prefix(max(0, session.asked.count - 1)), game: game, speedBonus: config.speedBonus)
+        func ranking(_ sc: [UUID: Int]) -> [UUID] {
+            game.teams.sorted { (sc[$0.id] ?? 0, $1.name) > (sc[$1.id] ?? 0, $0.name) }.map(\.id)
+        }
+        let rankNow = ranking(now), rankBefore = ranking(before)
+        return rankNow.enumerated().compactMap { i, id in
+            guard let t = game.teams.first(where: { $0.id == id }) else { return nil }
+            let was = rankBefore.firstIndex(of: id) ?? i
+            return LeaderRow(name: t.name, score: now[id] ?? 0, gained: (now[id] ?? 0) - (before[id] ?? 0),
+                             move: session.asked.count > 1 ? was - i : 0, isNew: false)
         }
     }
 
@@ -298,6 +320,7 @@ final class SessionController {
             st.letters = q.options.indices.map(q.letter)
         }
         st.game = config.game
+        st.teamRule = session.teamGame?.rule
         st.speedBonus = config.speedBonus
         st.timerSec = config.timerSec
         st.timeUp = lockedByTimer && phase == .results

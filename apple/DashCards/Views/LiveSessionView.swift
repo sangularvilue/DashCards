@@ -80,7 +80,7 @@ struct LiveSessionView: View {
 
     private var subtitle: String {
         var parts = [String]()
-        if controller.config.game { parts.append("game on") }
+        if let g = controller.session.teamGame { parts.append("team game · \(g.rule.name.lowercased())") } else if controller.config.game { parts.append("game on") }
         if controller.config.timerSec > 0 { parts.append("\(controller.config.timerSec) s countdown") }
         parts.append(controller.config.scanMode == .sweep ? "hold and sweep" : "on a stand")
         return parts.joined(separator: " · ")
@@ -327,7 +327,7 @@ struct LiveSessionView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(e.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                             HStack {
-                                Text("#\(e.card)").foregroundStyle(Theme.textMuted)
+                                Text("#\(e.card)" + (controller.team(of: e.id).map { " · \($0.name)" } ?? "")).foregroundStyle(Theme.textMuted).lineLimit(1)
                                 Spacer()
                                 Text(mark(a, state: state, q: q)).fontWeight(.bold).foregroundStyle(state.markColor)
                             }

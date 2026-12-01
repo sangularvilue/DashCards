@@ -1,0 +1,85 @@
+import XCTest
+@testable import DashCardsCore
+
+final class TeamTests: XCTestCase {
+    private func question(_ key: Int?) -> Question { Question(text: "Q", options: ["a", "b", "c", "d"], correct: key) }
+
+    func testShuffleIsEvenAndKeepsNames() throws {
+        var lib = Library.sample()
+        let cls = lib.classes[0].id
+        lib.shuffleTeams(in: cls, count: 2)
+        lib.renameTeam(lib.teams(in: cls)[0].id, in: cls, to: "Owls")
+        lib.shuffleTeams(in: cls, count: 3)
+        let teams = lib.teams(in: cls)
+        XCTAssertEqual(teams.map(\.name), ["Owls", "Team 2", "Team 3"])
+        let sizes = teams.map { lib.members(of: $0.id, in: cls).count }
+        XCTAssertEqual(sizes.reduce(0, +), lib.roster(cls).count)
+        XCTAssertLessThanOrEqual(sizes.max()! - sizes.min()!, 1)
+        XCTAssertNotNil(lib.teamGame(for: cls, rule: .average))
+        lib.clearTeams(in: cls)
+        XCTAssertNil(lib.teamGame(for: cls, rule: .average))
+        // Old files without teams still load, and teams survive saving.
+        lib.shuffleTeams(in: cls, count: 2)
+        XCTAssertEqual(try Library.decode(lib.encoded()).teams(in: cls).count, 2)
+    }
+
+    func testRules() {
+        // Team X: a, b (both right). Team Y: c, d, e (one right).
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID(), e = UUID()
+        let x = Team(name: "X"), y = Team(name: "Y")
+        let teamOf = [a: x.id, b: x.id, c: y.id, d: y.id, e: y.id]
+        let asked = [AskedQuestion(question: question(0), openedAt: Date(), lockedAt: Date(), timerSec: 0, rosterIds: [a, b, c, d, e],
+                                   responses: [StudentResponse(enrollmentId: a, answer: 0, rtMs: 1000, changes: 0),
+                                               StudentResponse(enrollmentId: b, answer: 0, rtMs: 1000, changes: 0),
+                                               StudentResponse(enrollmentId: c, answer: 0, rtMs: 1000, changes: 0),
+                                               StudentResponse(enrollmentId: d, answer: 1, rtMs: 1000, changes: 0)]),
+                     // An opinion question scores nothing.
+                     AskedQuestion(question: question(nil), openedAt: Date(), lockedAt: Date(), timerSec: 0, rosterIds: [a, c],
+                                   responses: [StudentResponse(enrollmentId: a, answer: 2, rtMs: 1000, changes: 0)])]
+        func score(_ rule: TeamRule) -> [UUID: Int] {
+            GameScoring.teamScores(asked, game: TeamGame(rule: rule, teams: [x, y], teamOf: teamOf), speedBonus: false)
+        }
+        XCTAssertEqual(score(.total), [x.id: 2000, y.id: 1000])
+        XCTAssertEqual(score(.average), [x.id: 1000, y.id: 333])  // e didn't answer: counts as 0
+        XCTAssertEqual(score(.rounds), [x.id: 1, y.id: 0])
+        XCTAssertEqual(GameScoring.studentScores(asked, speedBonus: false), [a: 1000, b: 1000, c: 1000])
+    }
+
+    func testRoundsTieAndSpeedBonus() {
+        let a = UUID(), b = UUID()
+        let x = Team(name: "X"), y = Team(name: "Y")
+        let game = TeamGame(rule: .rounds, teams: [x, y], teamOf: [a: x.id, b: y.id])
+        let q = AskedQuestion(question: question(1), openedAt: Date(), lockedAt: Date(), timerSec: 10, rosterIds: [a, b],
+                              responses: [StudentResponse(enrollmentId: a, answer: 1, rtMs: 0, changes: 0),
+                                          StudentResponse(enrollmentId: b, answer: 1, rtMs: 10_000, changes: 0)])
+        XCTAssertEqual(GameScoring.teamScores([q], game: game, speedBonus: true), [x.id: 1, y.id: 1])
+        XCTAssertEqual(GameScoring.studentScores([q], speedBonus: true), [a: 1000, b: 500])
+    }
+}
+
+final class HouseTests: XCTestCase {
+    func testHousesFollowStudentsAcrossClassesAndSync() {
+        var lib = Library.sample()
+        lib.addHouse(named: "Red")
+        lib.addHouse(named: "Blue")
+        let red = lib.houses[0].id, blue = lib.houses[1].id
+        for (i, s) in lib.students.enumerated() { lib.setHouse(i % 2 == 0 ? red : blue, for: s.id) }
+        for cls in lib.classes {
+            let g = lib.teamGame(for: cls.id, rule: .total, source: .houses)
+            XCTAssertNotNil(g, cls.name)
+            for e in lib.roster(cls.id) { XCTAssertEqual(g?.teamOf[e.id], lib.student(e.studentId)?.houseId) }
+        }
+        // Random teams cover the whole class, evenly, and aren't saved.
+        let cls = lib.classes[0].id
+        let r = lib.teamGame(for: cls, rule: .average, source: .random, randomCount: 3)!
+        XCTAssertEqual(r.teamOf.count, lib.roster(cls).count)
+        XCTAssertTrue(lib.teams(in: cls).isEmpty)
+
+        // Houses sync like any other record.
+        var mac = Library(), phone = lib
+        phone.stampChanges(from: Library(), at: 10)
+        mac.merge(phone.changes(for: mac.manifest()))
+        XCTAssertEqual(mac.houses.map(\.name), ["Red", "Blue"])
+        XCTAssertEqual(mac.students.first { $0.id == lib.students[0].id }?.houseId, red)
+    }
+}

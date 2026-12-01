@@ -1,4 +1,5 @@
 import Foundation
+import DashCardsCore
 import Observation
 
 /// Everything the projector shows. Never includes who has or hasn't answered;
@@ -25,12 +26,14 @@ struct ProjectorState: Equatable {
     var timerSec = 0
     /// The countdown ran out and locked the question.
     var timeUp = false
+    /// A team game: the leaderboard lists teams, and with `.rounds` scores are rounds won.
+    var teamRule: TeamRule?
 
     static func == (a: ProjectorState, b: ProjectorState) -> Bool {
         a.phase == b.phase && a.title == b.title && a.index == b.index && a.total == b.total && a.question == b.question
             && a.options == b.options && a.letters == b.letters && a.endsAt == b.endsAt && a.answered == b.answered && a.expected == b.expected
             && a.counts == b.counts && a.correct == b.correct && a.leaderboard == b.leaderboard
-            && a.game == b.game && a.speedBonus == b.speedBonus && a.timerSec == b.timerSec && a.timeUp == b.timeUp
+            && a.game == b.game && a.speedBonus == b.speedBonus && a.timerSec == b.timerSec && a.timeUp == b.timeUp && a.teamRule == b.teamRule
     }
 }
 

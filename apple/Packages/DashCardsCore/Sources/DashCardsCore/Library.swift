@@ -15,12 +15,31 @@ public struct ClassGroup: Codable, Identifiable, Hashable, Sendable {
     public var courseId: UUID
     public var name: String
     public var createdAt = Date()
+    /// Named teams for team games. Optional so classes saved before teams existed still load.
+    var teamList: [Team]?
+
+    public var teams: [Team] {
+        get { teamList ?? [] }
+        set { teamList = newValue.isEmpty ? nil : newValue }
+    }
+}
+
+/// A team in a class. Students join one through `Enrollment.teamId`.
+public struct Team: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var name: String
+    public init(id: UUID = UUID(), name: String) {
+        self.id = id
+        self.name = name
+    }
 }
 
 /// One real person, across all their classes.
 public struct Student: Codable, Identifiable, Hashable, Sendable {
     public var id = UUID()
     public var name: String
+    /// The school house this student belongs to in every class, if the school uses houses.
+    public var houseId: UUID?
 }
 
 /// A student in a class, with the name as written for that class and their card.
@@ -34,6 +53,8 @@ public struct Enrollment: Codable, Identifiable, Hashable, Sendable {
     public var nickname: String?
     /// Removed from the class; kept so history still has their name.
     public var archived = false
+    /// The team this student plays for in team games, if any.
+    public var teamId: UUID?
 }
 
 public struct Question: Codable, Identifiable, Hashable, Sendable {
@@ -124,13 +145,16 @@ public struct Session: Codable, Identifiable, Hashable, Sendable {
     public var game: Bool
     public var speedBonus: Bool
     public var asked: [AskedQuestion] = []
+    /// A team game: the rule, and the teams as they were when the session started.
+    public var teamGame: TeamGame?
 
-    public init(classId: UUID, setId: UUID, setName: String, game: Bool, speedBonus: Bool) {
+    public init(classId: UUID, setId: UUID, setName: String, game: Bool, speedBonus: Bool, teamGame: TeamGame? = nil) {
         self.classId = classId
         self.setId = setId
         self.setName = setName
         self.game = game
         self.speedBonus = speedBonus
+        self.teamGame = teamGame
     }
 }
 
@@ -166,6 +190,8 @@ public struct Library: Codable, Sendable {
     public var questionSets: [QuestionSet] = []
     public var sessions: [Session] = []
     public var merges: [MergeRecord] = []
+    /// School houses (or any teams that follow a student across classes). Optional so older files load.
+    var houseList: [Team]?
     /// When each record last changed, for syncing between devices (see LibrarySync.swift).
     /// Optional so libraries saved before syncing existed still load.
     var syncMeta: SyncMeta?

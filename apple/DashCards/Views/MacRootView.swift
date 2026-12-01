@@ -216,6 +216,7 @@ private struct MacClassPage: View {
     @State private var showAdd = false
     @State private var confirmDelete = false
     @State private var showInspector = true
+    @State private var showTeams = false
     @State private var renaming = false
     @State private var newName = ""
 
@@ -235,6 +236,10 @@ private struct MacClassPage: View {
                             if let nick = e.nickname, !nick.isEmpty { Text("“\(nick)”").foregroundStyle(Theme.textFaint) }
                         }
                     }
+                    TableColumn("Team") { e in
+                        Text(lib.teams(in: classId).first { $0.id == e.teamId }?.name ?? "").foregroundStyle(Theme.textMuted)
+                    }
+                    .width(min: 60, ideal: 110)
                     TableColumn("Also in") { e in
                         let others = lib.enrollments(of: e.studentId).filter { $0.classId != classId }.compactMap { lib.classGroup($0.classId) }
                         Text(others.map(lib.displayName).joined(separator: ", ")).foregroundStyle(Theme.textFaint)
@@ -277,6 +282,7 @@ private struct MacClassPage: View {
             }
             .navigationTitle("")
             .sheet(isPresented: $showAdd) { AddStudentsSheet(classId: classId) }
+            .sheet(isPresented: $showTeams) { TeamsEditor(classId: classId) }
             .sheet(item: $editing) { e in EditEnrollmentSheet(enrollment: e) }
             .alert("Rename class", isPresented: $renaming) {
                 TextField("Class name", text: $newName)
@@ -311,6 +317,7 @@ private struct MacClassPage: View {
             Text("Double-click a student to edit their name, card or nickname.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
             Spacer()
             Button("Add students") { showAdd = true }.buttonStyle(SecondaryButtonStyle())
+            Button("Teams…") { showTeams = true }.buttonStyle(SecondaryButtonStyle())
             if !roster.isEmpty { PrintCardsMenu(roster: roster, title: store.library.displayName(cls)).fixedSize() }
             Menu {
                 Button("Rename class…") { newName = cls.name; renaming = true }
@@ -403,6 +410,7 @@ private struct NextUpPanel: View {
                         }))
                     }
                     .disabled(!game)
+                    if game { TeamGameOptions(classId: classId) }
                     optionRow("Camera") {
                         Picker("Camera", selection: $mode) {
                             Text("Hold and sweep").tag(ScanMode.sweep.rawValue)

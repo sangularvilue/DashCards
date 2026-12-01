@@ -37,7 +37,10 @@ struct SessionSetupView: View {
         let timer = d.integer(forKey: "run.timer"), game = d.bool(forKey: "run.game")
         return .init(classGroup: cls, set: set, title: "\(lib.displayName(cls)) · \(set.name)", timerSec: timer, game: game,
                      speedBonus: game && timer > 0 && d.bool(forKey: "run.speed"),
-                     scanMode: ScanMode(rawValue: d.string(forKey: "run.mode") ?? "") ?? .sweep)
+                     scanMode: ScanMode(rawValue: d.string(forKey: "run.mode") ?? "") ?? .sweep,
+                     teamRule: game ? TeamRule(rawValue: d.string(forKey: "run.teamRule") ?? "") : nil,
+                     teamSource: TeamSource(rawValue: d.string(forKey: "run.teamSource") ?? "") ?? .random,
+                     teamCount: max(2, d.object(forKey: "run.teamCount") as? Int ?? 2))
     }
 
     @Environment(LibraryStore.self) private var store
@@ -123,6 +126,7 @@ struct SessionSetupView: View {
                         if on && timerSec == 0 { timerSec = 20 }
                     }))
                     .disabled(!game)
+                    if game { TeamGameOptions(classId: cls?.id) }
                 } footer: {
                     Text((mode == ScanMode.sweep.rawValue
                          ? "Point the phone at the class and move it slowly across the room. Each card counts after a few clear frames."
@@ -131,9 +135,7 @@ struct SessionSetupView: View {
                 }
                 Section {
                     Button {
-                        guard let cls, let set else { return }
-                        onStart(.init(classGroup: cls, set: set, title: "\(lib.displayName(cls)) · \(set.name)", timerSec: timerSec,
-                                      game: game, speedBonus: game && timerSec > 0 && speedBonus, scanMode: ScanMode(rawValue: mode) ?? .sweep))
+                        if let config = SessionSetupView.savedConfig(store.library) { onStart(config) }
                     } label: {
                         Text(set.map { "Start \($0.name)" } ?? "Start")
                     }

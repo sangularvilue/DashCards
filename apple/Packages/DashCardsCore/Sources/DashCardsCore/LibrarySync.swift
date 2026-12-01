@@ -34,6 +34,7 @@ public struct SyncBundle: Codable, Sendable, Equatable {
     public var questionSets: [QuestionSet] = []
     public var sessions: [Session] = []
     public var merges: [MergeRecord] = []
+    public var houses: [Team]?
     public var stamps: [UUID: SyncStamp] = [:]
     public var deleted: [UUID: SyncStamp] = [:]
 
@@ -70,6 +71,7 @@ extension Library {
         questionSets.forEach { ids.insert($0.id) }
         sessions.forEach { ids.insert($0.id) }
         merges.forEach { ids.insert($0.id) }
+        houses.forEach { ids.insert($0.id) }
         return ids
     }
 
@@ -97,6 +99,7 @@ extension Library {
         diff(old.questionSets, questionSets)
         diff(old.sessions, sessions)
         diff(old.merges, merges)
+        diff(old.houses, houses)
         sync = meta
     }
 
@@ -127,6 +130,8 @@ extension Library {
         b.questionSets = pick(questionSets)
         b.sessions = pick(sessions)
         b.merges = pick(merges)
+        let h = pick(houses)
+        b.houses = h.isEmpty ? nil : h
         // Only tell the peer about deletions of records it still has.
         for (id, t) in sync.deleted {
             if let theirs = peer.live[id], t > theirs { b.deleted[id] = t }
@@ -159,6 +164,9 @@ extension Library {
         upsert(b.questionSets, into: &questionSets)
         upsert(b.sessions, into: &sessions)
         upsert(b.merges, into: &merges)
+        var hs = houses
+        upsert(b.houses ?? [], into: &hs)
+        houses = hs
         for (id, t) in b.deleted {
             if ids.contains(id) {
                 // Deleting wins only over an older version.
@@ -170,6 +178,7 @@ extension Library {
                 questionSets.removeAll { $0.id == id }
                 sessions.removeAll { $0.id == id }
                 merges.removeAll { $0.id == id }
+                houses.removeAll { $0.id == id }
                 ids.remove(id)
                 meta.stamps[id] = nil
                 meta.deleted[id] = t

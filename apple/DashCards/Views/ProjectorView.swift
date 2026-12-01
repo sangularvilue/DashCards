@@ -50,7 +50,7 @@ struct ProjectorView: View {
             }
             .font(.system(size: h * 0.027, weight: .medium))
             .foregroundStyle(muted)
-            if st.game && st.phase != .idle { tag("GAME", fill: ink, h: h) }
+            if st.game && st.phase != .idle { tag(st.teamRule == nil ? "GAME" : "TEAM GAME", fill: ink, h: h) }
             if st.timeUp { tag("TIME'S UP", fill: Theme.wrong, h: h) }
             Spacer()
             if st.phase == .open, !st.game, let ends = st.endsAt {
@@ -106,9 +106,9 @@ struct ProjectorView: View {
         case .done where st.leaderboard.isEmpty:
             centered("All done", sub: nil, h: h)
         case .done:
-            podium(st.leaderboard, h: h)
+            podium(st.leaderboard, rounds: st.teamRule == .rounds, h: h)
         case .scoreboard:
-            scoreboard(st.leaderboard, h: h)
+            scoreboard(st.leaderboard, teams: st.teamRule != nil, rounds: st.teamRule == .rounds, h: h)
         default:
             VStack(alignment: .leading, spacing: h * 0.05) {
                 Text(st.question ?? "")
@@ -153,10 +153,14 @@ struct ProjectorView: View {
 
     // MARK: Game scoreboard
 
-    private func scoreboard(_ rows: [LeaderRow], h: CGFloat) -> some View {
+    private func scoreText(_ score: Int, rounds: Bool) -> String {
+        rounds ? (score == 1 ? "1 round" : "\(score) rounds") : score.formatted()
+    }
+
+    private func scoreboard(_ rows: [LeaderRow], teams: Bool, rounds: Bool, h: CGFloat) -> some View {
         let top = max(1, rows.first?.score ?? 1)
         return VStack(alignment: .leading, spacing: h * 0.022) {
-            Text(rows.isEmpty ? "No points yet" : "Leaderboard").font(Theme.display(h * 0.075)).tracking(-h * 0.002)
+            Text(rows.isEmpty ? "No points yet" : teams ? "Team standings" : "Leaderboard").font(Theme.display(h * 0.075)).tracking(-h * 0.002)
             ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
                 HStack(spacing: h * 0.025) {
                     LetterTile(letter: "\(i + 1)", size: h * 0.075, fill: i == 0 ? Theme.accent : ink)
@@ -165,7 +169,7 @@ struct ProjectorView: View {
                             Text(r.name).font(.system(size: h * 0.042, weight: .semibold)).lineLimit(1)
                             movement(r, h: h)
                             if r.gained > 0 {
-                                Text("+\(r.gained)").font(Theme.display(h * 0.03)).monospacedDigit().foregroundStyle(Theme.accentText)
+                                Text(rounds ? "won the round" : "+\(r.gained)").font(Theme.display(h * 0.03)).monospacedDigit().foregroundStyle(Theme.accentText)
                             }
                         }
                         GeometryReader { g in
@@ -178,7 +182,7 @@ struct ProjectorView: View {
                         }
                         .frame(height: h * 0.012)
                     }
-                    Text(r.score.formatted()).font(Theme.display(h * 0.05)).monospacedDigit()
+                    Text(scoreText(r.score, rounds: rounds)).font(Theme.display(h * 0.05)).monospacedDigit()
                         .frame(minWidth: h * 0.2, alignment: .trailing)
                 }
             }
@@ -200,7 +204,7 @@ struct ProjectorView: View {
     }
 
     /// Final scores in game mode: the top three on a podium, the rest under it.
-    private func podium(_ rows: [LeaderRow], h: CGFloat) -> some View {
+    private func podium(_ rows: [LeaderRow], rounds: Bool, h: CGFloat) -> some View {
         let order = [1, 0, 2].filter { $0 < rows.count } // 2nd, 1st, 3rd
         let heights: [CGFloat] = [0.34, 0.25, 0.18]
         return VStack(alignment: .leading, spacing: h * 0.03) {
@@ -210,7 +214,7 @@ struct ProjectorView: View {
                     let r = rows[i]
                     VStack(spacing: h * 0.014) {
                         Text(r.name).font(.system(size: h * (i == 0 ? 0.048 : 0.038), weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                        Text(r.score.formatted()).font(Theme.display(h * 0.034)).monospacedDigit().foregroundStyle(muted)
+                        Text(scoreText(r.score, rounds: rounds)).font(Theme.display(h * 0.034)).monospacedDigit().foregroundStyle(muted)
                         ZStack(alignment: .top) {
                             RoundedRectangle(cornerRadius: h * 0.03, style: .continuous).fill(i == 0 ? Theme.accent : ink)
                             Text("\(i + 1)").font(Theme.display(h * (i == 0 ? 0.11 : 0.085))).foregroundStyle(.white).padding(.top, h * 0.025)
@@ -227,7 +231,7 @@ struct ProjectorView: View {
                         HStack(spacing: h * 0.015) {
                             LetterTile(letter: "\(i + 1)", size: h * 0.05)
                             Text(r.name).font(.system(size: h * 0.032, weight: .semibold))
-                            Text(r.score.formatted()).font(Theme.display(h * 0.03)).monospacedDigit().foregroundStyle(muted)
+                            Text(scoreText(r.score, rounds: rounds)).font(Theme.display(h * 0.03)).monospacedDigit().foregroundStyle(muted)
                         }
                     }
                 }

@@ -229,6 +229,25 @@ Same white page, same ink, same type. The game adds energy, not new colours:
 - **Names:** nicknames or first names only, as everywhere on the projector.
 - **Teal is first place** in game mode. It's still the only accent.
 
+### Team games
+
+Every student still answers every question with their own card. Teams only
+change how points add up.
+- **Where teams come from:** chosen when you start.
+  - **Random for this game:** shuffled into N teams on the spot; not saved.
+  - **This class's teams:** saved with the class.
+  - **Houses:** saved on each student, so they're the same in every class.
+- **Scoring:**
+  - **Average points:** fair when team sizes differ. This is the default.
+  - **Total points.**
+  - **Win the round:** each question goes to the team with the largest
+    share of right answers.
+- **Projector:** the same game screens, with "TEAM GAME" in the tag. The
+  title reads "Team standings", rows are teams, and "Win the round" scores
+  read "2 rounds".
+- **Teacher's screen:** each student tile shows their team after the card
+  number.
+
 ### When a countdown ends
 
 When a countdown runs out, answers lock by themselves. Every screen says

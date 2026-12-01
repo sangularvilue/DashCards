@@ -8,6 +8,7 @@ struct StudentsView: View {
     @State private var selection = Set<UUID>()
     @State private var mergePair: [Student] = []
     @State private var merging = false
+    @State private var showHouses = false
 
     var body: some View {
         let lib = store.library
@@ -61,6 +62,7 @@ struct StudentsView: View {
             .overlay { if lib.students.isEmpty { ContentUnavailableView("No students yet", systemImage: "person.2", description: Text("Add students to a class under Courses.")) } }
             .navigationTitle(merging ? "Pick two to merge" : "Students")
             .navigationDestination(for: UUID.self) { StudentHistoryView(studentId: $0) }
+            .sheet(isPresented: $showHouses) { HousesEditor() }
             .toolbar {
                 if merging {
                     ToolbarItem(placement: .cancellationAction) {
@@ -73,6 +75,9 @@ struct StudentsView: View {
                 } else {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Merge…") { merging = true }.disabled(lib.students.count < 2)
+                    }
+                    ToolbarItem(placement: .secondaryAction) {
+                        Button("Houses…") { showHouses = true }
                     }
                 }
             }
