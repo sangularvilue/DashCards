@@ -1,4 +1,4 @@
-// Reads a photographed page of a paper test: finds the corner QR codes,
+// Reads a photographed page of a paper test: finds the four corner codes,
 // straightens the page, reads the bubbles and cuts out the written answers.
 // Everything happens on this device. Only the written-answer boxes are kept
 // as pictures, never the whole page.
@@ -7,7 +7,6 @@ import CoreGraphics
 import CoreImage
 import Foundation
 import ImageIO
-import Vision
 
 /// What the scanner made of one bubbled item.
 public struct BubbleRead: Hashable, Sendable {
@@ -23,11 +22,10 @@ public struct BubbleRead: Hashable, Sendable {
 
 /// One page, read.
 public struct TestPageRead: Sendable {
+    /// What the corner codes say.
+    public var id: TestPageID
+    /// The test of the layout the page was read with.
     public var testId: UUID
-    public var enrollmentId: UUID
-    public var page: Int
-    /// How many corner codes were found (3 or 4).
-    public var corners: Int
     public var choices: [UUID: BubbleRead]
     /// How dark each bubble was, 0 (paper) to 1 (ink), by item, in option order.
     public var darkness: [UUID: [Double]]
@@ -36,26 +34,33 @@ public struct TestPageRead: Sendable {
     /// Which part of a long answer each image is (essays can run over several pages).
     public var parts: [UUID: Int]
 
+    public var testNumber: Int { id.testNumber }
+    public var card: Int { id.card }
+    public var period: Int { id.period }
+    public var page: Int { id.page }
+
     /// Same page, same student, same bubbles: used to wait for two matching reads.
     public func sameReading(as other: TestPageRead) -> Bool {
-        testId == other.testId && enrollmentId == other.enrollmentId && page == other.page && choices == other.choices
+        id == other.id && testId == other.testId && choices == other.choices
     }
 }
 
 public enum TestPageReadFailure: Error, Equatable, Sendable {
-    /// No DashCards test codes in view.
+    /// No DashCards codes in view.
     case noCodes
-    /// Fewer than 3 corners of one page in view.
+    /// Some codes in view, but not all four corners of one page.
     case tooFewCorners(found: Int)
-    /// A page from a test this device doesn't have (or isn't scanning).
-    case otherTest(UUID)
+    /// A page this device has no layout for (another course's test, an unknown class or card…).
+    case noLayout(TestPageID)
     /// The page number isn't in the test (it was edited after printing?).
-    case noSuchPage(Int)
+    case noSuchPage(TestPageID)
 }
 
 public enum PaperPageReader {
     /// Pixels per point of the straightened page.
     public static let scale: CGFloat = 2
+    /// Photos are shrunk to about this many pixels on the long side to look for codes (the answers are cut from the full photo).
+    public static let detectionSize = 2000
 
     // Bubble thresholds, as darkness above the emptiest bubble of the item.
     /// A filled bubble.
@@ -65,90 +70,157 @@ public enum PaperPageReader {
     /// The darkest an empty bubble (with its grey letter) can be.
     static let emptyCeiling = 0.2
 
+    /// A DashCards code seen in a photo.
     public struct FoundCode: Sendable {
-        public var code: TestPageCode
-        /// The code's own corners in image pixels (top-left origin): top left, top right, bottom left, bottom right
-        /// as the code reads, so they follow the page however it's turned.
+        /// The card number it shows.
+        public var number: Int
+        /// Its corners in image pixels (top-left origin), clockwise from its own top left as printed,
+        /// so they follow the page however it's turned.
         public var corners: [CGPoint]
         public var center: CGPoint { CGPoint(x: corners.map(\.x).reduce(0, +) / 4, y: corners.map(\.y).reduce(0, +) / 4) }
+        /// Which way the code's top points in the image (unit length).
+        public var up: CGVector {
+            let dx = (corners[0].x + corners[1].x - corners[2].x - corners[3].x) / 2
+            let dy = (corners[0].y + corners[1].y - corners[2].y - corners[3].y) / 2
+            let l = max(hypot(dx, dy), 1e-9)
+            return CGVector(dx: dx / l, dy: dy / l)
+        }
+        /// Mean length of its sides, in pixels.
+        public var side: CGFloat {
+            (0..<4).map { hypot(corners[($0 + 1) % 4].x - corners[$0].x, corners[($0 + 1) % 4].y - corners[$0].y) }.reduce(0, +) / 4
+        }
     }
 
-    /// The DashCards test codes in an image.
+    /// A page found in a photo: its four corner codes and where the page lies.
+    public struct FoundPage: Sendable {
+        public var id: TestPageID
+        public var codes: [TestLayout.Corner: FoundCode]
+        /// Page points to image pixels.
+        public var toImage: PageTransform
+        /// The page's corners in the image: top left, top right, bottom right, bottom left (for drawing an outline).
+        public var outline: [CGPoint] {
+            let s = TestLayout.pageSize
+            return [CGPoint(x: 0, y: 0), CGPoint(x: s.width, y: 0), CGPoint(x: s.width, y: s.height), CGPoint(x: 0, y: s.height)].map(toImage.apply)
+        }
+    }
+
+    /// Every DashCards code in an image. Large photos are searched shrunk; corners come back in the photo's pixels.
     public static func findCodes(in image: CGImage) -> [FoundCode] {
-        let request = VNDetectBarcodesRequest()
-        request.symbologies = [.qr]
-        do { try VNImageRequestHandler(cgImage: image, options: [:]).perform([request]) } catch { return [] }
-        let w = CGFloat(image.width), h = CGFloat(image.height)
-        return (request.results ?? []).compactMap { o in
-            guard let text = o.payloadStringValue, let code = TestPageCode(payload: text) else { return nil }
-            let pts = [o.topLeft, o.topRight, o.bottomLeft, o.bottomRight].map { CGPoint(x: $0.x * w, y: (1 - $0.y) * h) }
-            return FoundCode(code: code, corners: pts)
+        let long = max(image.width, image.height)
+        let k = long > detectionSize ? CGFloat(detectionSize) / CGFloat(long) : 1
+        guard let gray = grayImage(image, scale: k) else { return [] }
+        // Codes are never tiny on a page photo; skipping small shapes skips most of the printed text.
+        let detector = CardDetector(minSize: max(14, Int(CGFloat(max(gray.width, gray.height)) / 90)))
+        return detector.detectEveryCode(gray).map { d in
+            let q = d.corners.map { CGPoint(x: ($0.x + 0.5) / k - 0.5, y: ($0.y + 0.5) / k - 0.5) }
+            // The detector reports which letter edge points up; from that, which outline corner is the code's own top left.
+            let turns = (topEdge(q) - d.answer + 4) % 4
+            return FoundCode(number: d.card, corners: (0..<4).map { q[(turns + $0) % 4] })
         }
     }
 
-    /// Looks again for a code where a page rectangle should be, cropped and enlarged.
-    static func findCode(in image: CGImage, near rect: CGRect, toImage t: PageTransform) -> FoundCode? {
-        let pts = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY), CGPoint(x: rect.minX, y: rect.maxY),
-                   CGPoint(x: rect.maxX, y: rect.maxY)].map(t.apply)
-        let xs = pts.map(\.x), ys = pts.map(\.y)
-        let side = max(xs.max()! - xs.min()!, ys.max()! - ys.min()!)
-        guard side.isFinite, side > 4 else { return nil }
-        let area = CGRect(x: xs.min()! - side * 0.6, y: ys.min()! - side * 0.6, width: side * 2.2, height: side * 2.2)
-            .integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        guard area.width > 8, area.height > 8, let cut = image.cropping(to: area) else { return nil }
-        let k: CGFloat = side < 160 ? 2 : 1
-        var input = cut
-        if k > 1 {
-            let big = CIImage(cgImage: cut).applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: 1])
-            guard let cg = ciContext.createCGImage(big, from: big.extent) else { return nil }
-            input = cg
+    /// The outline edge (from corner k to k + 1) that points most nearly up in the image, as the detector decides it.
+    static func topEdge(_ q: [CGPoint]) -> Int {
+        let c = CGPoint(x: q.map(\.x).reduce(0, +) / 4, y: q.map(\.y).reduce(0, +) / 4)
+        var best = 0, bestUp = -CGFloat.infinity
+        for e in 0..<4 {
+            let mx = (q[e].x + q[(e + 1) % 4].x) / 2 - c.x, my = (q[e].y + q[(e + 1) % 4].y) / 2 - c.y
+            let up = -my / max(hypot(mx, my), 1e-9)
+            if up > bestUp { bestUp = up; best = e }
         }
-        return findCodes(in: input).first.map { f in
-            var f = f
-            f.corners = f.corners.map { CGPoint(x: area.minX + $0.x / k, y: area.minY + $0.y / k) }
-            return f
-        }
+        return best
     }
 
-    /// Where a corner code's own corners are on the page (top left, top right, bottom left, bottom right).
-    static func pagePoints(corner: Int) -> [CGPoint] {
-        let r = TestLayout.qrRect(corner: corner)
-        return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY)]
+    /// The page among some codes: four codes turned the same way, in the shape of the page's corners.
+    /// With more than one page in view, the biggest (nearest) wins.
+    public static func findPage(among codes: [FoundCode]) -> Result<FoundPage, TestPageReadFailure> {
+        guard !codes.isEmpty else { return .failure(.noCodes) }
+        // Only the biggest few, in case the frame is full of cards.
+        let codes = Array(codes.sorted { $0.side > $1.side }.prefix(12))
+        var best: (page: FoundPage, area: CGFloat)?
+        var mostAlike = 1
+        let n = codes.count
+        for a in 0..<n {
+            var alike = 1
+            for b in 0..<n where b != a && dot(codes[a].up, codes[b].up) > 0.75 { alike += 1 }
+            mostAlike = max(mostAlike, alike)
+        }
+        guard n >= 4 else { return .failure(.tooFewCorners(found: min(3, mostAlike))) }
+        for a in 0..<n {
+            for b in (a + 1)..<n {
+                for c in (b + 1)..<n {
+                    for d in (c + 1)..<n {
+                        guard let page = pageFrom([codes[a], codes[b], codes[c], codes[d]]) else { continue }
+                        let o = page.outline
+                        let area = abs((o[2].x - o[0].x) * (o[3].y - o[1].y) - (o[3].x - o[1].x) * (o[2].y - o[0].y)) / 2
+                        if best == nil || area > best!.area { best = (page, area) }
+                    }
+                }
+            }
+        }
+        guard let best else { return .failure(.tooFewCorners(found: min(3, mostAlike))) }
+        return .success(best.page)
     }
 
-    /// Reads a photographed page. `layout` gives the layout of a test by id (nil if it isn't being scanned).
+    /// Four codes as a page's corners, if they can be: turned the same way (within about 40°; perspective bends them a
+    /// little), of roughly similar size, and placed like the corners of a page (a perspective fit through all 16 of
+    /// their corners lands close: this is what rules out loose cards).
+    static func pageFrom(_ four: [FoundCode]) -> FoundPage? {
+        var ux: CGFloat = 0, uy: CGFloat = 0
+        for f in four { ux += f.up.dx; uy += f.up.dy }
+        let l = hypot(ux, uy)
+        guard l > 0 else { return nil }
+        let up = CGVector(dx: ux / l, dy: uy / l)
+        guard four.allSatisfy({ dot($0.up, up) > 0.75 }) else { return nil }
+        let sides = four.map(\.side)
+        guard let small = sides.min(), let big = sides.max(), small > 0, big / small < 3.5 else { return nil }
+        // Where each code sits in the page's own frame: right is up turned a quarter clockwise (y grows down).
+        let right = CGVector(dx: -up.dy, dy: up.dx)
+        let mid = CGPoint(x: four.map(\.center.x).reduce(0, +) / 4, y: four.map(\.center.y).reduce(0, +) / 4)
+        let frame = four.map { f -> (x: CGFloat, y: CGFloat) in
+            let v = CGVector(dx: f.center.x - mid.x, dy: f.center.y - mid.y)
+            return (dot(v, right), -dot(v, up))
+        }
+        func pick(_ score: ((x: CGFloat, y: CGFloat)) -> CGFloat) -> Int { frame.indices.max { score(frame[$0]) < score(frame[$1]) }! }
+        let byCorner: [TestLayout.Corner: Int] = [
+            .topLeft: pick { -$0.x - $0.y }, .topRight: pick { $0.x - $0.y },
+            .bottomLeft: pick { -$0.x + $0.y }, .bottomRight: pick { $0.x + $0.y },
+        ]
+        guard Set(byCorner.values).count == 4 else { return nil }
+        let corners = TestLayout.Corner.allCases
+        let src = corners.flatMap { TestLayout.codeCorners($0) }
+        let dst = corners.flatMap { four[byCorner[$0]!].corners }
+        guard let t = PageTransform(from: src, to: dst) else { return nil }
+        // How far the fit misses the codes' corners, against the size of a code.
+        var err: CGFloat = 0
+        for (s, d) in zip(src, dst) {
+            let p = t.apply(s)
+            err += (p.x - d.x) * (p.x - d.x) + (p.y - d.y) * (p.y - d.y)
+        }
+        let rms = (err / CGFloat(src.count)).squareRoot()
+        guard rms.isFinite, rms < 0.12 * sides.reduce(0, +) / 4 else { return nil }
+        let codes = byCorner.mapValues { four[$0] }
+        let id = TestPageID(numbers: codes.mapValues(\.number))
+        return FoundPage(id: id, codes: codes, toImage: t)
+    }
+
+    static func dot(_ a: CGVector, _ b: CGVector) -> CGFloat { a.dx * b.dx + a.dy * b.dy }
+
+    /// Reads a photographed page. `layout` gives the layout for a page by what its codes say (nil if it isn't
+    /// being scanned): the test by number, laid out with the settings it was printed with and the style of
+    /// the student with that card in that period.
     /// Set `withImages` to false to skip cutting out written answers (faster, for checking a read is steady).
-    public static func read(_ image: CGImage, layout: (UUID) -> TestLayout?, withImages: Bool = true) -> Result<TestPageRead, TestPageReadFailure> {
-        let found = findCodes(in: image)
-        guard !found.isEmpty else { return .failure(.noCodes) }
-        // Group by page; keep one centre per corner.
-        var groups = [TestPageCode: [Int: FoundCode]]()
-        for f in found {
-            var key = f.code
-            key.corner = 0
-            groups[key, default: [:]][f.code.corner] = f
+    public static func read(_ image: CGImage, layout: (TestPageID) -> TestLayout?, withImages: Bool = true) -> Result<TestPageRead, TestPageReadFailure> {
+        let found: FoundPage
+        switch findPage(among: findCodes(in: image)) {
+        case .success(let f): found = f
+        case .failure(let e): return .failure(e)
         }
-        guard let (key, firstLook) = groups.max(by: { $0.value.count < $1.value.count }) else { return .failure(.noCodes) }
-        var corners = firstLook
-        guard corners.count >= 3 else { return .failure(.tooFewCorners(found: corners.count)) }
-        guard let layout = layout(key.testId) else { return .failure(.otherTest(key.testId)) }
-        guard let page = layout.page(key.page) else { return .failure(.noSuchPage(key.page)) }
+        guard let layout = layout(found.id) else { return .failure(.noLayout(found.id)) }
+        guard let page = layout.page(found.id.page) else { return .failure(.noSuchPage(found.id)) }
+        guard let straight = rectify(image, toImage: found.toImage) else { return .failure(.tooFewCorners(found: 4)) }
 
-        // Each code gives its four corners: 12 or 16 points for a least-squares fit of the page.
-        func fit() -> PageTransform? {
-            PageTransform(from: corners.keys.sorted().flatMap { pagePoints(corner: $0) }, to: corners.keys.sorted().flatMap { corners[$0]!.corners })
-        }
-        // A missed corner: look again, closer, where it should be.
-        if corners.count == 3, let guess = fit(), let missing = (0..<4).first(where: { corners[$0] == nil }),
-           let again = findCode(in: image, near: TestLayout.qrRect(corner: missing), toImage: guess),
-           again.code.samePage(as: key), again.code.corner == missing {
-            corners[missing] = again
-        }
-        guard let toImage = fit(),
-              let straight = rectify(image, toImage: toImage) else { return .failure(.tooFewCorners(found: corners.count)) }
-
-        var read = TestPageRead(testId: key.testId, enrollmentId: key.enrollmentId, page: key.page, corners: corners.count,
-                                choices: [:], darkness: [:], images: [:], parts: [:])
+        var read = TestPageRead(id: found.id, testId: layout.testId, choices: [:], darkness: [:], images: [:], parts: [:])
         for region in page.regions {
             if region.kind.isBubbled {
                 let (r, d) = readBubbles(region, in: straight.gray)
@@ -161,6 +233,20 @@ public enum PaperPageReader {
             }
         }
         return .success(read)
+    }
+
+    /// An image in grey, `scale` times its size.
+    static func grayImage(_ image: CGImage, scale k: CGFloat) -> GrayImage? {
+        let w = max(1, Int((CGFloat(image.width) * k).rounded())), h = max(1, Int((CGFloat(image.height) * k).rounded()))
+        var px = [UInt8](repeating: 255, count: w * h)
+        let ok = px.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            ctx.interpolationQuality = .high
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return ok ? GrayImage(width: w, height: h, pixels: px) : nil
     }
 
     // MARK: Straightening

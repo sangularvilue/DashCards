@@ -8,12 +8,19 @@ import XCTest
 final class TestPageScanTests: XCTestCase {
     let test = TestLayoutTests.sampleTest()
     lazy var layout = TestLayout(test: test)
-    let student = UUID()
+    /// Test 4 of the course, for the student with card 17 in period 3.
+    let copy = (testNumber: 4, card: 17, period: 3)
 
-    /// Page 1 with marks drawn on: item index → (option, ink grey 0 black…1 white, radius as a share of the bubble).
-    func printed(page n: Int = 1, marks: [Int: [(option: Int, gray: CGFloat, size: CGFloat)]], scribble: Bool = true) -> CGImage {
+    typealias Mark = (option: Int, gray: CGFloat, size: CGFloat)
+
+    /// A page with marks drawn on: item index → (option, ink grey 0 black…1 white, radius as a share of the bubble).
+    func printed(page n: Int = 1, of layout: TestLayout? = nil, numbers: (testNumber: Int, card: Int?, period: Int?)? = nil,
+                 marks: [Int: [Mark]], scribble: Bool = true) -> CGImage {
+        let layout = layout ?? self.layout
         let page = layout.page(n)!
-        return TestPageArt.render(page: page, of: layout, studentName: "Ada Lovelace", enrollmentId: student, scale: 2) { ctx in
+        let numbers = numbers ?? (copy.testNumber, copy.card, copy.period)
+        return try! TestPageArt.render(page: page, of: layout, testNumber: numbers.testNumber, card: numbers.card, period: numbers.period,
+                                       studentName: "Ada Lovelace", className: "3rd Period", scale: 2) { ctx in
             for (index, list) in marks {
                 guard let region = page.region(for: self.test.items[index].id) else { continue }
                 for m in list {
@@ -42,8 +49,9 @@ final class TestPageScanTests: XCTestCase {
         }!
     }
 
-    /// The page photographed at an angle on a grey desk, with uneven light.
-    func photograph(_ page: CGImage, corners: [CGPoint], size: CGSize, coverCorner: Int? = nil) -> CGImage {
+    /// The page photographed at an angle on a grey desk, with uneven light. `corners` are where the page's
+    /// top left, top right, bottom left and bottom right land. `extra` draws on the photo (top-down pixels).
+    func photograph(_ page: CGImage, corners: [CGPoint], size: CGSize, extra: ((CGContext) -> Void)? = nil) -> CGImage {
         let ci = CIImage(cgImage: page)
         // CoreImage is bottom-left origin.
         func v(_ p: CGPoint) -> CIVector { CIVector(x: p.x, y: size.height - p.y) }
@@ -63,28 +71,37 @@ final class TestPageScanTests: XCTestCase {
         shade.setValue(CIColor(red: 0.8, green: 0.8, blue: 0.8), forKey: "inputColor1")
         photo = photo.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: shade.outputImage!.cropped(to: photo.extent)])
         photo = photo.applyingGaussianBlur(sigma: 0.7).cropped(to: CGRect(origin: .zero, size: size))
-        let ctx = CIContext()
-        var cg = ctx.createCGImage(photo, from: CGRect(origin: .zero, size: size))!
-        if let c = coverCorner {
-            // A thumb over one corner code.
-            let bitmap = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
-                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-            bitmap.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
-            bitmap.setFillColor(red: 0.8, green: 0.6, blue: 0.5, alpha: 1)
-            let p = corners[c]
-            let mid = CGPoint(x: corners.map(\.x).reduce(0, +) / 4, y: corners.map(\.y).reduce(0, +) / 4)
-            let at = CGPoint(x: p.x + (mid.x - p.x) * 0.09, y: p.y + (mid.y - p.y) * 0.07)
-            bitmap.fillEllipse(in: CGRect(x: at.x - 70, y: size.height - at.y - 70, width: 140, height: 140))
-            cg = bitmap.makeImage()!
-        }
-        return cg
+        let cg = CIContext().createCGImage(photo, from: CGRect(origin: .zero, size: size))!
+        guard let extra else { return cg }
+        let bitmap = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
+                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        bitmap.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        bitmap.translateBy(x: 0, y: size.height)
+        bitmap.scaleBy(x: 1, y: -1)
+        extra(bitmap)
+        return bitmap.makeImage()!
+    }
+
+    /// A loose DashCards card lying on the desk: white card, code in the middle, turned `degrees` clockwise.
+    func drawCard(_ card: Int, center: CGPoint, side: CGFloat, degrees: CGFloat, in ctx: CGContext) {
+        ctx.saveGState()
+        ctx.translateBy(x: center.x, y: center.y)
+        ctx.rotate(by: degrees * .pi / 180)
+        ctx.setFillColor(gray: 0.97, alpha: 1)
+        ctx.fill(CGRect(x: -side, y: -side, width: 2 * side, height: 2 * side))
+        TestPageArt.drawCode(card, in: CGRect(x: -side / 2, y: -side / 2, width: side, height: side), ctx: ctx)
+        ctx.restoreGState()
     }
 
     let warped = [CGPoint(x: 210, y: 150), CGPoint(x: 1530, y: 230), CGPoint(x: 120, y: 1880), CGPoint(x: 1620, y: 1790)]
     let frame = CGSize(width: 1800, height: 2000)
 
+    func layoutFor(_ id: TestPageID) -> TestLayout? {
+        id.testNumber == copy.testNumber && id.card == copy.card && id.period == copy.period ? layout : nil
+    }
+
     func read(_ image: CGImage, withImages: Bool = true) throws -> TestPageRead {
-        try PaperPageReader.read(image, layout: { $0 == self.test.id ? self.layout : nil }, withImages: withImages).get()
+        try PaperPageReader.read(image, layout: layoutFor, withImages: withImages).get()
     }
 
     func id(_ i: Int) -> UUID { test.items[i].id }
@@ -92,10 +109,8 @@ final class TestPageScanTests: XCTestCase {
     func testReadsAFlatPage() throws {
         let page = printed(marks: [0: [(2, 0.12, 0.85)], 1: [(1, 0.1, 0.9)], 2: [(1, 0.15, 0.8)]])
         let r = try read(page)
+        XCTAssertEqual(r.id, TestPageID(testNumber: 4, card: 17, period: 3, page: 1))
         XCTAssertEqual(r.testId, test.id)
-        XCTAssertEqual(r.enrollmentId, student)
-        XCTAssertEqual(r.page, 1)
-        XCTAssertEqual(r.corners, 4)
         XCTAssertEqual(r.choices[id(0)], BubbleRead(choice: 2, needsReview: false))
         XCTAssertEqual(r.choices[id(1)], BubbleRead(choice: 1, needsReview: false))
         XCTAssertEqual(r.choices[id(2)], BubbleRead(choice: 1, needsReview: false))
@@ -105,8 +120,9 @@ final class TestPageScanTests: XCTestCase {
         let page = printed(marks: [0: [(3, 0.2, 0.8)], 1: [(0, 0.15, 0.85)], 2: [(0, 0.1, 0.9)]])
         let photo = photograph(page, corners: warped, size: frame)
         let r = try read(photo)
-        XCTAssertEqual(r.enrollmentId, student)
-        XCTAssertEqual(r.corners, 4)
+        XCTAssertEqual(r.card, 17)
+        XCTAssertEqual(r.period, 3)
+        XCTAssertEqual(r.page, 1)
         XCTAssertEqual(r.choices[id(0)], BubbleRead(choice: 3, needsReview: false), "\(r.darkness[id(0)] ?? [])")
         XCTAssertEqual(r.choices[id(1)], BubbleRead(choice: 0, needsReview: false), "\(r.darkness[id(1)] ?? [])")
         XCTAssertEqual(r.choices[id(2)], BubbleRead(choice: 0, needsReview: false), "\(r.darkness[id(2)] ?? [])")
@@ -121,25 +137,92 @@ final class TestPageScanTests: XCTestCase {
         }
     }
 
-    func testReadsWithOneCornerCovered() throws {
-        let page = printed(marks: [0: [(1, 0.15, 0.85)], 1: [(1, 0.15, 0.85)], 2: [(3, 0.15, 0.85)]])
-        let mild = [CGPoint(x: 160, y: 120), CGPoint(x: 1560, y: 150), CGPoint(x: 140, y: 1900), CGPoint(x: 1600, y: 1870)]
-        let photo = photograph(page, corners: mild, size: frame, coverCorner: 3)
-        let r = try read(photo, withImages: false)
-        XCTAssertEqual(r.corners, 3)
-        XCTAssertEqual(r.choices[id(0)]?.choice, 1, "\(r.darkness[id(0)] ?? [])")
-        XCTAssertEqual(r.choices[id(1)]?.choice, 1, "\(r.darkness[id(1)] ?? [])")
-        XCTAssertEqual(r.choices[id(2)]?.choice, 3, "\(r.darkness[id(2)] ?? [])")
-        XCTAssertTrue(r.images.isEmpty)
+    func testFindsThePageWhereItIs() throws {
+        let photo = photograph(printed(marks: [:]), corners: warped, size: frame)
+        let found = try PaperPageReader.findPage(among: PaperPageReader.findCodes(in: photo)).get()
+        // The page's own corners land where they were photographed.
+        for (p, q) in zip(found.outline, [warped[0], warped[1], warped[3], warped[2]]) {
+            XCTAssertEqual(p.x, q.x, accuracy: 6)
+            XCTAssertEqual(p.y, q.y, accuracy: 6)
+        }
     }
 
-    func testReadsAnUpsideDownPage() throws {
-        let page = printed(marks: [0: [(0, 0.15, 0.85)], 1: [(1, 0.15, 0.85)]])
-        // Corners rotated half a turn: the page's top left is now bottom right.
-        let turned = [warped[3], warped[2], warped[1], warped[0]]
-        let r = try read(photograph(page, corners: turned, size: frame), withImages: false)
-        XCTAssertEqual(r.choices[id(0)]?.choice, 0)
-        XCTAssertEqual(r.choices[id(1)]?.choice, 1)
+    func testReadsAHugePhoto() throws {
+        // A 12 MP photo: codes are found in a smaller copy; answers are cut from the full one.
+        let big = CGSize(width: 3024, height: 4032)
+        let corners = warped.map { CGPoint(x: $0.x * 1.68, y: $0.y * 1.95) }
+        let r = try read(photograph(printed(marks: [0: [(1, 0.15, 0.85)]]), corners: corners, size: big))
+        XCTAssertEqual(r.page, 1)
+        XCTAssertEqual(r.choices[id(0)]?.choice, 1)
+        XCTAssertFalse(r.images.isEmpty)
+    }
+
+    func testReadsTurnedPages() throws {
+        let page = printed(marks: [0: [(0, 0.15, 0.85)], 1: [(1, 0.15, 0.85)], 2: [(3, 0.15, 0.85)]])
+        // Upside down: the page's top left is now bottom right.
+        let upsideDown = [warped[3], warped[2], warped[1], warped[0]]
+        // A quarter turn clockwise, in a landscape photo: the page's top runs down the right side.
+        let wide = CGSize(width: 2200, height: 1700)
+        let quarter = [CGPoint(x: 2040, y: 130), CGPoint(x: 2080, y: 1590), CGPoint(x: 160, y: 90), CGPoint(x: 130, y: 1620)]
+        // And a quarter turn the other way, a little skewed.
+        let otherWay = [CGPoint(x: 190, y: 1580), CGPoint(x: 120, y: 160), CGPoint(x: 2010, y: 1620), CGPoint(x: 2090, y: 80)]
+        for (corners, size) in [(upsideDown, frame), (quarter, wide), (otherWay, wide)] {
+            let r = try read(photograph(page, corners: corners, size: size), withImages: false)
+            XCTAssertEqual(r.id, TestPageID(testNumber: 4, card: 17, period: 3, page: 1))
+            XCTAssertEqual(r.choices[id(0)]?.choice, 0, "\(r.darkness[id(0)] ?? [])")
+            XCTAssertEqual(r.choices[id(1)]?.choice, 1, "\(r.darkness[id(1)] ?? [])")
+            XCTAssertEqual(r.choices[id(2)]?.choice, 3, "\(r.darkness[id(2)] ?? [])")
+        }
+    }
+
+    func testReadsAStronglySkewedPage() throws {
+        // Photographed from low down and to one side: the far edge is much narrower than the near one.
+        let page = printed(marks: [0: [(2, 0.15, 0.85)], 2: [(1, 0.15, 0.85)]])
+        let skewed = [CGPoint(x: 520, y: 260), CGPoint(x: 1350, y: 330), CGPoint(x: 90, y: 1900), CGPoint(x: 1720, y: 1850)]
+        let r = try read(photograph(page, corners: skewed, size: frame), withImages: false)
+        XCTAssertEqual(r.page, 1)
+        XCTAssertEqual(r.choices[id(0)]?.choice, 2, "\(r.darkness[id(0)] ?? [])")
+        XCTAssertEqual(r.choices[id(2)]?.choice, 1, "\(r.darkness[id(2)] ?? [])")
+    }
+
+    func testIgnoresStrayCards() throws {
+        // Loose cards on the desk: one upright like the page's codes, one turned.
+        let page = printed(marks: [0: [(1, 0.15, 0.85)], 1: [(0, 0.15, 0.85)]])
+        let mild = [CGPoint(x: 360, y: 140), CGPoint(x: 1640, y: 170), CGPoint(x: 340, y: 1820), CGPoint(x: 1680, y: 1800)]
+        let photo = photograph(page, corners: mild, size: CGSize(width: 2000, height: 2000)) { ctx in
+            self.drawCard(9, center: CGPoint(x: 160, y: 1000), side: 90, degrees: 0, in: ctx)
+            self.drawCard(30, center: CGPoint(x: 170, y: 1600), side: 80, degrees: 27, in: ctx)
+            self.drawCard(4, center: CGPoint(x: 1850, y: 1930), side: 70, degrees: 0, in: ctx)
+        }
+        let codes = PaperPageReader.findCodes(in: photo)
+        XCTAssertGreaterThanOrEqual(codes.count, 6, "\(codes.map(\.number))")
+        let r = try read(photo, withImages: false)
+        XCTAssertEqual(r.id, TestPageID(testNumber: 4, card: 17, period: 3, page: 1))
+        XCTAssertEqual(r.choices[id(0)]?.choice, 1)
+        XCTAssertEqual(r.choices[id(1)]?.choice, 0)
+    }
+
+    func testSameNumberInSeveralCorners() throws {
+        // Test 1, card 1, period 1, page 1: card 1's code in every corner.
+        let page = printed(numbers: (1, 1, 1), marks: [0: [(3, 0.15, 0.85)]])
+        let r = try PaperPageReader.read(photograph(page, corners: warped, size: frame), layout: { _ in self.layout }, withImages: false).get()
+        XCTAssertEqual(r.id, TestPageID(testNumber: 1, card: 1, period: 1, page: 1))
+        XCTAssertEqual(r.choices[id(0)]?.choice, 3)
+    }
+
+    func testLargePrintAndDyslexicPages() throws {
+        _ = TestLayoutTests.registerFonts
+        for style in [StudentPrintStyle(largePrint: true), StudentPrintStyle(dyslexicFont: true), StudentPrintStyle(largePrint: true, dyslexicFont: true)] {
+            let styled = TestLayout(test: test, settings: TestPrintSettings(density: .compact), style: style)
+            let page = printed(of: styled, marks: [0: [(1, 0.15, 0.85)], 1: [(1, 0.15, 0.85)]])
+            // The scanner lays the page out again from the student's style; the standard layout would put bubbles elsewhere.
+            let r = try PaperPageReader.read(photograph(page, corners: warped, size: frame), layout: { _ in styled }, withImages: false).get()
+            XCTAssertEqual(r.id.page, 1)
+            XCTAssertEqual(r.choices[id(0)], BubbleRead(choice: 1, needsReview: false), "\(style): \(r.darkness[id(0)] ?? [])")
+            if styled.page(1)!.region(for: id(1)) != nil {
+                XCTAssertEqual(r.choices[id(1)], BubbleRead(choice: 1, needsReview: false), "\(style): \(r.darkness[id(1)] ?? [])")
+            }
+        }
     }
 
     func testBlankDoubleAndFaintMarks() throws {
@@ -150,7 +233,7 @@ final class TestPageScanTests: XCTestCase {
         XCTAssertEqual(r.choices[id(2)], BubbleRead(choice: nil, needsReview: false), "blank: \(r.darkness[id(2)] ?? [])")
     }
 
-    func testLaterPagesAndOtherTests() throws {
+    func testLaterPagesAndOtherPages() throws {
         XCTAssertGreaterThan(layout.pageCount, 1)
         let last = layout.pageCount
         let lastItems = layout.page(last)!.regions.filter(\.kind.isBubbled)
@@ -159,16 +242,32 @@ final class TestPageScanTests: XCTestCase {
         let r = try read(photograph(page, corners: warped, size: frame))
         XCTAssertEqual(r.page, last)
         if let index { XCTAssertEqual(r.choices[id(index)]?.choice, 1) }
-        // A page of a test we aren't scanning.
-        let result = PaperPageReader.read(page, layout: { _ in nil })
-        guard case .failure(.otherTest(let other)) = result else { return XCTFail("expected another test") }
-        XCTAssertEqual(other, test.id)
+        // A page nobody is scanning.
+        guard case .failure(.noLayout(let other)) = PaperPageReader.read(page, layout: { _ in nil }) else { return XCTFail("expected no layout") }
+        XCTAssertEqual(other, TestPageID(testNumber: 4, card: 17, period: 3, page: last))
+        // A page the test doesn't have (it was shortened after printing).
+        let short = TestLayout(test: PaperTest(courseId: UUID(), name: "Short"))
+        guard case .failure(.noSuchPage(let missing)) = PaperPageReader.read(page, layout: { _ in short }) else { return XCTFail("expected no page") }
+        XCTAssertEqual(missing.page, last)
         // Nothing in view.
         let blank = CGContext(data: nil, width: 400, height: 400, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
                               bitmapInfo: 0)!
         blank.setFillColor(gray: 1, alpha: 1)
         blank.fill(CGRect(x: 0, y: 0, width: 400, height: 400))
         guard case .failure(.noCodes) = PaperPageReader.read(blank.makeImage()!, layout: { _ in self.layout }) else { return XCTFail() }
+    }
+
+    func testNeedsAllFourCorners() throws {
+        // A thumb over one corner code.
+        let page = printed(marks: [0: [(1, 0.15, 0.85)]])
+        let photo = photograph(page, corners: warped, size: frame) { ctx in
+            ctx.setFillColor(red: 0.8, green: 0.6, blue: 0.5, alpha: 1)
+            ctx.fillEllipse(in: CGRect(x: self.warped[3].x - 150, y: self.warped[3].y - 160, width: 150, height: 150))
+        }
+        guard case .failure(.tooFewCorners(found: 3)) = PaperPageReader.read(photo, layout: layoutFor) else { return XCTFail("expected 3 corners") }
+        // An unnamed preview copy has no card or period codes, so it can't be scanned.
+        let preview = printed(numbers: (4, nil, nil), marks: [:])
+        guard case .failure(.tooFewCorners(found: 2)) = PaperPageReader.read(preview, layout: layoutFor) else { return XCTFail("expected 2 corners") }
     }
 
     func testClassify() {
@@ -181,7 +280,7 @@ final class TestPageScanTests: XCTestCase {
     }
 
     func testTransforms() throws {
-        let src = (0..<4).map { TestLayout.qrCenter(corner: $0) }
+        let src = TestLayout.Corner.allCases.map { CGPoint(x: TestLayout.codeRect($0).midX, y: TestLayout.codeRect($0).midY) }
         let dst = [CGPoint(x: 100, y: 80), CGPoint(x: 900, y: 120), CGPoint(x: 60, y: 1100), CGPoint(x: 950, y: 1000)]
         let h = try XCTUnwrap(PageTransform(from: src, to: dst))
         for (s, d) in zip(src, dst) {

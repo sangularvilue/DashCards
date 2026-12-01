@@ -70,6 +70,16 @@ public final class CardDetector: @unchecked Sendable {
 
     /// Read every card in the image. `allowed` limits matching to the class roster.
     public func detect(_ img: GrayImage, allowed: Set<Int>? = nil) -> [Detection] {
+        detect(img, allowed: allowed, everyCode: false)
+    }
+
+    /// Every code in the image, even several of the same card (a printed test page can carry
+    /// card 1 in three corners). Codes are told apart by where they are, not by card.
+    public func detectEveryCode(_ img: GrayImage, allowed: Set<Int>? = nil) -> [Detection] {
+        detect(img, allowed: allowed, everyCode: true)
+    }
+
+    private func detect(_ img: GrayImage, allowed: Set<Int>?, everyCode: Bool) -> [Detection] {
         let w = img.width, h = img.height
         return img.pixels.withUnsafeBufferPointer { gray -> [Detection] in
             var clock = ContinuousClock.now
@@ -137,6 +147,7 @@ public final class CardDetector: @unchecked Sendable {
 
             lap("groups \(groupKeys.count)")
             var found = [Int: Detection]()
+            var every = [Detection]()
             func tryQuad(_ quad: [Point], _ pts: [Point]) -> Bool {
                 let refined = refineQuad(quad, pts)
                 let q = quadOk(refined, minSizeD) ? refined : quad
@@ -150,6 +161,16 @@ public final class CardDetector: @unchecked Sendable {
                     margin: (Double(m.margin) * 100).rounded() / 100,
                     corners: q.map { Point(($0.x * 10).rounded() / 10, ($0.y * 10).rounded() / 10) }
                 )
+                if everyCode {
+                    // The same code seen through another outline: keep the better read.
+                    let c = quadCenter(det.corners), side = hypot(det.corners[1].x - det.corners[0].x, det.corners[1].y - det.corners[0].y)
+                    if let k = every.firstIndex(where: { hypot(quadCenter($0.corners).x - c.x, quadCenter($0.corners).y - c.y) < side * 0.5 }) {
+                        if every[k].errors > det.errors { every[k] = det }
+                    } else {
+                        every.append(det)
+                    }
+                    return true
+                }
                 if let prev = found[m.card], prev.errors <= det.errors { return true }
                 found[m.card] = det
                 return true
@@ -208,6 +229,7 @@ public final class CardDetector: @unchecked Sendable {
             tLines += ContinuousClock.now - c3
             if Self.profile { print("  split \(tSplit) hull \(tHull) try(\(nTries)) \(tTry) lines(\(nLines)) \(tLines) chains \(nChains)") }
             lap("quads")
+            if everyCode { return every.sorted { ($0.card, $0.corners[0].y, $0.corners[0].x) < ($1.card, $1.corners[0].y, $1.corners[0].x) } }
             return found.values.sorted { $0.card < $1.card }
         }
     }
@@ -570,6 +592,10 @@ public func homography(from src: [Point], to dst: [Point]) -> [Double] {
     let i = y0 * w + x0
     let a = Double(gray[i]), b = Double(gray[i + 1]), c = Double(gray[i + w]), d = Double(gray[i + w + 1])
     return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy
+}
+
+func quadCenter(_ q: [Point]) -> Point {
+    Point(q.reduce(0) { $0 + $1.x } / Double(q.count), q.reduce(0) { $0 + $1.y } / Double(q.count))
 }
 
 func answerFromTurns(_ quad: [Point], _ turns: Int) -> Int {
