@@ -104,12 +104,22 @@ struct EditEnrollmentSheet: View {
     @State var enrollment: Enrollment
 
     var body: some View {
-        let clash = store.library.roster(enrollment.classId).contains { $0.card == enrollment.card && $0.id != enrollment.id }
+        let lib = store.library
+        // A student has one card in all their classes, so it must be free in each of them.
+        let classes = Set(lib.enrollments(of: enrollment.studentId).map(\.classId)).union([enrollment.classId])
+        let clashIn = classes.filter { c in lib.roster(c).contains { $0.card == enrollment.card && $0.studentId != enrollment.studentId } }
+        let clash = !clashIn.isEmpty
         NavigationStack {
             Form {
                 TextField("Name in this class", text: $enrollment.name)
                 Stepper("Card \(enrollment.card)", value: $enrollment.card, in: 1...CodeFamily.standard.cardCount)
-                if clash { Text("Another student in this class has card \(enrollment.card).").foregroundStyle(.red) }
+                if clash {
+                    Text("Card \(enrollment.card) is taken in \(clashIn.compactMap { lib.classGroup($0).map(lib.displayName) }.sorted().joined(separator: ", ")).")
+                        .foregroundStyle(Theme.wrong)
+                } else if classes.count > 1 {
+                    Text("This is their card in all \(classes.count) of their classes.").font(.caption).foregroundStyle(Theme.textFaint)
+                }
+                if let note = lib.cardNote(for: enrollment.studentId) { Text(note).font(.caption).foregroundStyle(Theme.textFaint) }
                 TextField("Scoreboard nickname (optional)", text: Binding(get: { enrollment.nickname ?? "" }, set: { enrollment.nickname = $0.isEmpty ? nil : $0 }))
             }
             .formStyle(.grouped)
@@ -119,7 +129,13 @@ struct EditEnrollmentSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         let e = enrollment
-                        store.update { $0.updateEnrollment(e) }
+                        store.update { l in
+                            let oldCard = l.enrollment(e.id)?.card
+                            var kept = e
+                            kept.card = oldCard ?? e.card
+                            l.updateEnrollment(kept)
+                            if oldCard != e.card { l.setCard(e.card, forStudent: e.studentId) }
+                        }
                         dismiss()
                     }
                     .disabled(clash || enrollment.name.trimmingCharacters(in: .whitespaces).isEmpty)

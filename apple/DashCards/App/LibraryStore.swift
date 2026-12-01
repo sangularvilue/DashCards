@@ -8,6 +8,8 @@ import DashCardsCore
 final class LibraryStore {
     private(set) var library = Library()
     var lastError: String?
+    /// Something the teacher should know that isn't an error (e.g. cards that changed after syncing).
+    var notice: String?
     /// Told about every change made on this device (so a connected device can sync it).
     @ObservationIgnored var localChangeHandlers = [UUID: () -> Void]()
     private let url: URL
@@ -52,8 +54,23 @@ final class LibraryStore {
     /// Records from another of the teacher's devices. Returns how many changed here.
     func mergeRemote(_ bundle: SyncBundle) -> Int {
         let n = library.merge(bundle)
-        if n > 0 { scheduleSave() }
+        if n > 0 {
+            // Two devices may have given the same card to different students in one class.
+            let before = library
+            let moved = library.fixCardClashes()
+            if !moved.isEmpty {
+                library.stampChanges(from: before)
+                notice = Self.describe(moved, why: "Two devices gave the same card to different students, so")
+                changed()
+            }
+            scheduleSave()
+        }
         return n
+    }
+
+    static func describe(_ changes: [CardChange], why: String) -> String {
+        let list = changes.map { "\($0.name): card \($0.new)" }.joined(separator: ", ")
+        return "\(why) \(changes.count == 1 ? "this student has" : "these students have") a new card. Reprint: \(list)."
     }
 
     private func changed() {
@@ -76,12 +93,5 @@ final class LibraryStore {
         } catch {
             lastError = "Couldn't save: \(error.localizedDescription)"
         }
-    }
-
-    /// A copy of all data for backup (Files, AirDrop, etc.).
-    func exportURL() throws -> URL {
-        let out = FileManager.default.temporaryDirectory.appendingPathComponent("DashCards backup \(Date().formatted(.iso8601.year().month().day())).json")
-        try library.encoded().write(to: out, options: .atomic)
-        return out
     }
 }

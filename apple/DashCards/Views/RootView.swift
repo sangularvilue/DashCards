@@ -15,13 +15,14 @@ struct RootView: View {
     var body: some View {
         #if os(macOS)
         MacRootView()
+            .modifier(NoticeAlert())
             .alert("Something went wrong", isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
                 Button("OK") { store.lastError = nil }
             } message: {
                 Text(store.lastError ?? "")
             }
         #else
-        tabs.tint(Theme.accent)
+        tabs.tint(Theme.accent).modifier(NoticeAlert())
         #endif
     }
 
@@ -47,5 +48,15 @@ struct RootView: View {
             if remoteClient.pair(text: url.absoluteString) { accessoryMode = true }
         }
         #endif
+    }
+}
+
+/// Shows the store's notices (things to know, not errors).
+struct NoticeAlert: ViewModifier {
+    @Environment(LibraryStore.self) private var store
+    func body(content: Content) -> some View {
+        content.alert("Heads up", isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
+            Button("OK") { store.notice = nil }
+        } message: { Text(store.notice ?? "") }
     }
 }

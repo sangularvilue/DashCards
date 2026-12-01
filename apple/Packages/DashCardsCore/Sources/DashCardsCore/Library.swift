@@ -296,14 +296,19 @@ public struct Library: Codable, Sendable {
         return added
     }
 
-    /// Adds an existing student to another class.
+    /// Adds an existing student to another class, keeping their one card where it's free there.
+    /// If it's taken, they get a card that's free in all their classes (so only their card is reprinted).
     @discardableResult
     public mutating func enroll(studentId: UUID, in classId: UUID, name: String? = nil) throws -> Enrollment {
         if let existing = roster(classId).first(where: { $0.studentId == studentId }) { return existing }
-        guard let card = nextFreeCard(in: classId), let s = student(studentId) else { throw LibraryError.cardsFull }
+        guard let s = student(studentId) else { throw LibraryError.unknown }
+        let classes = Set(enrollments(of: studentId).map(\.classId)).union([classId])
+        let card = freeCard(inAll: classes, for: studentId, preferring: card(ofStudent: studentId)) ?? nextFreeCard(in: classId)
+        guard let card else { throw LibraryError.cardsFull }
         let e = Enrollment(classId: classId, studentId: studentId, name: name ?? s.name, card: card)
         enrollments.append(e)
-        return e
+        settleCard(of: studentId)
+        return enrollments.first { $0.id == e.id } ?? e
     }
 
     public mutating func updateEnrollment(_ e: Enrollment) {
@@ -372,6 +377,7 @@ public struct Library: Codable, Sendable {
             moved.append(enrollments[i].id)
         }
         students.removeAll { $0.id == remove }
+        settleCard(of: keep) // one person, one card
         let record = MergeRecord(kept: keep, removed: removed, movedEnrollments: moved)
         merges.append(record)
         return record
