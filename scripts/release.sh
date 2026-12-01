@@ -81,8 +81,7 @@ cask "dashcards" do
   version "$version,$new"
   sha256 "$sha"
 
-  url "https://github.com/$REPO/releases/download/v#{version.csv.first}-#{version.csv.second}/DashCards-#{version.csv.first}-#{version.csv.second}.zip",
-      verified: "github.com/$REPO/"
+  url "https://github.com/$REPO/releases/download/v#{version.csv.first}-#{version.csv.second}/DashCards-#{version.csv.first}-#{version.csv.second}.zip"
   name "DashCards"
   desc "Phone-free classroom response cards read by a camera"
   homepage "https://dashcards.grannis.xyz/"
