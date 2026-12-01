@@ -93,6 +93,10 @@ public struct PaperTest: Codable, Hashable, Identifiable, Sendable {
     public var instructions: String
     public var items: [TestItem]
     public var createdAt = Date()
+    /// The test's number in its course (printed as a code on every page). Given out by `Library.testNumber(of:)`.
+    public var number: Int?
+    /// How the class copies were last printed; the scanner lays pages out the same way.
+    public var printSettings: TestPrintSettings?
 
     public init(id: UUID = UUID(), courseId: UUID, name: String, instructions: String = "", items: [TestItem] = []) {
         self.id = id
@@ -103,6 +107,78 @@ public struct PaperTest: Codable, Hashable, Identifiable, Sendable {
     }
 
     public var totalPoints: Double { items.reduce(0) { $0 + $1.points } }
+}
+
+// MARK: Printing
+
+/// The teacher's choices for printing a stack of tests.
+public struct TestPrintSettings: Codable, Hashable, Sendable {
+    public enum Density: String, Codable, CaseIterable, Sendable {
+        case compact, standard, roomy
+        public var name: String {
+            switch self {
+            case .compact: "Compact"
+            case .standard: "Standard"
+            case .roomy: "Roomy"
+            }
+        }
+    }
+    /// Spacing between questions and lines.
+    public var density: Density = .standard
+    /// Multiplies the writing lines for short answers and essays (0.5…2).
+    public var writingSpace: Double = 1
+    /// Start each kind of question (a section) on a new page.
+    public var sectionPerPage = false
+    /// Pad each copy to an even number of pages, so double-sided copies never share a sheet.
+    public var doubleSided = false
+    /// Per-student print styles as they were when last printed (student id → style).
+    /// The scanner uses these, so changing a student's style later doesn't break copies already handed out.
+    public var printedStyles: [UUID: StudentPrintStyle] = [:]
+
+    public init(density: Density = .standard, writingSpace: Double = 1, sectionPerPage: Bool = false, doubleSided: Bool = false) {
+        self.density = density
+        self.writingSpace = writingSpace
+        self.sectionPerPage = sectionPerPage
+        self.doubleSided = doubleSided
+    }
+
+    public static let standard = TestPrintSettings()
+}
+
+extension Library {
+    /// A test's number in its course, given out once (the next free number) and kept even if other tests are deleted.
+    public mutating func testNumber(of testId: UUID) -> Int? {
+        guard let i = tests.firstIndex(where: { $0.id == testId }) else { return nil }
+        if let n = tests[i].number { return n }
+        let used = Set(tests.filter { $0.courseId == tests[i].courseId }.compactMap(\.number))
+        let n = (1...).first { !used.contains($0) }!
+        tests[i].number = n
+        return n
+    }
+
+    /// A class's period number in its course, given out once in name order (1st, 2nd…) and kept after that.
+    public mutating func periodNumber(of classId: UUID) -> Int? {
+        guard let c = classes.first(where: { $0.id == classId }) else { return nil }
+        if let p = c.period { return p }
+        for other in classes(in: c.courseId) where other.period == nil {
+            let used = Set(classes.filter { $0.courseId == c.courseId }.compactMap(\.period))
+            let n = (1...).first { !used.contains($0) }!
+            if let i = classes.firstIndex(where: { $0.id == other.id }) { classes[i].period = n }
+        }
+        return classes.first { $0.id == classId }?.period
+    }
+
+    /// The test with this number in a course, and the class with this period.
+    public func test(number: Int, in courseId: UUID) -> PaperTest? { tests.first { $0.courseId == courseId && $0.number == number } }
+    public func classGroup(period: Int, in courseId: UUID) -> ClassGroup? { classes.first { $0.courseId == courseId && $0.period == period } }
+
+    /// A student's print style (standard if none set).
+    public func printStyle(ofStudent id: UUID) -> StudentPrintStyle { students.first { $0.id == id }?.printStyle ?? .standard }
+
+    public mutating func setPrintStyle(_ style: StudentPrintStyle, forStudent id: UUID) {
+        guard let i = students.firstIndex(where: { $0.id == id }) else { return }
+        students[i].printStyle = style.isStandard ? nil : style
+    }
 }
 
 // MARK: Scanning and grading

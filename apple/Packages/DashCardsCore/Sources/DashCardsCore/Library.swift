@@ -17,6 +17,8 @@ public struct ClassGroup: Codable, Identifiable, Hashable, Sendable {
     public var createdAt = Date()
     /// Named teams for team games. Optional so classes saved before teams existed still load.
     var teamList: [Team]?
+    /// The class's number in its course (printed as a code on paper tests). Given out by `Library.periodNumber(of:)`.
+    public var period: Int?
 
     public var teams: [Team] {
         get { teamList ?? [] }
@@ -40,6 +42,20 @@ public struct Student: Codable, Identifiable, Hashable, Sendable {
     public var name: String
     /// The school house this student belongs to in every class, if the school uses houses.
     public var houseId: UUID?
+    /// Large print or a dyslexia-friendly font on everything printed for this student.
+    public var printStyle: StudentPrintStyle?
+}
+
+/// How a student's paper copies are printed (tests, results, mark sheets).
+public struct StudentPrintStyle: Codable, Hashable, Sendable {
+    public var largePrint = false
+    public var dyslexicFont = false
+    public init(largePrint: Bool = false, dyslexicFont: Bool = false) {
+        self.largePrint = largePrint
+        self.dyslexicFont = dyslexicFont
+    }
+    public static let standard = StudentPrintStyle()
+    public var isStandard: Bool { self == .standard }
 }
 
 /// A student in a class, with the name as written for that class and their card.
