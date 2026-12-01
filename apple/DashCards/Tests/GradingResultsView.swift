@@ -12,6 +12,7 @@ struct GradingResultsView: View {
     @State private var csvURL: URL?
     @State private var pdfURL: URL?
     @State private var exportError: String?
+    @State private var paper: MarkSheetTarget?
 
     private struct ExportInput: Equatable {
         var test: PaperTest
@@ -42,6 +43,7 @@ struct GradingResultsView: View {
             .frame(maxWidth: .infinity)
         }
         .task(id: ExportInput(test: test, subs: subs, names: ctx.students.map(\.name))) { makeExports(lib) }
+        .markSheetPresenter($paper)
     }
 
     private func stat(_ title: String, _ value: String, detail: String) -> some View {
@@ -67,6 +69,7 @@ struct GradingResultsView: View {
                         let flags = TestResults.flagCount(s)
                         let left = TestResults.leftToGrade(test, s)
                         Divider().overlay(Theme.line)
+                        HStack(spacing: 0) {
                         Button { open(nil, e.id) } label: {
                             resultRow([
                                 AnyView(HStack(spacing: 8) {
@@ -82,6 +85,16 @@ struct GradingResultsView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        Button { paper = MarkSheetTarget(testId: test.id, enrollmentId: e.id, label: ctx.anonymous ? ctx.label(e) : nil) } label: {
+                            Image(systemName: "doc.text.image").frame(width: 28, height: 24).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(Theme.accentText)
+                        .disabled(s == nil)
+                        .help("Show the paper: their copy with answers, points and your comments")
+                        .accessibilityLabel("Show the paper")
+                        .padding(.trailing, 10)
+                        }
                     }
                 }
             }
@@ -152,7 +165,7 @@ struct GradingResultsView: View {
                         }
                         Spacer()
                     }
-                    Text(exportError ?? "Both have students' names. The CSV has a row per student and a column per question; the results sheets have a page per student with their scores, rubric and your comments.")
+                    Text(exportError ?? "Both have students' names. The CSV has a row per student and a column per question; the results sheets have a page per student with what they got right, your comments and their points, in their print style. The page button beside a student shows their marked paper.")
                         .font(.system(size: 12)).foregroundStyle(exportError == nil ? Theme.textFaint : Theme.wrong)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -161,7 +174,10 @@ struct GradingResultsView: View {
     }
 
     private func makeExports(_ lib: Library) {
-        let rows = lib.roster(ctx.classId).map { ResultRow(name: $0.name, card: $0.card, submission: ctx.submission($0.id, in: lib)) }
+        let rows = lib.roster(ctx.classId).map {
+            ResultRow(name: $0.name, card: $0.card, submission: ctx.submission($0.id, in: lib),
+                      printStyle: TestResultsPDF.style(ctx.test, studentId: $0.studentId, in: lib))
+        }
         let base = "\(ctx.test.displayName) \(className) results".replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         do {
             let csv = FileManager.default.temporaryDirectory.appendingPathComponent("\(base).csv")
