@@ -9,6 +9,7 @@ struct ClassDetailView: View {
     @State private var editing: Enrollment?
     @State private var confirmDelete = false
     @State private var showTeams = false
+    @State private var checkingRoom = false
 
     var body: some View {
         let lib = store.library
@@ -39,6 +40,9 @@ struct ClassDetailView: View {
                     }
                     .onDelete { idx in store.update { l in idx.forEach { l.unenroll(roster[$0].id) } } }
                     Button { showAdd = true } label: { Label("Add students", systemImage: "person.badge.plus") }
+                    if !roster.isEmpty {
+                        Button { checkingRoom = true } label: { Label("Check the room", systemImage: "camera.viewfinder") }
+                    }
                     Button { showTeams = true } label: {
                         Label(lib.teams(in: classId).isEmpty ? "Make teams" : "Teams (\(lib.teams(in: classId).count))", systemImage: "person.3")
                     }
@@ -66,6 +70,7 @@ struct ClassDetailView: View {
             }
             .sheet(isPresented: $showAdd) { AddStudentsSheet(classId: classId) }
             .sheet(isPresented: $showTeams) { TeamsEditor(classId: classId) }
+            .sheet(isPresented: $checkingRoom) { RoomCheckView(classId: classId) }
             .sheet(item: $editing) { e in EditEnrollmentSheet(enrollment: e) }
             .confirmationDialog("Delete this class and its history?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {

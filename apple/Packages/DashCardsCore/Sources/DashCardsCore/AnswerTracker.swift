@@ -79,6 +79,9 @@ public final class AnswerTracker {
 
     public func lock() { isLocked = true }
 
+    /// Cards read at least once since the question opened, counted or not (for diagnostics).
+    public var seenCount: Int { cards.count }
+
     public func answers() -> [Int: TrackedAnswer] {
         var out = [Int: TrackedAnswer]()
         for (card, s) in cards {

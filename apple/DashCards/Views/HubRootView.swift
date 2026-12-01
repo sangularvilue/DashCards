@@ -1,10 +1,10 @@
-#if os(macOS)
 import SwiftUI
 import DashCardsCore
 
-/// The Mac app (design bible §7, "Mac: library"): sidebar → class → "Next up"
-/// inspector. A running session takes over the whole window.
-struct MacRootView: View {
+/// The Mac and iPad app (design bible §7, "Mac: library"): sidebar → class →
+/// "Next up" panel. A running session takes over the whole window. (iPhones
+/// use the tabs in RootView instead.)
+struct HubRootView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(SessionRunner.self) private var runner
     @Environment(RemoteCameraHost.self) private var remoteHost
@@ -26,14 +26,16 @@ struct MacRootView: View {
                 WelcomeView()
             } else {
                 NavigationSplitView {
-                    MacSidebar(selection: $selection)
+                    HubSidebar(selection: $selection)
                         .navigationSplitViewColumnWidth(240)
                 } detail: {
                     detail
                 }
             }
         }
+        #if os(macOS)
         .frame(minWidth: 960, minHeight: 640)
+        #endif
         .onChange(of: welcomeDone) { _, isDone in
             if isDone {
                 showWelcome = false
@@ -52,9 +54,9 @@ struct MacRootView: View {
     @ViewBuilder private var detail: some View {
         switch selection {
         case .classGroup(let id) where store.library.classGroup(id) != nil:
-            MacClassPage(classId: id)
+            ClassPage(classId: id)
         case .quizzes(let id) where store.library.course(id) != nil:
-            MacQuizList(courseId: id)
+            CourseQuizList(courseId: id)
         case .students:
             StudentsView()
         case .history:
@@ -79,9 +81,9 @@ struct MacRootView: View {
 
 // MARK: - Sidebar
 
-private struct MacSidebar: View {
+private struct HubSidebar: View {
     @Environment(LibraryStore.self) private var store
-    @Binding var selection: MacRootView.SidebarItem?
+    @Binding var selection: HubRootView.SidebarItem?
     @State private var showNewCourse = false
     @State private var addClassTo: UUID?
     @State private var settingsFor: UUID?
@@ -90,9 +92,9 @@ private struct MacSidebar: View {
         let lib = store.library
         List(selection: $selection) {
             Section {
-                Label("All students", systemImage: "person.2").tag(MacRootView.SidebarItem.students)
-                Label("History", systemImage: "chart.bar").tag(MacRootView.SidebarItem.history)
-                Label("Print cards", systemImage: "printer").tag(MacRootView.SidebarItem.cards)
+                Label("All students", systemImage: "person.2").tag(HubRootView.SidebarItem.students)
+                Label("History", systemImage: "chart.bar").tag(HubRootView.SidebarItem.history)
+                Label("Print cards", systemImage: "printer").tag(HubRootView.SidebarItem.cards)
             }
             ForEach(lib.courses.sorted { $0.createdAt < $1.createdAt }) { course in
                 Section {
@@ -102,14 +104,14 @@ private struct MacSidebar: View {
                             Spacer()
                             Text("\(lib.roster(cls.id).count)").monospacedDigit().foregroundStyle(.secondary)
                         }
-                        .tag(MacRootView.SidebarItem.classGroup(cls.id))
+                        .tag(HubRootView.SidebarItem.classGroup(cls.id))
                     }
                     HStack {
                         Text("Quizzes")
                         Spacer()
                         Text("\(lib.questionSets(in: course.id).count)").monospacedDigit().foregroundStyle(.secondary)
                     }
-                    .tag(MacRootView.SidebarItem.quizzes(course.id))
+                    .tag(HubRootView.SidebarItem.quizzes(course.id))
                 } header: {
                     Text(course.name)
                         .contextMenu {
@@ -213,13 +215,15 @@ private struct CourseSettingsSheet: View {
                 }
             }
         }
+        #if os(macOS)
         .frame(minWidth: 420, minHeight: 240)
+        #endif
     }
 }
 
 // MARK: - Class page
 
-private struct MacClassPage: View {
+private struct ClassPage: View {
     @Environment(LibraryStore.self) private var store
     let classId: UUID
     @State private var selected = Set<UUID>()
@@ -228,6 +232,7 @@ private struct MacClassPage: View {
     @State private var confirmDelete = false
     @State private var showInspector = true
     @State private var showTeams = false
+    @State private var checkingRoom = false
     @State private var renaming = false
     @State private var newName = ""
 
@@ -294,6 +299,7 @@ private struct MacClassPage: View {
             .navigationTitle("")
             .sheet(isPresented: $showAdd) { AddStudentsSheet(classId: classId) }
             .sheet(isPresented: $showTeams) { TeamsEditor(classId: classId) }
+            .sheet(isPresented: $checkingRoom) { RoomCheckView(classId: classId) }
             .sheet(item: $editing) { e in EditEnrollmentSheet(enrollment: e) }
             .alert("Rename class", isPresented: $renaming) {
                 TextField("Class name", text: $newName)
@@ -329,12 +335,16 @@ private struct MacClassPage: View {
             Spacer()
             Button("Add students") { showAdd = true }.buttonStyle(SecondaryButtonStyle())
             Button("Teams…") { showTeams = true }.buttonStyle(SecondaryButtonStyle())
+            if !roster.isEmpty { Button("Check the room…") { checkingRoom = true }.buttonStyle(SecondaryButtonStyle()) }
             if !roster.isEmpty { PrintCardsMenu(roster: roster, title: store.library.displayName(cls)).fixedSize() }
             Menu {
                 Button("Rename class…") { newName = cls.name; renaming = true }
                 Button("Delete class…", role: .destructive) { confirmDelete = true }
             } label: { Image(systemName: "ellipsis.circle") }
-                .menuStyle(.borderlessButton).fixedSize()
+                #if os(macOS)
+                .menuStyle(.borderlessButton)
+                #endif
+                .fixedSize()
                 .accessibilityLabel("More")
         }
         .padding(.horizontal, 24).padding(.vertical, 12)
@@ -380,7 +390,7 @@ private struct NextUpPanel: View {
                             Button("New quiz") { newQuizFor = cls.courseId }
                         }
                     }
-                    .buttonStyle(.link).font(.system(size: 12))
+                    .buttonStyle(.borderless).foregroundStyle(Theme.accentText).font(.system(size: 12))
                 }
                 if let set, !set.questions.isEmpty {
                     VStack(spacing: 8) {
@@ -462,7 +472,9 @@ private struct NextUpPanel: View {
                 QuestionSetEditor(setId: id)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { editingSet = nil } } }
             }
+            #if os(macOS)
             .frame(minWidth: 640, minHeight: 600)
+            #endif
         }
     }
 
@@ -488,10 +500,24 @@ private struct NextUpPanel: View {
     }
 }
 
-/// Opens the projector window.
+/// Opens the projector window (Mac); on an iPad, says how to connect one.
 private struct ProjectorButton: View {
+    #if os(macOS)
     @Environment(\.openWindow) private var openWindow
+    #endif
     var body: some View {
+        #if os(macOS)
+        macBody
+        #else
+        VStack(alignment: .leading, spacing: 6) {
+            SectionLabel("Projector")
+            ProjectorHint().font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    private var macBody: some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionLabel("Projector")
             Button("Open projector window") { openWindow(id: "projector") }.buttonStyle(SecondaryButtonStyle())
@@ -499,11 +525,12 @@ private struct ProjectorButton: View {
                 .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
         }
     }
+    #endif
 }
 
 // MARK: - Quizzes
 
-private struct MacQuizList: View {
+private struct CourseQuizList: View {
     @Environment(LibraryStore.self) private var store
     let courseId: UUID
     @State private var path = [UUID]()
@@ -537,4 +564,3 @@ private struct MacQuizList: View {
         }
     }
 }
-#endif

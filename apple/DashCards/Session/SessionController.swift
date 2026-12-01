@@ -76,6 +76,9 @@ final class SessionController {
 
     static func now() -> Double { ProcessInfo.processInfo.systemUptime * 1000 }
 
+    /// Cards the camera has read this question, whether or not they've counted yet.
+    var seenCount: Int { _ = revision; return tracker?.seenCount ?? 0 }
+
     /// Bumped whenever answers change, so views showing them redraw.
     private(set) var revision = 0
 

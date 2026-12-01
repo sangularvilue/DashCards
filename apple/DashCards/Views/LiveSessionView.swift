@@ -257,6 +257,11 @@ struct LiveSessionView: View {
                 Text(scanner.errorMessage ?? "This device's camera · \(scanner.detections.count) cards in view · \(Int(scanner.fps.rounded())) fps")
                     .font(.system(size: 12)).foregroundStyle(Theme.textMuted)
             }
+            if controller.phase == .open {
+                // Seen but not counted points at steadiness or timing; not seen points at the camera, distance or light.
+                Text("Read so far: \(controller.seenCount) card\(controller.seenCount == 1 ? "" : "s") seen · \(answers.count) counted")
+                    .font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.textFaint)
+            }
             if controller.phase == .open && !waiting.isEmpty {
                 Text("Still to answer").font(.system(size: 13, weight: .semibold)).padding(.top, 2)
                 FlowLayout(spacing: 6) {

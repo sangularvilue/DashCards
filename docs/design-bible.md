@@ -295,7 +295,34 @@ On screen:
 - one big button for the Mac's next step
 - the volume buttons click it too
 
-### iPhone and iPad (full app)
+### iPad
+
+The iPad uses the Mac's layout (sidebar, class page, "Next up" panel) and
+the same live session. Its projector is the connected display (HDMI or
+AirPlay), so the "Next up" panel says how to connect one instead of
+offering a window.
+
+### Check the room
+
+Before class, from the class page:
+- **Tiles:** a tile per student. It's dashed until their card is seen,
+  orange "seen" until it has read a few times, and green ✓ once it reads
+  reliably. A black card counts how many read reliably ("21/24").
+- **Wrong cards:** cards seen that aren't on the class are listed as
+  probably borrowed or wrong.
+- **Tips:** short, practical fixes for cards that don't read: glare,
+  distance, fingers on the pattern, cards that look very small.
+- **With the phone as the camera:** its view outlines cards that already
+  read reliably in green.
+
+### Diagnostics
+
+During a question, the camera card shows "Read so far: 20 cards seen ·
+14 counted":
+- **Seen but not counted:** points at steadiness or timing.
+- **Not seen at all:** points at the camera, distance or light.
+
+### iPhone (full app)
 
 The same tokens on top of standard iOS forms and lists, so it still feels
 native:

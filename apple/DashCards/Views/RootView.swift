@@ -16,7 +16,7 @@ struct RootView: View {
 
     var body: some View {
         #if os(macOS)
-        MacRootView()
+        HubRootView()
             .modifier(NoticeAlert())
             .alert("Something went wrong", isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
                 Button("OK") { store.lastError = nil }
@@ -24,7 +24,12 @@ struct RootView: View {
                 Text(store.lastError ?? "")
             }
         #else
-        tabs.tint(Theme.accent).modifier(NoticeAlert())
+        Group {
+            // iPad gets the Mac's sidebar layout; iPhone keeps the tabs.
+            if UIDevice.current.userInterfaceIdiom == .pad { HubRootView() } else { tabs }
+        }
+        .tint(Theme.accent)
+        .modifier(NoticeAlert())
         #endif
     }
 
