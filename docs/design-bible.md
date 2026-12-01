@@ -330,6 +330,27 @@ The same sweep takes the register ("Take attendance" on the class page):
   column per day). A student's history lists the days they were late or
   absent.
 
+### Paper tests
+
+- **Printing:** one copy per student, with their name in the header. Every
+  page has a QR code in each corner and registration marks along the
+  edges. Bubbles are circles with the option letter inside, in Space
+  Grotesk; written answers get ruled boxes. Each copy is padded to an even
+  page count, so double-sided printing never mixes students.
+- **Scanning:** auto-captures each page once it reads the same way twice,
+  with a short sound and "Page 2 of 3 · Ada ✓". Only the answer boxes are
+  kept, never the whole photo.
+- **Grading (Mac first):**
+  - Anonymous by default: "Student 7 of 24", in a shuffled order that's
+    the same on every device.
+  - One question at a time across the class, keyboard-driven.
+  - Essays show the rubric, by criterion and level, with the model answer
+    beside them.
+  - A reusable comment bank, and flags for a second look.
+  - "Reveal names" happens only in Results.
+- **Results:** a CSV for the gradebook, and a results sheet per student
+  with their scores, rubric levels and the teacher's comments.
+
 ### Diagnostics
 
 During a question, the camera card shows "Read so far: 20 cards seen ·
