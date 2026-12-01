@@ -1,95 +1,38 @@
-# DashCards (v0)
+# DashCards
 
-**Live app: https://dashcards.grannis.xyz** (teacher laptop: `#/teacher`, camera phone: `#/camera`)
+**Download: https://dashcards.grannis.xyz**
 
-Phone-free classroom checks for understanding. Each student has a printed card. To answer, they turn it so their letter (A–D) is on top and hold it up. A phone or iPad on a stand reads every card at once, and the teacher's laptop shows who has answered and the results.
+Phone-free classroom checks for understanding. Each student has a printed card. To answer, they turn it so their letter (A–D) is on top and hold it up. The teacher's iPhone reads every card in the room at once, and the Mac or iPad shows the results on the projector.
 
-**Free, and nothing leaves your devices.** There are no accounts, servers or tracking. The camera device reads cards and sends only card numbers and answers to the laptop. Video never leaves it, and it never looks for faces. Data lives in the teacher's browser, with encrypted backups to a folder the teacher picks.
+**Free, and nothing leaves your devices.** No accounts, servers, analytics or ads. The camera reads cards on the device and never saves or sends video. A paired iPhone and Mac talk directly over Bluetooth, and backups are encrypted with the teacher's passphrase.
 
-## What's in v0
+## What's here
 
-- **Printable cards:** 64 codes, two sizes. The design and the evidence behind it are in [DESIGN.md](DESIGN.md).
-- **Camera:**
-  - A phone or iPad on a stand, paired with the laptop over Wi-Fi using QR codes, with no server involved.
-  - Or the laptop's own webcam.
-- **Teacher laptop** (runs in the browser):
-  - **Classes:** paste in names, and each student gets a card number. Every class uses cards 1, 2, 3…
-  - **Questions:** 2–4 answers each, or true/false, or opinion questions with no right answer. Questions can be pasted in as text.
-  - **Run:** live "who hasn't answered" (teacher only), lock (by hand or with a countdown), results, then the answer revealed as a separate click. Answers can be typed in by hand.
-  - **Game mode:** top-5 scoreboard, nicknames, and an optional bonus for answering fast.
-- **Projector window:** question, countdown, how many have answered, results, and the scoreboard. It never shows names.
-- **History:** per student (answered, correct, time to answer), per question (with a flag for confusing questions or a likely wrong answer key), per topic, and CSV export.
-- **Backups:** encrypted with a passphrase, automatic to a folder in Chrome or Edge, plus download and restore.
+| Folder | What it is |
+|---|---|
+| [`apple/`](apple/) | The app for Mac, iPhone and iPad (SwiftUI), and `DashCardsCore`, the Swift package with the card reader, data model, sync, scoring and backups. Start with [`apple/README.md`](apple/README.md). |
+| `index.html`, `privacy.html`, `support.html`, `src/site/` | The download page at dashcards.grannis.xyz, with a step-through demo. It draws the real cards using `src/card-*.ts` and the code list in `src/codes-data.ts`. |
+| [`docs/`](docs/) | The [design bible](docs/design-bible.md), the [v1 spec](docs/v1-spec.md), and the [App Store listing](docs/app-store.md) with screenshots. |
+| [`DESIGN.md`](DESIGN.md) | How the printed cards were designed and why. |
+| `scripts/` | `release.sh` ships a build everywhere (TestFlight, the notarized Mac download, Homebrew); `copy-listing.mjs` copies the App Store fields one at a time. |
 
-## Running it
+## Get it
+
+- **Mac:** download from the site, or `brew tap sangularvilue/tap && brew trust sangularvilue/tap && brew install --cask dashcards`.
+- **iPhone and iPad:** TestFlight now; App Store soon.
+- **From source:** see [`apple/README.md`](apple/README.md).
+
+## The download page
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173/#/teacher
+npm run dev     # http://localhost:5173
+npm test        # checks the card codes
+npm run build   # dist/, deployed to Vercel with `vercel deploy --prod`
 ```
 
-Open `#/teacher` on the laptop. To use a phone as the camera, the app must be served over **https**: browsers only give a page camera access on https or localhost. The simplest way is to deploy the built files to any static host:
-
-```bash
-npm run build      # creates dist/, a static site with no server code
-```
-
-The live site is hosted on Vercel (project `dashcards`, deployed with `vercel deploy --prod`). Any static host works. The host only serves the app's files; no classroom data ever goes to it.
-
-### In the classroom
-
-1. **Laptop:** open the hosted page and choose **Teacher laptop**. Create a class, add questions, and print the cards from **Print cards**.
-2. **Camera:**
-   1. On the laptop, open **Camera → A phone or iPad on a stand**. The laptop shows a QR code.
-   2. Scan it with the phone's Camera app and tap **Start camera**.
-   3. Hold the phone's screen up to the laptop's webcam to finish pairing.
-   4. Put the phone on a stand facing the class and plug it in.
-3. **Projector:** click **Projector view**, drag that window to the projector and press F for full screen.
-4. **Run:** pick the class and questions and press **Start**. Space or → moves to the next step.
-
-If the school Wi-Fi blocks devices from talking to each other, turn on the phone's Personal Hotspot and join it from the laptop.
-
-## Tests
-
-```bash
-npm test             # unit tests: reader, tracker, statistics, codes
-npm run e2e:video    # once: makes e2e/cards.y4m, a fake classroom webcam feed
-npm run build && npm run e2e
-```
-
-The end-to-end test drives the real app in Chromium with the fake webcam:
-
-1. Create a class and questions.
-2. Read 5 of 6 cards.
-3. Run a session and check the projector counts.
-4. Enter an answer by hand.
-5. Check history.
-6. Pair a second page as the phone over WebRTC and run a session through it.
-
-`npm run study` re-runs the card design experiments. They're slow.
-
-## Code map
-
-| | |
-|---|---|
-| `src/detector/detect.ts` | Card reader (runs in a Web Worker: `src/detector/worker.ts`) |
-| `src/family.ts`, `src/family-gen.ts`, `src/codes-data.ts` | Code patterns and matching |
-| `src/card-art.ts`, `src/card-layout.ts` | Printable card drawing |
-| `src/tracker.ts` | Steady-answer rule: half a second, counted only after the question opens |
-| `src/camera.ts`, `src/camera-hub.ts`, `src/rtc.ts` | Camera capture, laptop's view of the camera, serverless pairing |
-| `src/session.ts` | One class session: open, lock, results, reveal, scores |
-| `src/store.ts`, `src/db.ts`, `src/backup.ts` | Data in IndexedDB, encrypted backups |
-| `src/stats.ts` | History and question flags |
-| `src/ui/` | Screens (Preact) |
-
-## Known limits of v0
-
-- **Not yet tried on a real iPhone.** This is the biggest open question: Safari's camera resolution, and whether pairing works on school Wi-Fi.
-- **Pairing works only on the same network**, with no relay server. If the link drops mid-question, that question's reads from the gap are lost; pair again and re-ask.
-- **The projector window must be opened from the teacher page** in the same browser.
-- **Data lives in one browser on one computer.** Moving it means backup and restore.
-- **Reading speed on phones hasn't been measured.** Frames are processed at up to 2560 px.
+An earlier version of DashCards ran in the browser; it's been replaced by the apps.
 
 ## License
 
-DashCards is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License](LICENSE), version 3 or (at your option) any later version. If you run a modified version for others over a network, you must offer them its source code.
+AGPL-3.0-or-later. See [LICENSE](LICENSE).

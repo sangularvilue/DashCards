@@ -1,6 +1,6 @@
 # Card design (v1)
 
-How the printed answer cards look, and how the camera reads them. Every choice below was compared against alternatives in a simulator (`study/`); the numbers are from those runs.
+How the printed answer cards look, and how the camera reads them. Every choice below was compared against alternatives in a simulator; the numbers are from those runs. (The simulator lived in `study/` with the browser version of DashCards, and is in the git history before the apps replaced it.)
 
 ## The card
 
@@ -24,7 +24,7 @@ How the printed answer cards look, and how the camera reads them. Every choice b
 4. **Read the cells.** Each cell is sampled at five points. The ink level is taken from the darkest 40% of cells and the paper level from a ring just outside the code.
 5. **Match against the class roster only.** A reading is accepted if it has at most 3 mismatched cells *and* beats the next-best reading clearly (soft margin ≥ 1.5).
 6. **Answer**: the letter on the edge that's pointing up.
-7. **Over time**: an answer only counts once it's been held steady for half a second (`src/tracker.ts`).
+7. **Over time**: an answer only counts once it's been held steady for half a second (`AnswerTracker.swift` in the apps).
 
 ## Evidence (simulation)
 
@@ -89,7 +89,4 @@ A false read also has to repeat for half a second before it counts, which a one-
 
 ## Reproducing the study
 
-```bash
-STUDY=1 npx vitest run study/families.test.ts   # generates study/families.json, needed by the others
-STUDY=1 npx vitest run study/                   # all experiments (slow)
-```
+The studies were removed with the browser version; see the git history (before the apps) to rerun them.

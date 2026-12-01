@@ -3,24 +3,15 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "Phone-free classroom response cards: a camera reads printed cards, everything stays on the teacher's devices.",
+  "description": "The DashCards download page (dashcards.grannis.xyz). The apps live in apple/.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
-    "e2e": "node e2e/run.mjs",
-    "e2e:video": "MAKE_VIDEO=e2e/cards.y4m vitest run e2e/make-video.test.ts",
-    "study": "STUDY=1 vitest run study/"
+    "test": "vitest run"
   },
-  "dependencies": {
-    "jsqr": "^1.4.0",
-    "preact": "^11.2.0",
-    "qrcode": "^1.5.4"
-  },
+  "dependencies": {},
   "devDependencies": {
-    "@preact/preset-vite": "^2.10.6",
-    "@types/qrcode": "^1.5.6",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
