@@ -12,3 +12,4 @@ apple/*.xcodeproj/project.xcworkspace/xcuserdata/
 *.xcuserstate
 apple/DashCards.xcodeproj/
 public/modules/
+.claude/
