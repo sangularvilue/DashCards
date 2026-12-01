@@ -50,12 +50,9 @@ enum Theme {
 }
 
 private enum Fonts {
-    /// Registers the bundled Space Grotesk the first time a display font is asked for.
-    static let registerOnce: Void = {
-        if let url = Bundle.main.url(forResource: "SpaceGrotesk", withExtension: "ttf") {
-            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-        }
-    }()
+    /// Registers the bundled fonts the first time a display font is asked for: Space Grotesk, and
+    /// OpenDyslexic for students whose copies print in it (TestPDF registers the same set).
+    static let registerOnce: Void = TestPDF.registerFonts
 }
 
 extension Color {

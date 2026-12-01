@@ -9,14 +9,22 @@ import DashCardsCore
 enum TestPDF {
     /// Gives the test and class their numbers (printed as codes) and notes each student's print style,
     /// so the scanner lays pages out exactly as they were printed. Call before printing a class's copies.
+    /// `settings` replaces the test's print settings (keeping the styles already printed); `only` limits
+    /// the styles noted to these enrollments, for make-up copies.
     @MainActor @discardableResult
-    static func prepare(testId: UUID, classId: UUID, store: LibraryStore) -> Library? {
+    static func prepare(testId: UUID, classId: UUID, store: LibraryStore, settings new: TestPrintSettings? = nil, only: Set<UUID>? = nil) -> Library? {
         store.update { lib -> Library in
             _ = lib.testNumber(of: testId)
             _ = lib.periodNumber(of: classId)
             if var t = lib.test(testId) {
                 var settings = t.printSettings ?? .standard
-                for e in lib.roster(classId) { settings.printedStyles[e.studentId] = lib.printStyle(ofStudent: e.studentId) }
+                if var new {
+                    new.printedStyles = settings.printedStyles
+                    settings = new
+                }
+                for e in lib.roster(classId) where only?.contains(e.id) ?? true {
+                    settings.printedStyles[e.studentId] = lib.printStyle(ofStudent: e.studentId)
+                }
                 t.printSettings = settings
                 lib.save(t)
             }

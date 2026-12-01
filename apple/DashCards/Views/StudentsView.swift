@@ -138,6 +138,12 @@ struct StudentHistoryView: View {
                     }
                 }
                 Section {
+                    Toggle("Large print", isOn: printStyle(\.largePrint))
+                    Toggle("Dyslexia-friendly font (OpenDyslexic)", isOn: printStyle(\.dyslexicFont))
+                } header: { Text("Printing") } footer: {
+                    Text("Used on everything printed for \(student.name). Copies already handed out still scan.")
+                }
+                Section {
                     LabeledContent("Questions answered", value: "\(rows.count)")
                     if !keyed.isEmpty {
                         LabeledContent("Right", value: "\(right) of \(keyed.count) (\(Int((100 * Double(right) / Double(keyed.count)).rounded()))%)")
@@ -182,5 +188,16 @@ struct StudentHistoryView: View {
         } else {
             ContentUnavailableView("Student removed", systemImage: "person.slash")
         }
+    }
+
+    /// One switch of the student's print style.
+    private func printStyle(_ key: WritableKeyPath<StudentPrintStyle, Bool>) -> Binding<Bool> {
+        Binding(get: { store.library.printStyle(ofStudent: studentId)[keyPath: key] }, set: { on in
+            store.update { lib in
+                var style = lib.printStyle(ofStudent: studentId)
+                style[keyPath: key] = on
+                lib.setPrintStyle(style, forStudent: studentId)
+            }
+        })
     }
 }
