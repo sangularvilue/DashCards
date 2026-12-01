@@ -3,3 +3,5 @@ dist/
 e2e/cards.y4m
 e2e/screenshots/
 study/*.json
+.vercel
+.env*

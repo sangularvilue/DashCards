@@ -1,6 +1,6 @@
 # DashCards (v0)
 
-**Live app: https://sangularvilue.github.io/DashCards/** (teacher laptop: `#/teacher`, camera phone: `#/camera`)
+**Live app: https://dashcards.grannis.xyz** (teacher laptop: `#/teacher`, camera phone: `#/camera`)
 
 Phone-free classroom checks for understanding. Each student has a printed card. To answer, they turn it so their letter (A–D) is on top and hold it up. A phone or iPad on a stand reads every card at once, and the teacher's laptop shows who has answered and the results.
 
@@ -34,7 +34,7 @@ Open `#/teacher` on the laptop. To use a phone as the camera, the app must be se
 npm run build      # creates dist/, a static site with no server code
 ```
 
-This repository publishes `dist/` to GitHub Pages automatically on every push to `main` (`.github/workflows/pages.yml`). Any static host works too, such as Netlify or Cloudflare Pages. The host only serves the app's files; no classroom data ever goes to it.
+The live site is hosted on Vercel (project `dashcards`, deployed with `vercel deploy --prod`). Any static host works. The host only serves the app's files; no classroom data ever goes to it.
 
 ### In the classroom
 
