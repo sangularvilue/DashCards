@@ -34,8 +34,15 @@ struct AnswerGrid: View {
 
     var body: some View {
         let tiles = makeTiles()
+        let auto = tiles.filter { $0.r?.autoGraded == true }.count
         VStack(spacing: 0) {
             topBar(tiles)
+            if auto > 0 {
+                Label("DashCards marked \(auto) right from the handwriting. Check the rest; click any to change it.", systemImage: "wand.and.stars")
+                    .font(.system(size: 12)).foregroundStyle(Theme.textMuted).lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
+            }
             Divider().overlay(Theme.line)
             GeometryReader { geo in
                 let cols = max(1, min(4, Int((geo.size.width - 32 + 12) / 272)))
@@ -62,6 +69,7 @@ struct AnswerGrid: View {
         .onKeyPress(phases: .down) { handle($0, tiles) }
         .task(id: tiles.compactMap { $0.url?.path }) {
             guard !accepted.isEmpty else { return }
+            await AutoGrader.run(tests: [ctx.test.id], store: store)
             reader.read(tiles.compactMap { t in t.url.flatMap { u in t.r?.image.map { ($0, u) } } })
         }
         .sheet(item: $commentFor) { e in CommentSheet(ctx: ctx, item: item, student: e) }
@@ -217,6 +225,9 @@ struct AnswerGrid: View {
                     Spacer(minLength: 4)
                     if case .none = m, let s {
                         hint(s).fixedSize()
+                    } else if case .right = m, t.r?.autoGraded == true {
+                        Text("Marked right by DashCards").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.right)
+                            .lineLimit(1).fixedSize()
                     }
                 }
             }
@@ -353,8 +364,15 @@ struct AnswerGrid: View {
         default: break
         }
         switch press.characters.lowercased() {
-        case "1": set(tiles[i].e.id, right: true); move(1)
-        case "0": set(tiles[i].e.id, right: false); move(1)
+        case "1", "0":
+            set(tiles[i].e.id, right: press.characters == "1")
+            // On to the next answer still waiting; when there are none, the next question.
+            let waiting = tiles.indices.filter { $0 != i && !tiles[$0].graded && tiles[$0].url != nil }
+            if let next = waiting.first(where: { $0 > i }) ?? waiting.first {
+                studentId = tiles[next].e.id
+            } else {
+                nextQuestion?()
+            }
         case "c": commentFor = tiles[i].e
         case "l": store.edit(ctx, tiles[i].e.id, item.id) { $0.flagged.toggle() }
         default: return .ignored

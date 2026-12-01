@@ -497,6 +497,9 @@ struct OneAnswerGrader: View {
         if let next = ctx.nextWaiting(after: student.id, on: item, in: store.library) {
             studentId = next.id
             if let text { say(GradeToast(text: "✓ " + text)) }
+        } else if let nextQuestion {
+            say(GradeToast(text: item.kind.isBubbled ? "All checked · next question" : "Question done · next question"))
+            nextQuestion()
         } else {
             say(GradeToast(text: item.kind.isBubbled ? "All checked" : "Everyone's graded on this question"))
         }

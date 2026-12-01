@@ -440,6 +440,7 @@ struct AnswerImage: View {
     let url: URL
     let zoom: CGFloat
     @State private var image: Image?
+    private var naturalWidth: CGFloat { ScanImageCache.pixelWidth(url).map { CGFloat($0) / 2 } ?? 600 }
 
     init(url: URL, zoom: CGFloat) {
         self.url = url
@@ -449,7 +450,8 @@ struct AnswerImage: View {
 
     var body: some View {
         GeometryReader { geo in
-            let w = max(100, geo.size.width - 32) * zoom
+            // Fit the width, but no more than about four times the scan's own size (a one-word answer stays sane).
+            let w = min(max(100, geo.size.width - 32), naturalWidth * 4) * zoom
             ScrollView([.horizontal, .vertical]) {
                 Group {
                     if let image {

@@ -206,6 +206,9 @@ public struct ItemResponse: Codable, Hashable, Sendable {
     public var comment: String?
     /// Marked for a second look.
     public var flagged = false
+    /// Given full marks because the handwriting clearly read as an accepted answer (never set for a wrong mark).
+    /// Cleared when the teacher changes the score or the page is scanned again.
+    public var autoGraded: Bool?
 
     public init(choice: Int? = nil, needsReview: Bool = false, image: String? = nil, points: Double? = nil) {
         self.choice = choice
@@ -295,7 +298,11 @@ extension Library {
                     r.points = c.choice != nil && c.choice == item.correct ? item.points : 0
                 }
             }
-            if let img = images[item.id] { r.image = img }
+            if let img = images[item.id] {
+                r.image = img
+                // A new scan of a written answer: an automatic mark was about the old picture.
+                if r.autoGraded == true { r.points = nil; r.autoGraded = nil }
+            }
             if choices[item.id] != nil || images[item.id] != nil { s.responses[item.id] = r }
         }
         save(s)

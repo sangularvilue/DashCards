@@ -408,6 +408,8 @@ struct TestScanView: View {
         guard case .success(var final) = full, final.sameReading(as: read) else { return }
         final.choices = read.choices
         guard let entry = TestPageReader.recordAndDescribe(final, owner: owner, store: store) else { return }
+        let store = self.store, testId = owner.test.id
+        Task { await AutoGrader.run(tests: [testId], store: store) }
         holding = key
         status = .holding(label)
         log.insert(entry, at: 0)

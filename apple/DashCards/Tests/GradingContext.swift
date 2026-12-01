@@ -74,7 +74,10 @@ extension LibraryStore {
         update { lib in
             var s = lib.submission(test: test, enrollment: enrollment) ?? TestSubmission(testId: test, classId: classId, enrollmentId: enrollment)
             var r = s.responses[item] ?? ItemResponse()
+            let before = r.points
             change(&r)
+            // The teacher's own score replaces an automatic one.
+            if r.points != before { r.autoGraded = nil }
             s.responses[item] = r
             lib.save(s)
         }
