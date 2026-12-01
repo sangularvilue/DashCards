@@ -10,3 +10,4 @@ apple/build/
 apple/*.xcodeproj/xcuserdata/
 apple/*.xcodeproj/project.xcworkspace/xcuserdata/
 *.xcuserstate
+apple/DashCards.xcodeproj/

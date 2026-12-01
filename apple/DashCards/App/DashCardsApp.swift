@@ -1,0 +1,62 @@
+import SwiftUI
+import DashCardsCore
+
+@main
+struct DashCardsApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #endif
+    @State private var store = LibraryStore()
+    @State private var scanner = CameraScanner()
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(store)
+                .environment(scanner)
+        }
+        #if os(macOS)
+        // On a Mac the projector view is its own window: drag it to the projector and make it full screen.
+        Window("Projector", id: "projector") {
+            ProjectorView()
+        }
+        .defaultSize(width: 1280, height: 720)
+        #endif
+    }
+}
+
+#if os(iOS)
+/// When a projector or TV is connected (HDMI adapter, or AirPlay screen mirroring),
+/// show the projector view there as a separate screen instead of mirroring.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let config = UISceneConfiguration(name: nil, sessionRole: session.role)
+        if session.role == .windowExternalDisplayNonInteractive {
+            config.delegateClass = ProjectorSceneDelegate.self
+        }
+        return config
+    }
+}
+
+final class ProjectorSceneDelegate: NSObject, UIWindowSceneDelegate {
+    var window: UIWindow?
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let ws = scene as? UIWindowScene else { return }
+        let w = UIWindow(windowScene: ws)
+        w.rootViewController = UIHostingController(rootView: ProjectorView())
+        w.isHidden = false
+        window = w
+        Task { @MainActor in ExternalDisplay.shared.connected = true }
+    }
+    func sceneDidDisconnect(_ scene: UIScene) {
+        window = nil
+        Task { @MainActor in ExternalDisplay.shared.connected = false }
+    }
+}
+#endif
+
+@MainActor @Observable
+final class ExternalDisplay {
+    static let shared = ExternalDisplay()
+    var connected = false
+}

@@ -70,6 +70,14 @@ public struct StudentResponse: Codable, Hashable, Sendable {
     public var changes: Int
     /// Entered or changed by the teacher by hand.
     public var manual = false
+
+    public init(enrollmentId: UUID, answer: Int, rtMs: Int, changes: Int, manual: Bool = false) {
+        self.enrollmentId = enrollmentId
+        self.answer = answer
+        self.rtMs = rtMs
+        self.changes = changes
+        self.manual = manual
+    }
 }
 
 public struct AskedQuestion: Codable, Hashable, Sendable {
@@ -81,6 +89,15 @@ public struct AskedQuestion: Codable, Hashable, Sendable {
     /// Enrollments on the roster when the question was asked.
     public var rosterIds: [UUID]
     public var responses: [StudentResponse]
+
+    public init(question: Question, openedAt: Date, lockedAt: Date, timerSec: Int, rosterIds: [UUID], responses: [StudentResponse]) {
+        self.question = question
+        self.openedAt = openedAt
+        self.lockedAt = lockedAt
+        self.timerSec = timerSec
+        self.rosterIds = rosterIds
+        self.responses = responses
+    }
 }
 
 public struct Session: Codable, Identifiable, Hashable, Sendable {
@@ -93,6 +110,14 @@ public struct Session: Codable, Identifiable, Hashable, Sendable {
     public var game: Bool
     public var speedBonus: Bool
     public var asked: [AskedQuestion] = []
+
+    public init(classId: UUID, setId: UUID, setName: String, game: Bool, speedBonus: Bool) {
+        self.classId = classId
+        self.setId = setId
+        self.setName = setName
+        self.game = game
+        self.speedBonus = speedBonus
+    }
 }
 
 public struct MergeRecord: Codable, Identifiable, Hashable, Sendable {
@@ -354,5 +379,48 @@ public struct Library: Codable, Sendable {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
         return try dec.decode(Library.self, from: data)
+    }
+}
+
+extension Library {
+    /// A small example: two courses, a student in both (under different names), and some questions.
+    public static func sample() -> Library {
+        var lib = Library()
+        let (latin, third) = lib.addCourse(name: "Latin II", firstClassName: "3rd Period",
+                                           pastedNames: "Ada Lovelace\nAlan Turing\nGrace Hopper\nKatherine Johnson\nWill Thomas\nMary Jackson")
+        _ = third
+        lib.addClass(to: latin.id, name: "5th Period", pastedNames: "Claude Shannon\nEmmy Noether\nSrinivasa Ramanujan")
+        let (greek, _) = lib.addCourse(name: "Greek I", firstClassName: "4th Period", pastedNames: "William C. Thomas\nHypatia Alexandria\nEuclid Megara")
+        let latinQs = QuestionsText.parse("""
+        What does "amo" mean?
+        *I love
+        I walk
+        I see
+        I am
+        tags: vocabulary
+
+        Which case is the direct object?
+        Nominative
+        Genitive
+        *Accusative
+        Ablative
+        tags: grammar
+
+        Which word is a verb?
+        puella
+        *portat
+        bonus
+        in
+        tags: grammar
+        """).questions
+        lib.addQuestionSet(to: latin.id, name: "Week 3 review", questions: latinQs)
+        lib.addQuestionSet(to: greek.id, name: "Alphabet", questions: QuestionsText.parse("""
+        Which letter is gamma?
+        α
+        β
+        *γ
+        δ
+        """).questions)
+        return lib
     }
 }

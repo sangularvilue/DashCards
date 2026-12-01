@@ -1,18 +1,47 @@
-# DashCards Scanner (iOS / iPadOS): v1 plan
+# DashCards for iPhone, iPad and Mac
 
-Status: **planned.** It has to be built in Xcode on a Mac. This folder holds the plan and the test frames the Swift card reader must pass. Confirmed decisions and the v1 data model (courses, classes, students, merging) are in [`docs/v1-spec.md`](../docs/v1-spec.md).
+One SwiftUI app (`DashCards/`) for iOS/iPadOS 17+ and macOS 14+, plus a Swift package (`Packages/DashCardsCore/`) with the card reader, data model and statistics. Confirmed decisions and the data model are in [`docs/v1-spec.md`](../docs/v1-spec.md).
 
-## Two ways to use it
+## Build and run
 
-1. **Camera for a laptop.** The iPhone or iPad sits on a stand facing the class; the laptop runs the DashCards teacher app.
-   - The laptop shows a QR code.
-   - The phone pairs with the **first valid DashCards code it sees, with no tap**. The phone may be out of reach on its stand.
-   - After pairing it sends only card numbers and answers.
-2. **Whole class from the iPhone or iPad, handheld.**
-   - The teacher sweeps the device across the room or points it at the class. The tracker needs a sweep mode for this (see `docs/v1-spec.md`).
-   - The teacher's controls stay on the device's own screen.
-   - The projector view goes to an external display as a **separate screen**, using a USB-C/Lightning-to-HDMI adapter or AirPlay to an Apple TV. iOS supports this with an external-display scene.
-   - Optional extras for a phone left on a stand: a **Bluetooth presentation clicker** (it sends arrow / Page Down keys) or a **teacher control card** held up to the camera.
+```bash
+brew install xcodegen      # once
+cd apple && xcodegen       # makes DashCards.xcodeproj from project.yml
+open DashCards.xcodeproj
+```
+
+Pick an iPhone, iPad or "My Mac" and run. Signing uses team 7722S99HXA; the bundle ID is `xyz.grannis.dashcards`.
+
+- **Tests:** `cd apple/Packages/DashCardsCore && swift test` checks the reader against the web app's test frames, plus the data model and tracker. Run `swift test -c release` for realistic speed.
+- **App Store build:** archive with `xcodebuild -project DashCards.xcodeproj -scheme DashCards -destination 'generic/platform=iOS' -configuration Release -archivePath build/DashCards-iOS.xcarchive -allowProvisioningUpdates archive`, then export with `xcodebuild -exportArchive -archivePath build/DashCards-iOS.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath build/export-ios -allowProvisioningUpdates`. Set `destination` in `ExportOptions.plist` to `upload` to send it straight to TestFlight once the app exists in App Store Connect.
+- **Demo data:** launch with `-seedSample YES -libraryFile demo-library.json` to try the app with sample courses without touching real data.
+
+## What v1 does
+
+- **Courses, classes, students:**
+  - Create a course with its first class by pasting names. Add more classes (periods).
+  - Add existing students to another class, with "same person?" suggestions; nothing merges automatically.
+  - Edit names, card numbers and scoreboard nicknames.
+  - Merge any two students, with undo.
+- **Questions:** question sets per course. Add questions one at a time or paste them in the same text format as the web app.
+- **Run a session:**
+  - The camera reads cards on the device.
+  - Two camera modes: **hold and sweep** (three agreeing frames) or **on a stand** (half a second steady).
+  - Teacher screen with who has answered, results, revealing the answer, typing answers by hand, game mode with speed bonus.
+  - Keyboard and presentation clickers work: → / Space / Page Down for the next step.
+- **Projector:**
+  - On iPhone/iPad, an HDMI adapter or AirPlay screen mirroring shows the class view as a separate screen.
+  - On a Mac it's a separate window to drag to the projector.
+- **History:** per student, per question (with flags for confusing questions or a likely wrong answer key), per topic, and CSV export.
+- **Cards and backup:** print cards as a PDF (standard or large), and save or restore a backup file.
+
+## Not yet
+
+- **Phone as a camera for a Mac** (Bluetooth pairing by QR code, as planned below).
+- **Encrypted backups** compatible with the web app.
+- **Sync between devices.**
+
+## Planned: phone as a camera for a Mac (Bluetooth)
 
 ## Link between phone and laptop: Bluetooth Low Energy
 

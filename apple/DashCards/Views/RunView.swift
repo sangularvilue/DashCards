@@ -1,0 +1,146 @@
+import SwiftUI
+import DashCardsCore
+
+struct RunView: View {
+    @Environment(LibraryStore.self) private var store
+    @Environment(CameraScanner.self) private var scanner
+    @State private var controller: SessionController?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let controller, controller.phase != .done {
+                    LiveSessionView(controller: controller) { end() }
+                } else {
+                    SessionSetupView(finished: controller) { start($0) }
+                }
+            }
+            .navigationTitle("Run")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+        }
+    }
+
+    private func start(_ config: SessionController.Config) {
+        let c = SessionController(config: config, store: store)
+        scanner.setRoster(c.rosterCards)
+        scanner.setActive(false)
+        c.onActiveChange = { [weak scanner] active in scanner?.setActive(active) }
+        scanner.onReads = { [weak c] reads, t in c?.ingest(reads, at: t) }
+        controller = c
+        Task { await scanner.start() }
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = true
+        #endif
+    }
+
+    private func end() {
+        controller?.finish()
+        scanner.stop()
+        scanner.onReads = nil
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = false
+        #endif
+    }
+}
+
+struct SessionSetupView: View {
+    @Environment(LibraryStore.self) private var store
+    let finished: SessionController?
+    let onStart: (SessionController.Config) -> Void
+    @AppStorage("run.classId") private var classId = ""
+    @AppStorage("run.setId") private var setId = ""
+    @AppStorage("run.timer") private var timerSec = 0
+    @AppStorage("run.game") private var game = false
+    @AppStorage("run.speed") private var speedBonus = false
+    @AppStorage("run.mode") private var mode = ScanMode.sweep.rawValue
+
+    var body: some View {
+        let lib = store.library
+        let cls = lib.classGroup(UUID(uuidString: classId) ?? UUID()) ?? lib.classes.first
+        let sets = cls.map { lib.questionSets(in: $0.courseId) } ?? []
+        let set = sets.first { $0.id.uuidString == setId } ?? sets.first
+        Form {
+            if let done = finished?.session, done.endedAt != nil {
+                Section {
+                    let answered = done.asked.reduce(0) { $0 + $1.responses.count }
+                    let possible = done.asked.reduce(0) { $0 + $1.rosterIds.count }
+                    Label("Session saved: \(done.asked.count) questions, \(answered) of \(possible) possible answers.", systemImage: "checkmark.circle")
+                }
+            }
+            if lib.classes.isEmpty {
+                Section {
+                    ContentUnavailableView("Add a course first", systemImage: "books.vertical", description: Text("Under Courses, create a course, paste in your students' names, and add some questions."))
+                }
+            } else {
+                Section("Class and questions") {
+                    Picker("Class", selection: Binding(get: { cls?.id.uuidString ?? "" }, set: { classId = $0 })) {
+                        ForEach(lib.courses) { course in
+                            ForEach(lib.classes(in: course.id)) { c in
+                                Text("\(lib.displayName(c)) (\(lib.roster(c.id).count))").tag(c.id.uuidString)
+                            }
+                        }
+                    }
+                    Picker("Questions", selection: Binding(get: { set?.id.uuidString ?? "" }, set: { setId = $0 })) {
+                        if sets.isEmpty { Text("No question sets in this course").tag("") }
+                        ForEach(sets) { s in Text("\(s.name) (\(s.questions.count))").tag(s.id.uuidString) }
+                    }
+                }
+                Section {
+                    Picker("Camera", selection: $mode) {
+                        Text("Hold and sweep").tag(ScanMode.sweep.rawValue)
+                        Text("On a stand").tag(ScanMode.stand.rawValue)
+                    }
+                    Picker("Countdown", selection: $timerSec) {
+                        Text("Off (I'll lock answers)").tag(0)
+                        ForEach([10, 15, 20, 30, 45, 60, 90], id: \.self) { Text("\($0) seconds").tag($0) }
+                    }
+                    Toggle("Game mode (scores on the projector)", isOn: $game)
+                    Toggle("Bonus for answering fast", isOn: $speedBonus).disabled(!game || timerSec == 0)
+                } footer: {
+                    Text(mode == ScanMode.sweep.rawValue
+                         ? "Point the phone at the class and move it slowly across the room. Each card counts after a few clear frames."
+                         : "Put the device on a stand facing the class. A card counts once it's held steady for half a second.")
+                }
+                Section {
+                    Button {
+                        guard let cls, let set else { return }
+                        onStart(.init(classGroup: cls, set: set, title: "\(lib.displayName(cls)) · \(set.name)", timerSec: timerSec,
+                                      game: game, speedBonus: game && timerSec > 0 && speedBonus, scanMode: ScanMode(rawValue: mode) ?? .sweep))
+                    } label: {
+                        Label("Start", systemImage: "play.fill").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(cls == nil || set == nil || set?.questions.isEmpty != false || lib.roster(cls?.id ?? UUID()).isEmpty)
+                } footer: {
+                    ProjectorHint()
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct ProjectorHint: View {
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
+    @State private var display = ExternalDisplay.shared
+
+    var body: some View {
+        #if os(macOS)
+        HStack {
+            Text("Open the projector window, drag it to the projector, and make it full screen.")
+            Button("Open projector window") { openWindow(id: "projector") }
+        }
+        #else
+        if display.connected {
+            Label("Projector connected. It shows the class view.", systemImage: "tv")
+        } else {
+            Text("To show questions on the projector, connect it with an HDMI adapter, or use Screen Mirroring to an Apple TV. DashCards shows the class view there and keeps your controls on this screen.")
+        }
+        #endif
+    }
+}

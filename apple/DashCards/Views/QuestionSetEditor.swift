@@ -1,0 +1,165 @@
+import SwiftUI
+import DashCardsCore
+
+struct QuestionSetEditor: View {
+    @Environment(LibraryStore.self) private var store
+    let setId: UUID
+    @State private var editing: Question?
+    @State private var showPaste = false
+
+    var body: some View {
+        if let set = store.library.questionSets.first(where: { $0.id == setId }) {
+            List {
+                Section {
+                    TextField("Set name", text: Binding(get: { set.name }, set: { v in var s = set; s.name = v; store.update { $0.save(s) } }))
+                }
+                Section {
+                    ForEach(Array(set.questions.enumerated()), id: \.element.id) { i, q in
+                        Button { editing = q } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(i + 1). \(q.text)").fontWeight(.semibold)
+                                ForEach(Array(q.options.enumerated()), id: \.offset) { k, o in
+                                    Text("\(["A", "B", "C", "D"][k]). \(o)\(k == q.correct ? "  ✓" : "")")
+                                        .font(.callout).fontWeight(k == q.correct ? .semibold : .regular)
+                                }
+                                if q.correct == nil || !q.tags.isEmpty {
+                                    Text(([q.correct == nil ? "opinion" : nil] + q.tags.map(Optional.some)).compactMap { $0 }.joined(separator: " · "))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .onMove { from, to in var s = set; s.questions.move(fromOffsets: from, toOffset: to); store.update { $0.save(s) } }
+                    .onDelete { idx in var s = set; s.questions.remove(atOffsets: idx); store.update { $0.save(s) } }
+                    Button { editing = Question(text: "", options: ["", "", "", ""], correct: 0) } label: { Label("Add question", systemImage: "plus") }
+                    Button { showPaste = true } label: { Label("Paste questions as text", systemImage: "doc.on.clipboard") }
+                } header: { Text("\(set.questions.count) questions") }
+            }
+            .navigationTitle(set.name)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    ShareLink(item: QuestionsText.text(for: set.questions)) { Label("Copy as text", systemImage: "square.and.arrow.up") }
+                        .disabled(set.questions.isEmpty)
+                }
+            }
+            .sheet(item: $editing) { q in
+                QuestionEditor(question: q) { saved in
+                    var s = set
+                    if let i = s.questions.firstIndex(where: { $0.id == saved.id }) { s.questions[i] = saved } else { s.questions.append(saved) }
+                    store.update { $0.save(s) }
+                }
+            }
+            .sheet(isPresented: $showPaste) {
+                PasteQuestionsSheet { qs in var s = set; s.questions += qs; store.update { $0.save(s) } }
+            }
+        }
+    }
+}
+
+struct QuestionEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var question: Question
+    @State private var tags = ""
+    let onSave: (Question) -> Void
+
+    init(question: Question, onSave: @escaping (Question) -> Void) {
+        var q = question
+        while q.options.count < 4 { q.options.append("") }
+        _question = State(initialValue: q)
+        _tags = State(initialValue: question.tags.joined(separator: ", "))
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        let filled = question.options.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        NavigationStack {
+            Form {
+                Section("Question") {
+                    TextField("Question", text: $question.text, axis: .vertical).lineLimit(2...6)
+                }
+                Section {
+                    ForEach(0..<4, id: \.self) { i in
+                        HStack {
+                            Button { question.correct = i } label: {
+                                Image(systemName: question.correct == i ? "checkmark.circle.fill" : "circle")
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Right answer")
+                            Text(["A", "B", "C", "D"][i]).bold()
+                            TextField(i < 2 ? "Answer" : "Answer (optional)", text: $question.options[i])
+                        }
+                    }
+                    Toggle("No right answer (opinion question)", isOn: Binding(get: { question.correct == nil }, set: { question.correct = $0 ? nil : 0 }))
+                    Button("Make it true / false") {
+                        question.options = ["True", "False", "", ""]
+                        if let c = question.correct, c > 1 { question.correct = 0 }
+                    }
+                } header: { Text("Answers (tap the circle to mark the right one)") }
+                Section("Topics (comma separated, optional)") { TextField("e.g. grammar, vocabulary", text: $tags) }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Question")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        var q = question
+                        var kept = [String]()
+                        var correct: Int?
+                        for (i, o) in q.options.enumerated() where !o.trimmingCharacters(in: .whitespaces).isEmpty {
+                            if q.correct == i { correct = kept.count }
+                            kept.append(o.trimmingCharacters(in: .whitespaces))
+                        }
+                        q.options = kept
+                        q.correct = correct
+                        q.tags = tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                        onSave(q)
+                        dismiss()
+                    }
+                    .disabled(question.text.trimmingCharacters(in: .whitespaces).isEmpty || filled < 2)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 480, minHeight: 520)
+        #endif
+    }
+}
+
+struct PasteQuestionsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    let onAdd: ([Question]) -> Void
+
+    var body: some View {
+        let parsed = QuestionsText.parse(text)
+        NavigationStack {
+            Form {
+                Section {
+                    TextEditor(text: $text).frame(minHeight: 220).font(.body.monospaced())
+                } footer: {
+                    Text("One question per block, separated by a blank line: the question, then 2–4 answers. Put * before the right answer (leave it off for opinion questions). Optional last line: tags: topic, topic")
+                }
+                if !text.isEmpty {
+                    Section {
+                        Text("\(parsed.questions.count) questions ready")
+                        ForEach(parsed.problems, id: \.self) { Text($0).foregroundStyle(.red) }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Paste questions")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") { onAdd(parsed.questions); dismiss() }.disabled(parsed.questions.isEmpty)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 520, minHeight: 520)
+        #endif
+    }
+}
