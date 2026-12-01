@@ -218,3 +218,12 @@ section + section { border-top: 1px solid var(--line); }
 }
 .copy:hover { background: #3a3a37; }
 .source p code { font: 14px ui-monospace, 'SF Mono', Menlo, monospace; background: var(--sidebar); padding: 1px 5px; border-radius: 5px; }
+
+/* Content pages */
+.doc { max-width: 720px; padding-top: 56px; padding-bottom: 72px; }
+.doc h1 { font-size: clamp(40px, 6vw, 56px); letter-spacing: -0.03em; }
+.doc h2 { font-size: 24px; margin: 36px 0 8px; }
+.doc p, .doc li { color: var(--text-muted); }
+.doc ul { padding-left: 20px; }
+.doc li { margin: 6px 0; }
+.bottom a:first-of-type { margin-left: auto; }

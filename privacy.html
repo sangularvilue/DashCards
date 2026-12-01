@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Privacy · DashCards</title>
+    <meta name="description" content="DashCards collects nothing: no accounts, no servers, no analytics. Video never leaves the camera device." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/" aria-label="DashCards home">
+        <span class="mark" aria-hidden="true"></span>
+        <span class="wordmark">DashCards</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="/#demo">Demo</a>
+        <a href="/#how">How it works</a>
+        <a href="/#download" class="pill">Download</a>
+      </nav>
+    </header>
+    <main class="doc">
+      <h1>Privacy</h1>
+      <p class="lede">DashCards doesn't collect anything about you or your students. There's no account, no server, no analytics and no ads.</p>
+      <p class="fine">Last updated December 1, 2026. Applies to DashCards for Mac, iPhone and iPad, and this website.</p>
+
+      <h2>What stays on your devices</h2>
+      <p>Your courses, classes, student names, quizzes and results are stored only on the devices where you use DashCards. We never receive them. If you delete the app, they're gone unless you've made a backup.</p>
+
+      <h2>The camera</h2>
+      <p>DashCards uses the camera to read the printed answer cards. Each video frame is read on the device and thrown away straight after; video is never saved or sent anywhere. DashCards doesn't recognise faces or people, only the printed card patterns.</p>
+      <p>When an iPhone is the camera for a Mac or iPad, only card numbers and answers travel between them. No video and no names cross that link.</p>
+
+      <h2>Bluetooth and syncing</h2>
+      <p>Your iPhone and your Mac or iPad connect directly over Bluetooth, without going through the internet. While connected they sync your courses, quizzes and results with each other. Every message is encrypted with a key that only your paired devices have (it's in the QR code you scan to pair them).</p>
+
+      <h2>Backups</h2>
+      <p>Backups are files you choose to save, wherever you choose to keep them. They're encrypted with a passphrase you pick; nobody, including us, can open one without it.</p>
+
+      <h2>This website</h2>
+      <p>dashcards.grannis.xyz is hosted on Vercel and loads fonts from Google Fonts, which see the usual web request information (such as your IP address) to deliver the page. The site sets no cookies and has no analytics. App downloads come from GitHub.</p>
+
+      <h2>Children</h2>
+      <p>Students never use DashCards themselves; they hold up paper cards. Teachers enter student names, which stay on the teacher's own devices.</p>
+
+      <h2>Questions</h2>
+      <p>DashCards is open source, so you can check all of this in the <a href="https://github.com/sangularvilue/DashCards">source code</a>. For questions, see <a href="/support">Support</a>.</p>
+
+    </main>
+    <footer class="bottom">
+      <span class="mark small" aria-hidden="true"></span>
+      <span>DashCards is free and open source.</span>
+      <a href="/privacy">Privacy</a> · <a href="/support">Support</a> · <a href="https://github.com/sangularvilue/DashCards">Source code</a>
+    </footer>
+    <script type="module" src="/src/site/page.ts"></script>
+  </body>
+</html>
