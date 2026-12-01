@@ -136,6 +136,9 @@ export function SettingsView() {
           <li>The camera device reads cards and sends only card numbers and answers. Video never leaves it, and it never looks for faces.</li>
           <li>The projector view never shows who has or hasn't answered.</li>
         </ul>
+        <p class="small muted" style={{ margin: 0 }}>
+          DashCards is free software under the GNU AGPL-3.0. <a href="https://github.com/sangularvilue/DashCards">Source code</a>
+        </p>
       </div>
 
       <div class="card stack">
