@@ -21,7 +21,7 @@ struct RootView: View {
                 Text(store.lastError ?? "")
             }
         #else
-        tabs
+        tabs.tint(Theme.accent)
         #endif
     }
 

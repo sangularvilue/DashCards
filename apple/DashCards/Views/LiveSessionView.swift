@@ -208,6 +208,11 @@ struct LiveSessionView: View {
             HStack {
                 Text("Answered").foregroundStyle(Theme.inkLine).font(.system(size: 13, weight: .medium))
                 Spacer()
+                if controller.lockedByTimer && controller.phase == .results {
+                    Text("Time's up · locked").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 3)
+                        .background(Capsule().fill(Theme.wrong))
+                }
                 if controller.phase == .open, let ends = controller.endsAt {
                     TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
                         let left = max(0, Int(ceil(ends.timeIntervalSince(ctx.date))))

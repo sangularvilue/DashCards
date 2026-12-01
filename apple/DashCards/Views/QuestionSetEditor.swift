@@ -19,8 +19,10 @@ struct QuestionSetEditor: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("\(i + 1). \(q.text)").fontWeight(.semibold)
                                 ForEach(Array(q.options.enumerated()), id: \.offset) { k, o in
-                                    Text("\(q.letter(k)). \(o)\(k == q.correct ? "  ✓" : "")")
-                                        .font(.callout).fontWeight(k == q.correct ? .semibold : .regular)
+                                    HStack(spacing: 8) {
+                                        LetterTile(letter: q.letter(k), size: 20, fill: k == q.correct ? Theme.right : Theme.ink)
+                                        Text(o + (k == q.correct ? "  ✓" : "")).font(.callout).fontWeight(k == q.correct ? .semibold : .regular)
+                                    }
                                 }
                                 if q.correct == nil || !q.tags.isEmpty {
                                     Text(([q.correct == nil ? "opinion" : nil] + q.tags.map(Optional.some)).compactMap { $0 }.joined(separator: " · "))

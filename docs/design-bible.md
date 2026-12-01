@@ -201,14 +201,70 @@ progress bar with "17 of 24 answered" at the bottom. Counts and bars appear
 only after the lock; the right answer turns green only after Reveal.
 Scores show nicknames or first names only.
 
+### Projector in game mode
+
+Same white page, same ink, same type. The game adds energy, not new colours:
+
+- **Countdown:** a thick bar under the top line that drains as time runs
+  out, with the seconds in big Space Grotesk beside it. Both turn `wrong`
+  orange for the last five seconds. The "answered" count drops its bar so
+  the two don't look alike.
+- **Game tag:** a small ink "GAME" pill next to the question number, on
+  every game screen.
+- **Ready screen:** says how points work ("Right answers score points, and
+  faster answers score more").
+- **Reveal:** under the options, "16 people got it right" with the right
+  letter in a green tile.
+- **Leaderboard:** after each question, the top five. Each row has:
+  - a rank tile (first place in teal, the rest ink)
+  - the student's name
+  - their movement since the last question (▲ 2 in green, ▼ 1 in orange,
+    NEW in a teal pill)
+  - the points they won this round (+940 in teal)
+  - a score bar, scaled to first place
+  - the total, on the right
+- **Final scores:** a podium. Second, first and third stand as ink blocks
+  (first is teal and tallest) with the name and score above each; fourth
+  and fifth sit in a row beneath.
+- **Names:** nicknames or first names only, as everywhere on the projector.
+- **Teal is first place** in game mode. It's still the only accent.
+
+### When a countdown ends
+
+When a countdown runs out, answers lock by themselves. Every screen says
+so, so it never looks like reading stopped:
+- **Mac and iPad:** a "Time's up · locked" pill in the Answered card.
+- **Projector:** a "TIME'S UP" tag in the top bar.
+- **Phone:** the caption adds "time's up, answers locked".
+- **Setup:** the countdown option says it locks answers.
+
 ### Phone (accessory)
 
 When paired, the phone is a camera and a clicker for the Mac, and nothing
-else:
+else. It uses the same pieces as the Mac:
+- the black Answered card on top during a session ("14/24"), with the
+  white mark and the session caption
+- a white card with the mark for pairing and connection states
+- the teal primary button at the bottom, "or press a volume button" under it
+- a round white ••• button for the rest
+
+On screen:
 - the camera view, with counted cards outlined green and the rest yellow
 - the progress line
 - one big button for the Mac's next step
 - the volume buttons click it too
+
+### iPhone and iPad (full app)
+
+The same tokens on top of standard iOS forms and lists, so it still feels
+native:
+- **Tint:** teal everywhere.
+- **Run screen:** the wordmark at the top. On a phone, "Connect to a Mac or
+  iPad" comes first. Start is the teal primary button, named for the quiz
+  ("Start Week 3 review").
+- **Pieces:** card numbers are card chips; quiz answers use letter tiles,
+  with the right one green.
+- **Live session and projector:** the same views as on the Mac.
 
 ## 8. Words
 

@@ -23,7 +23,7 @@ struct ClassDetailView: View {
                     ForEach(roster) { e in
                         Button { editing = e } label: {
                             HStack {
-                                Text("\(e.card)").monospacedDigit().foregroundStyle(.secondary).frame(width: 32, alignment: .trailing)
+                                CardChip(number: e.card).frame(width: 36, alignment: .leading)
                                 Text(e.name)
                                 if let nick = e.nickname, !nick.isEmpty { Text("“\(nick)”").foregroundStyle(.secondary) }
                                 Spacer()

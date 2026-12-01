@@ -28,6 +28,8 @@ final class SessionController {
     private(set) var endsAt: Date?
     /// Cards seen this question that aren't on the roster (likely a wrong card).
     private(set) var strangers = Set<Int>()
+    /// The countdown ran out and locked the question (rather than the teacher).
+    private(set) var lockedByTimer = false
 
     private var tracker: AnswerTracker?
     private var overrides = [UUID: Int?]()
@@ -115,6 +117,7 @@ final class SessionController {
     func open() {
         guard question != nil else { return }
         tracker = AnswerTracker(openedAt: Self.now(), mode: config.scanMode)
+        lockedByTimer = false
         overrides = [:]
         strangers = []
         endsAt = config.timerSec > 0 ? Date().addingTimeInterval(TimeInterval(config.timerSec)) : nil
@@ -124,7 +127,11 @@ final class SessionController {
             timerTask = Task { [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(100))
-                    if Date() >= endsAt { self?.lock(); return }
+                    if Date() >= endsAt {
+                        self?.lockedByTimer = true
+                        self?.lock()
+                        return
+                    }
                     self?.publish()
                 }
             }
@@ -227,9 +234,10 @@ final class SessionController {
 
     // MARK: Game scores
 
-    func scores() -> [UUID: Int] {
+    /// Points per student, over the first `through` questions asked (all by default).
+    func scores(through: Int? = nil) -> [UUID: Int] {
         var out = [UUID: Int]()
-        for a in session.asked {
+        for a in session.asked.prefix(through ?? session.asked.count) {
             guard let key = a.question.correct else { continue }
             let limit = Double(a.timerSec * 1000)
             for r in a.responses where r.answer == key {
@@ -250,13 +258,20 @@ final class SessionController {
         return first
     }
 
-    func leaderboard(_ n: Int = 5) -> [(name: String, score: Int)] {
-        let sc = scores()
-        return roster.compactMap { e in sc[e.id].map { (displayName(e), $0) } }
-            .filter { $0.1 > 0 }
-            .sorted { $0.1 > $1.1 }
-            .prefix(n)
-            .map { (name: $0.0, score: $0.1) }
+    /// The top `n`, with points won on the last question and places moved since the question before.
+    func leaderboard(_ n: Int = 5) -> [LeaderRow] {
+        let now = scores()
+        let before = scores(through: max(0, session.asked.count - 1))
+        func ranking(_ sc: [UUID: Int]) -> [UUID] {
+            roster.filter { (sc[$0.id] ?? 0) > 0 }.sorted { (sc[$0.id] ?? 0, $1.name) > (sc[$1.id] ?? 0, $0.name) }.map(\.id)
+        }
+        let rankNow = ranking(now), rankBefore = ranking(before)
+        return rankNow.prefix(n).enumerated().compactMap { i, id in
+            guard let e = roster.first(where: { $0.id == id }) else { return nil }
+            let was = rankBefore.firstIndex(of: id)
+            return LeaderRow(name: displayName(e), score: now[id] ?? 0, gained: (now[id] ?? 0) - (before[id] ?? 0),
+                             move: was.map { $0 - i } ?? 0, isNew: was == nil && session.asked.count > 1)
+        }
     }
 
     // MARK: Projector
@@ -282,6 +297,10 @@ final class SessionController {
             st.options = q.options
             st.letters = q.options.indices.map(q.letter)
         }
+        st.game = config.game
+        st.speedBonus = config.speedBonus
+        st.timerSec = config.timerSec
+        st.timeUp = lockedByTimer && phase == .results
         if phase == .open { st.endsAt = endsAt }
         if phase == .results || phase == .reveal { st.counts = counts() }
         if phase == .reveal { st.correct = question?.correct }

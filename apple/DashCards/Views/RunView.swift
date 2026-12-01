@@ -57,6 +57,15 @@ struct SessionSetupView: View {
         let sets = cls.map { lib.questionSets(in: $0.courseId) } ?? []
         let set = sets.first { $0.id.uuidString == setId } ?? sets.first
         Form {
+            Section {
+                Wordmark(size: 20)
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 4))
+            #if os(iOS)
+            // On a phone the main job is being the Mac's camera, so that comes first.
+            if UIDevice.current.userInterfaceIdiom == .phone { PhoneCameraSection() }
+            #endif
             if let done = finished, done.endedAt != nil {
                 Section {
                     let answered = done.asked.reduce(0) { $0 + $1.responses.count }
@@ -65,8 +74,9 @@ struct SessionSetupView: View {
                 }
             }
             if lib.classes.isEmpty {
-                // A phone that's only the camera for a Mac doesn't need any courses of its own.
-                PhoneCameraSection()
+                #if os(iOS)
+                if UIDevice.current.userInterfaceIdiom != .phone { PhoneCameraSection() }
+                #endif
                 Section {
                     ContentUnavailableView("Add a course first", systemImage: "books.vertical", description: Text("Under Courses, create a course, paste in your students' names, and add some questions."))
                 }
@@ -114,9 +124,10 @@ struct SessionSetupView: View {
                     }))
                     .disabled(!game)
                 } footer: {
-                    Text(mode == ScanMode.sweep.rawValue
+                    Text((mode == ScanMode.sweep.rawValue
                          ? "Point the phone at the class and move it slowly across the room. Each card counts after a few clear frames."
                          : "Put the device on a stand facing the class. A card counts once it's held steady for half a second.")
+                         + (timerSec > 0 ? " When the countdown ends, answers lock." : ""))
                 }
                 Section {
                     Button {
@@ -124,16 +135,21 @@ struct SessionSetupView: View {
                         onStart(.init(classGroup: cls, set: set, title: "\(lib.displayName(cls)) · \(set.name)", timerSec: timerSec,
                                       game: game, speedBonus: game && timerSec > 0 && speedBonus, scanMode: ScanMode(rawValue: mode) ?? .sweep))
                     } label: {
-                        Label("Start", systemImage: "play.fill").frame(maxWidth: .infinity)
+                        Text(set.map { "Start \($0.name)" } ?? "Start")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                    .buttonStyle(PrimaryButtonStyle(large: true))
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                     .disabled(cls == nil || set == nil || set?.questions.isEmpty != false || lib.roster(cls?.id ?? UUID()).isEmpty)
                 } footer: {
                     ProjectorHint()
                 }
             }
+            #if os(iOS)
+            if !lib.classes.isEmpty && UIDevice.current.userInterfaceIdiom != .phone { PhoneCameraSection() }
+            #else
             if !lib.classes.isEmpty { PhoneCameraSection() }
+            #endif
         }
         .formStyle(.grouped)
         .sheet(item: $editingSet) { id in

@@ -2,10 +2,13 @@ import SwiftUI
 
 /// What the class sees (design bible §7, "Projector"). Always light. Never
 /// shows who has or hasn't answered; counts appear only after the lock.
+/// Game mode keeps the same language and adds a draining countdown, points,
+/// movement on the scoreboard and a podium at the end.
 struct ProjectorView: View {
     @State private var feed = ProjectorFeed.shared
     private let ink = Theme.ink
     private let muted = Color(hex: 0x4F5A5B)
+    private let track = Color(hex: 0xE6E8E8)
 
     var body: some View {
         GeometryReader { geo in
@@ -13,8 +16,11 @@ struct ProjectorView: View {
             let st = feed.state
             ZStack {
                 Color.white.ignoresSafeArea()
-                VStack(alignment: .leading, spacing: h * 0.045) {
+                VStack(alignment: .leading, spacing: h * 0.04) {
                     topBar(st, h: h)
+                    if st.game && st.phase == .open, let ends = st.endsAt, st.timerSec > 0 {
+                        drainingTimer(ends: ends, total: st.timerSec, h: h)
+                    }
                     content(st, h: h)
                     Spacer(minLength: 0)
                     footer(st, h: h)
@@ -28,29 +34,64 @@ struct ProjectorView: View {
         .environment(\.colorScheme, .light)
     }
 
+    // MARK: Top bar
+
     private func topBar(_ st: ProjectorState, h: CGFloat) -> some View {
         HStack(spacing: h * 0.018) {
             DashCardsMark(size: h * 0.042)
             Group {
                 if st.total > 0, [.open, .results, .reveal].contains(st.phase) {
                     Text("Question \(min(st.index + 1, st.total)) of \(st.total)")
+                } else if st.phase == .scoreboard {
+                    Text("After question \(min(st.index + 1, st.total)) of \(st.total)")
                 } else {
                     Text(st.title)
                 }
             }
             .font(.system(size: h * 0.027, weight: .medium))
             .foregroundStyle(muted)
+            if st.game && st.phase != .idle { tag("GAME", fill: ink, h: h) }
+            if st.timeUp { tag("TIME'S UP", fill: Theme.wrong, h: h) }
             Spacer()
-            if st.phase == .open, let ends = st.endsAt {
+            if st.phase == .open, !st.game, let ends = st.endsAt {
                 TimelineView(.periodic(from: .now, by: 0.2)) { ctx in
                     let left = max(0, Int(ceil(ends.timeIntervalSince(ctx.date))))
-                    Text(String(format: "%d:%02d", left / 60, left % 60))
-                        .font(Theme.display(h * 0.054)).monospacedDigit()
+                    Text(clock(left)).font(Theme.display(h * 0.054)).monospacedDigit()
                         .foregroundStyle(left <= 5 ? Theme.wrong : ink)
                 }
             }
         }
     }
+
+    private func tag(_ text: String, fill: Color, h: CGFloat) -> some View {
+        Text(text).font(Theme.display(h * 0.022)).tracking(h * 0.002).foregroundStyle(.white)
+            .padding(.horizontal, h * 0.014).padding(.vertical, h * 0.006)
+            .background(Capsule().fill(fill))
+    }
+
+    /// Game mode: the countdown as a bar that drains, with the seconds beside it.
+    private func drainingTimer(ends: Date, total: Int, h: CGFloat) -> some View {
+        TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
+            let leftExact = max(0, ends.timeIntervalSince(ctx.date))
+            let left = Int(ceil(leftExact))
+            let urgent = left <= 5
+            HStack(spacing: h * 0.03) {
+                GeometryReader { g in
+                    Capsule().fill(track)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(urgent ? Theme.wrong : ink)
+                                .frame(width: g.size.width * CGFloat(leftExact / Double(max(1, total))))
+                        }
+                }
+                .frame(height: h * 0.028)
+                Text("\(left)").font(Theme.display(h * 0.075)).monospacedDigit()
+                    .foregroundStyle(urgent ? Theme.wrong : ink)
+                    .frame(minWidth: h * 0.1, alignment: .trailing)
+            }
+        }
+    }
+
+    // MARK: Content
 
     @ViewBuilder
     private func content(_ st: ProjectorState, h: CGFloat) -> some View {
@@ -58,27 +99,20 @@ struct ProjectorView: View {
         case .idle:
             centered("DashCards", sub: "Waiting for the teacher to start…", h: h)
         case .ready:
-            centered("Get your cards ready", sub: "Turn your card so your answer's letter is on top, then hold it up facing the front.", h: h)
+            centered("Get your cards ready",
+                     sub: "Turn your card so your answer's letter is on top, then hold it up facing the front."
+                        + (st.game ? (st.speedBonus ? " Right answers score points, and faster answers score more." : " Right answers score points.") : ""),
+                     h: h)
         case .done where st.leaderboard.isEmpty:
             centered("All done", sub: nil, h: h)
-        case .scoreboard, .done:
-            VStack(alignment: .leading, spacing: h * 0.02) {
-                Text(st.phase == .done ? "Final scores" : "Top scores").font(Theme.display(h * 0.07))
-                ForEach(Array(st.leaderboard.enumerated()), id: \.offset) { i, r in
-                    HStack(spacing: h * 0.025) {
-                        LetterTile(letter: "\(i + 1)", size: h * 0.07)
-                        Text(r.name).font(.system(size: h * 0.045, weight: .semibold))
-                        Spacer()
-                        Text(r.score.formatted()).font(Theme.display(h * 0.05)).monospacedDigit()
-                    }
-                }
-                if st.leaderboard.isEmpty { Text("No points yet.").font(.system(size: h * 0.035)) }
-            }
-            .frame(maxWidth: h * 1.5, alignment: .leading)
+        case .done:
+            podium(st.leaderboard, h: h)
+        case .scoreboard:
+            scoreboard(st.leaderboard, h: h)
         default:
             VStack(alignment: .leading, spacing: h * 0.05) {
                 Text(st.question ?? "")
-                    .font(Theme.display(h * 0.094)).tracking(-h * 0.0025)
+                    .font(Theme.display(h * (st.game && st.phase == .open ? 0.085 : 0.094))).tracking(-h * 0.0025)
                     .lineLimit(4).minimumScaleFactor(0.5)
                     .fixedSize(horizontal: false, vertical: true)
                 options(st, h: h)
@@ -102,7 +136,7 @@ struct ProjectorView: View {
                     }
                     if showCounts {
                         GeometryReader { g in
-                            Capsule().fill(Color(hex: 0xE6E8E8))
+                            Capsule().fill(track)
                                 .overlay(alignment: .leading) {
                                     Capsule().fill(right ? Theme.right : ink)
                                         .frame(width: g.size.width * CGFloat(st.counts[safe: i] ?? 0) / CGFloat(total))
@@ -117,12 +151,102 @@ struct ProjectorView: View {
         }
     }
 
+    // MARK: Game scoreboard
+
+    private func scoreboard(_ rows: [LeaderRow], h: CGFloat) -> some View {
+        let top = max(1, rows.first?.score ?? 1)
+        return VStack(alignment: .leading, spacing: h * 0.022) {
+            Text(rows.isEmpty ? "No points yet" : "Leaderboard").font(Theme.display(h * 0.075)).tracking(-h * 0.002)
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                HStack(spacing: h * 0.025) {
+                    LetterTile(letter: "\(i + 1)", size: h * 0.075, fill: i == 0 ? Theme.accent : ink)
+                    VStack(alignment: .leading, spacing: h * 0.008) {
+                        HStack(spacing: h * 0.015) {
+                            Text(r.name).font(.system(size: h * 0.042, weight: .semibold)).lineLimit(1)
+                            movement(r, h: h)
+                            if r.gained > 0 {
+                                Text("+\(r.gained)").font(Theme.display(h * 0.03)).monospacedDigit().foregroundStyle(Theme.accentText)
+                            }
+                        }
+                        GeometryReader { g in
+                            Capsule().fill(track)
+                                .overlay(alignment: .leading) {
+                                    Capsule().fill(i == 0 ? Theme.accent : ink)
+                                        .frame(width: g.size.width * CGFloat(r.score) / CGFloat(top))
+                                        .animation(.spring(duration: 0.8), value: r.score)
+                                }
+                        }
+                        .frame(height: h * 0.012)
+                    }
+                    Text(r.score.formatted()).font(Theme.display(h * 0.05)).monospacedDigit()
+                        .frame(minWidth: h * 0.2, alignment: .trailing)
+                }
+            }
+        }
+        .frame(maxWidth: h * 1.55, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func movement(_ r: LeaderRow, h: CGFloat) -> some View {
+        let size = h * 0.024
+        if r.isNew {
+            Text("NEW").font(Theme.display(size)).foregroundStyle(.white)
+                .padding(.horizontal, size * 0.5).padding(.vertical, size * 0.15).background(Capsule().fill(Theme.accent))
+        } else if r.move > 0 {
+            Text("▲ \(r.move)").font(Theme.display(size)).foregroundStyle(Theme.right)
+        } else if r.move < 0 {
+            Text("▼ \(-r.move)").font(Theme.display(size)).foregroundStyle(Theme.wrong)
+        }
+    }
+
+    /// Final scores in game mode: the top three on a podium, the rest under it.
+    private func podium(_ rows: [LeaderRow], h: CGFloat) -> some View {
+        let order = [1, 0, 2].filter { $0 < rows.count } // 2nd, 1st, 3rd
+        let heights: [CGFloat] = [0.34, 0.25, 0.18]
+        return VStack(alignment: .leading, spacing: h * 0.03) {
+            Text("Final scores").font(Theme.display(h * 0.075)).tracking(-h * 0.002)
+            HStack(alignment: .bottom, spacing: h * 0.03) {
+                ForEach(order, id: \.self) { i in
+                    let r = rows[i]
+                    VStack(spacing: h * 0.014) {
+                        Text(r.name).font(.system(size: h * (i == 0 ? 0.048 : 0.038), weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(r.score.formatted()).font(Theme.display(h * 0.034)).monospacedDigit().foregroundStyle(muted)
+                        ZStack(alignment: .top) {
+                            RoundedRectangle(cornerRadius: h * 0.03, style: .continuous).fill(i == 0 ? Theme.accent : ink)
+                            Text("\(i + 1)").font(Theme.display(h * (i == 0 ? 0.11 : 0.085))).foregroundStyle(.white).padding(.top, h * 0.025)
+                        }
+                        .frame(height: h * heights[i])
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(maxWidth: h * 1.3)
+            if rows.count > 3 {
+                HStack(spacing: h * 0.05) {
+                    ForEach(Array(rows.enumerated().dropFirst(3)), id: \.offset) { i, r in
+                        HStack(spacing: h * 0.015) {
+                            LetterTile(letter: "\(i + 1)", size: h * 0.05)
+                            Text(r.name).font(.system(size: h * 0.032, weight: .semibold))
+                            Text(r.score.formatted()).font(Theme.display(h * 0.03)).monospacedDigit().foregroundStyle(muted)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: Footer
+
     @ViewBuilder
     private func footer(_ st: ProjectorState, h: CGFloat) -> some View {
-        if st.phase == .open {
+        if st.phase == .open && st.game {
+            // The countdown bar is already at the top; keep this one plain so they don't look alike.
+            Text("\(st.answered) of \(st.expected) answered").font(Theme.display(h * 0.045)).monospacedDigit()
+        } else if st.phase == .open {
             HStack(spacing: h * 0.03) {
                 GeometryReader { g in
-                    Capsule().fill(Color(hex: 0xE6E8E8))
+                    Capsule().fill(track)
                         .overlay(alignment: .leading) {
                             Capsule().fill(ink).frame(width: g.size.width * CGFloat(st.answered) / CGFloat(max(1, st.expected)))
                                 .animation(.easeOut(duration: 0.3), value: st.answered)
@@ -131,10 +255,20 @@ struct ProjectorView: View {
                 .frame(height: h * 0.017)
                 Text("\(st.answered) of \(st.expected) answered").font(.system(size: h * 0.037, weight: .semibold)).monospacedDigit()
             }
+        } else if st.phase == .reveal, st.game, let key = st.correct {
+            let right = st.counts[safe: key] ?? 0
+            HStack(spacing: h * 0.02) {
+                LetterTile(letter: st.letters[safe: key] ?? "?", size: h * 0.06, fill: Theme.right)
+                Text(right == 1 ? "1 person got it right" : "\(right) people got it right")
+                    .font(Theme.display(h * 0.045))
+            }
         } else if st.phase == .results || st.phase == .reveal {
-            Text("\(st.answered) answered").font(.system(size: h * 0.037, weight: .semibold)).monospacedDigit()
+            Text(st.timeUp ? "Time's up · \(st.answered) answered" : "\(st.answered) answered")
+                .font(.system(size: h * 0.037, weight: .semibold)).monospacedDigit()
         }
     }
+
+    private func clock(_ s: Int) -> String { String(format: "%d:%02d", s / 60, s % 60) }
 
     private func centered(_ title: String, sub: String?, h: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: h * 0.025) {

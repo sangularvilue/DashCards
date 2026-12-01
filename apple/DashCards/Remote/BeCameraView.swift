@@ -22,11 +22,12 @@ struct BeCameraView: View {
                 Spacer()
                 if client.state == .connected, !status.button.isEmpty {
                     // Drives the session on the Mac or iPad, like a presentation clicker.
-                    Button { client.sendControl(.advance) } label: {
-                        Text(status.button).font(.title3.bold()).frame(maxWidth: .infinity).padding(.vertical, 6)
+                    VStack(spacing: 6) {
+                        Button(status.button) { client.sendControl(.advance) }
+                            .buttonStyle(PrimaryButtonStyle(large: true))
+                        Text("or press a volume button").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.6), radius: 3)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
                 }
                 HStack {
                     Spacer()
@@ -38,10 +39,12 @@ struct BeCameraView: View {
                             Button("Pair with a different Mac or iPad", role: .destructive) { client.forget() }
                             Button("Use this phone on its own") { accessoryMode = false }
                         } label: {
-                            Image(systemName: "ellipsis.circle").font(.title2)
+                            Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                                .frame(width: 44, height: 44).background(Circle().fill(Theme.window))
                         }
+                        .accessibilityLabel("More")
                     } else {
-                        Button("Use this phone on its own") { accessoryMode = false }.buttonStyle(.bordered)
+                        Button("Use this phone on its own") { accessoryMode = false }.buttonStyle(SecondaryButtonStyle())
                     }
                 }
             }
@@ -82,39 +85,62 @@ struct BeCameraView: View {
 
     @ViewBuilder private var banner: some View {
         let status = client.status
-        VStack(spacing: 4) {
-            switch client.state {
-            case .unpaired:
-                Text("Point at the QR code").font(.headline)
-                Text("On the Mac or iPad, open DashCards → Run. It shows a code; this phone connects as soon as it sees it, and your courses, quizzes and results sync both ways.")
-                    .font(.callout).multilineTextAlignment(.center)
-            case .unavailable(let why):
-                Label(why, systemImage: "exclamationmark.triangle").font(.headline)
-            case .searching:
-                Text("Looking for your Mac or iPad…").font(.headline)
-                Text("Open DashCards → Run on it. Or point at its QR code.").font(.callout)
-                if !client.detail.isEmpty { Text(client.detail).font(.caption).foregroundStyle(.secondary) }
-            case .connecting:
-                Text("Connecting…").font(.headline)
-                Text(client.detail).font(.caption).foregroundStyle(.secondary)
-            case .connected:
-                if !status.caption.isEmpty { Text(status.caption).font(.subheadline.weight(.semibold)).lineLimit(2) }
-                if status.active {
-                    Text("\(status.answered) of \(status.expected) answered").font(.title2.bold()).monospacedDigit()
-                    Text("Sweep slowly across the room. Green cards have counted; yellow ones need another look.").font(.callout).multilineTextAlignment(.center)
-                } else {
-                    Label("Connected", systemImage: "checkmark.circle.fill").font(.headline)
-                    Text(status.inSession ? "\(scanner.detections.count) cards in view." : "Ready. \(scanner.detections.count) cards in view.").font(.callout)
+        if client.state == .connected && status.inSession {
+            // The same black Answered card as on the Mac.
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    DashCardsMark(size: 18, inverted: true)
+                    Text(status.caption).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.inkLine).lineLimit(2)
+                    Spacer()
                 }
+                if status.active || status.answered > 0 {
+                    (Text("\(status.answered)").foregroundStyle(.white) + Text("/\(status.expected)").foregroundStyle(Theme.inkMuted))
+                        .font(Theme.display(56)).monospacedDigit()
+                        .accessibilityLabel("\(status.answered) of \(status.expected) answered")
+                }
+                Text(status.active ? "Sweep slowly across the room. Green cards have counted; yellow ones need another look."
+                                   : "\(scanner.detections.count) cards in view.")
+                    .font(.system(size: 13)).foregroundStyle(Theme.inkLine)
             }
-            if client.state == .connected, let sync = client.sync.summary {
-                Label(sync, systemImage: "arrow.triangle.2.circlepath").font(.caption).foregroundStyle(.secondary)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).fill(Theme.ink))
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    DashCardsMark(size: 20)
+                    Text(headline).font(.system(size: 16, weight: .semibold))
+                }
+                if let detail = detailText { Text(detail).font(.system(size: 13)).foregroundStyle(Theme.textMuted) }
+                if client.state == .connected, let sync = client.sync.summary {
+                    Label(sync, systemImage: "arrow.triangle.2.circlepath").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                }
+                if let err = scanner.errorMessage { Text(err).font(.system(size: 13)).foregroundStyle(Theme.wrong) }
             }
-            if let err = scanner.errorMessage { Text(err).font(.callout).foregroundStyle(.red) }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).fill(Theme.window))
         }
-        .padding(12)
-        .frame(maxWidth: .infinity)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var headline: String {
+        switch client.state {
+        case .unpaired: "Point at the QR code"
+        case .unavailable(let why): why
+        case .searching: "Looking for your Mac or iPad…"
+        case .connecting: "Connecting…"
+        case .connected: "Connected"
+        }
+    }
+
+    private var detailText: String? {
+        switch client.state {
+        case .unpaired: "On the Mac, click the phone at the bottom of the sidebar to show the code. This phone connects as soon as it sees it, and your courses, quizzes and results sync both ways."
+        case .unavailable: nil
+        case .searching: "Open DashCards on it, or point at its QR code." + (client.detail.isEmpty ? "" : "\n" + client.detail)
+        case .connecting: client.detail
+        case .connected: client.status.caption.isEmpty ? "\(scanner.detections.count) cards in view." : client.status.caption
+        }
     }
 }
 #endif

@@ -39,7 +39,9 @@ final class SessionRunner {
                 self.wrapUp()
             } else {
                 self.remoteHost.update(roster: c.rosterCards, active: c.phase == .open, counted: c.countedCards,
-                                       button: c.advanceLabel, caption: c.phase == .ready ? c.config.title : "Question \(c.index + 1) of \(c.total)",
+                                       button: c.advanceLabel,
+                                       caption: c.phase == .ready ? c.config.title
+                                           : "Question \(c.index + 1) of \(c.total)" + (c.lockedByTimer && c.phase == .results ? " · time's up, answers locked" : ""),
                                        inSession: true)
             }
         }

@@ -387,7 +387,7 @@ private struct NextUpPanel: View {
 
                 SectionLabel("Options").padding(.top, 4)
                 VStack(spacing: 10) {
-                    optionRow("Countdown") {
+                    optionRow(timerSec > 0 ? "Countdown (locks answers)" : "Countdown") {
                         Picker("Countdown", selection: $timerSec) {
                             Text("Off").tag(0)
                             ForEach([10, 15, 20, 30, 45, 60, 90], id: \.self) { Text("\($0) seconds").tag($0) }

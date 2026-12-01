@@ -18,14 +18,32 @@ struct ProjectorState: Equatable {
     var expected = 0
     var counts: [Int] = []
     var correct: Int?
-    var leaderboard: [(name: String, score: Int)] = []
+    var leaderboard: [LeaderRow] = []
+    /// Game mode: scores, a draining countdown, more energy.
+    var game = false
+    var speedBonus = false
+    var timerSec = 0
+    /// The countdown ran out and locked the question.
+    var timeUp = false
 
     static func == (a: ProjectorState, b: ProjectorState) -> Bool {
         a.phase == b.phase && a.title == b.title && a.index == b.index && a.total == b.total && a.question == b.question
             && a.options == b.options && a.letters == b.letters && a.endsAt == b.endsAt && a.answered == b.answered && a.expected == b.expected
-            && a.counts == b.counts && a.correct == b.correct && a.leaderboard.map(\.name) == b.leaderboard.map(\.name)
-            && a.leaderboard.map(\.score) == b.leaderboard.map(\.score)
+            && a.counts == b.counts && a.correct == b.correct && a.leaderboard == b.leaderboard
+            && a.game == b.game && a.speedBonus == b.speedBonus && a.timerSec == b.timerSec && a.timeUp == b.timeUp
     }
+}
+
+/// One line of the game scoreboard. Nicknames or first names only.
+struct LeaderRow: Equatable {
+    var name: String
+    var score: Int
+    /// Points won on the last question.
+    var gained: Int
+    /// Places moved up (+) or down (−) since the question before.
+    var move: Int
+    /// First time on the board.
+    var isNew: Bool
 }
 
 /// Shared by the teacher's screen and the projector screen (external display or Mac window).
