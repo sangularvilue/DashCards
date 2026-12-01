@@ -10,23 +10,40 @@ import DashCardsCore
 /// Privacy: frames are read and thrown away. Only the written-answer boxes are
 /// kept, as JPEGs in TestScanStore, on this device.
 enum TestPageReader {
-    /// Reads one camera frame or photo of a page of `test`.
+    /// What a read page belongs to: the test (by its number in the course), the class (by period)
+    /// and the student (by card in that class), with the layout their copy was printed with.
+    struct Owner {
+        var test: PaperTest
+        var classId: UUID
+        var enrollment: Enrollment
+        var layout: TestLayout
+    }
+
+    static func owner(of id: TestPageID, courseId: UUID, in lib: Library) -> Owner? {
+        guard let test = lib.test(number: id.testNumber, in: courseId),
+              let cls = lib.classGroup(period: id.period, in: courseId),
+              let e = lib.roster(cls.id).first(where: { $0.card == id.card }) else { return nil }
+        return Owner(test: test, classId: cls.id, enrollment: e, layout: TestPDF.layout(test, studentId: e.studentId, in: lib))
+    }
+
+    /// Reads one camera frame or photo of a page of any test in the course.
     /// - withImages: also cut out the written answers (slower; do it once a read is steady).
-    static func read(_ image: CGImage, layout: TestLayout, withImages: Bool = true) -> Result<TestPageRead, TestPageReadFailure> {
-        PaperPageReader.read(image, layout: { $0 == layout.testId ? layout : nil }, withImages: withImages)
+    static func read(_ image: CGImage, courseId: UUID, library lib: Library, withImages: Bool = true) -> Result<TestPageRead, TestPageReadFailure> {
+        PaperPageReader.read(image, layout: { owner(of: $0, courseId: courseId, in: lib)?.layout }, withImages: withImages)
     }
 
     /// Saves a read page: written answers become images on this device, bubbles become choices
     /// (scored against the key). Rescanning a page replaces its pictures and bubbles; grades
     /// the teacher already gave stay unless what was read changed.
     @MainActor @discardableResult
-    static func record(_ read: TestPageRead, test: PaperTest, layout: TestLayout, classId: UUID, store: LibraryStore) -> TestSubmission? {
-        store.update { lib -> TestSubmission in
+    static func record(_ read: TestPageRead, owner: Owner, store: LibraryStore) -> TestSubmission? {
+        let test = owner.test, layout = owner.layout, classId = owner.classId, enrollmentId = owner.enrollment.id
+        return store.update { lib -> TestSubmission in
             let submission: TestSubmission
-            if let s = lib.submission(test: test.id, enrollment: read.enrollmentId) {
+            if let s = lib.submission(test: test.id, enrollment: enrollmentId) {
                 submission = s
             } else {
-                submission = TestSubmission(testId: test.id, classId: classId, enrollmentId: read.enrollmentId)
+                submission = TestSubmission(testId: test.id, classId: classId, enrollmentId: enrollmentId)
                 lib.save(submission)
             }
             var images = [UUID: String]()
@@ -38,7 +55,7 @@ enum TestPageReader {
                     images[itemId] = try saveLongAnswer(jpeg, part: read.parts[itemId] ?? 0, of: partCount, submission: submission.id, item: itemId)
                 }
             }
-            return lib.recordScan(test: test, enrollmentId: read.enrollmentId, classId: classId, page: read.page,
+            return lib.recordScan(test: test, enrollmentId: enrollmentId, classId: classId, page: read.page,
                                   choices: read.choices.mapValues { (choice: $0.choice, needsReview: $0.needsReview) }, images: images)
         }
     }

@@ -7,21 +7,57 @@ import DashCardsCore
 /// their name and identifying codes on every page. See TestLayout for where
 /// everything goes and TestPageArt for how a page is drawn.
 enum TestPDF {
-    /// Every student's copy back to back. Each copy starts on a new sheet: copies are
-    /// padded to an even number of pages so double-sided printing never mixes students.
-    static func make(test: PaperTest, roster: [Enrollment], className: String) throws -> URL {
-        let copies = roster.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            .map { (name: Optional($0.name), enrollment: $0.id) }
-        return try write(test: test, copies: copies, className: className, fileName: "\(test.name) - \(className)", padToEven: true)
+    /// Gives the test and class their numbers (printed as codes) and notes each student's print style,
+    /// so the scanner lays pages out exactly as they were printed. Call before printing a class's copies.
+    @MainActor @discardableResult
+    static func prepare(testId: UUID, classId: UUID, store: LibraryStore) -> Library? {
+        store.update { lib -> Library in
+            _ = lib.testNumber(of: testId)
+            _ = lib.periodNumber(of: classId)
+            if var t = lib.test(testId) {
+                var settings = t.printSettings ?? .standard
+                for e in lib.roster(classId) { settings.printedStyles[e.studentId] = lib.printStyle(ofStudent: e.studentId) }
+                t.printSettings = settings
+                lib.save(t)
+            }
+            return lib
+        }
     }
 
-    /// One unnamed copy, to look over before printing (its codes say "no student").
-    static func blank(test: PaperTest) throws -> URL {
-        try write(test: test, copies: [(nil, TestPageCode.blank)], className: nil, fileName: "\(test.name) - blank", padToEven: false)
+    /// The layout of one student's copy: the test's print settings and the style the student was printed with.
+    static func layout(_ test: PaperTest, studentId: UUID?, in lib: Library) -> TestLayout {
+        let settings = test.printSettings ?? .standard
+        let style = studentId.map { settings.printedStyles[$0] ?? lib.printStyle(ofStudent: $0) } ?? .standard
+        return TestLayout(test: test, settings: settings, style: style)
     }
 
-    private static func write(test: PaperTest, copies: [(name: String?, enrollment: UUID)], className: String?,
-                              fileName: String, padToEven: Bool) throws -> URL {
+    /// Every student's copy back to back (or just `only` these, for make-up copies). With double-sided
+    /// printing each copy is padded to an even number of pages so students never share a sheet.
+    static func make(test: PaperTest, classId: UUID, library lib: Library, only: Set<UUID>? = nil) throws -> URL {
+        var lib = lib
+        let number = lib.testNumber(of: test.id) ?? 1, period = lib.periodNumber(of: classId) ?? 1
+        let test = lib.test(test.id) ?? test
+        let className = lib.classGroup(classId).map(lib.displayName) ?? ""
+        let roster = lib.roster(classId).filter { only?.contains($0.id) ?? true }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let copies = roster.map { Copy(name: $0.name, card: $0.card, period: period, layout: layout(test, studentId: $0.studentId, in: lib)) }
+        return try write(test: test, testNumber: number, copies: copies, className: className, fileName: "\(test.name) - \(className)")
+    }
+
+    /// One unnamed copy to look over; it has no student or class codes, so it can't be scanned.
+    static func blank(test: PaperTest, library lib: Library) throws -> URL {
+        let copy = Copy(name: nil, card: nil, period: nil, layout: layout(test, studentId: nil, in: lib))
+        return try write(test: test, testNumber: test.number ?? 1, copies: [copy], className: nil, fileName: "\(test.name) - blank")
+    }
+
+    struct Copy {
+        var name: String?
+        var card: Int?
+        var period: Int?
+        var layout: TestLayout
+    }
+
+    static func write(test: PaperTest, testNumber: Int, copies: [Copy], className: String?, fileName: String) throws -> URL {
         registerFonts
         let safe = fileName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safe).pdf")
@@ -29,14 +65,15 @@ enum TestPDF {
         guard let ctx = CGContext(url as CFURL, mediaBox: &box, [kCGPDFContextTitle as String: fileName, kCGPDFContextCreator as String: "DashCards"] as CFDictionary) else {
             throw CocoaError(.fileWriteUnknown)
         }
-        let layout = TestLayout(test: test)
+        let padToEven = (test.printSettings ?? .standard).doubleSided && copies.count > 1
         for copy in copies {
-            for page in layout.pages {
+            for page in copy.layout.pages {
                 begin(ctx)
-                TestPageArt.draw(page: page, of: layout, studentName: copy.name, className: className, enrollmentId: copy.enrollment, in: ctx)
-                end(ctx)
+                defer { end(ctx) }
+                try TestPageArt.draw(page: page, of: copy.layout, testNumber: testNumber, card: copy.card, period: copy.period,
+                                     studentName: copy.name, className: className, in: ctx)
             }
-            if padToEven && layout.pageCount % 2 == 1 {
+            if padToEven && copy.layout.pageCount % 2 == 1 {
                 begin(ctx)
                 TestPageArt.drawBlankPage(in: ctx)
                 end(ctx)
@@ -59,10 +96,12 @@ enum TestPDF {
         ctx.endPDFPage()
     }
 
-    /// Space Grotesk for item numbers and bubble letters.
-    private static let registerFonts: Void = {
-        if let url = Bundle.main.url(forResource: "SpaceGrotesk", withExtension: "ttf") {
-            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+    /// Space Grotesk for item numbers and bubble letters; OpenDyslexic for students who print with it.
+    static let registerFonts: Void = {
+        for (name, ext) in [("SpaceGrotesk", "ttf"), ("OpenDyslexic-Regular", "otf"), ("OpenDyslexic-Bold", "otf")] {
+            if let url = Bundle.main.url(forResource: name, withExtension: ext) {
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            }
         }
     }()
 }

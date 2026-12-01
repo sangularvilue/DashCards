@@ -23,14 +23,14 @@ struct TestPrintMenu: View {
                 printCopies()
             } label: { Label("Print tests (one per student)", systemImage: "printer") }
             .disabled(roster.isEmpty)
-            ShareLink(item: TestCopiesFile(test: test, roster: roster, className: className),
+            ShareLink(item: TestCopiesFile(test: test, classId: classId, library: store.library),
                       preview: SharePreview("\(test.name) - \(className)", image: Image(systemName: "doc.richtext"))) {
                 Label("Share as PDF…", systemImage: "square.and.arrow.up")
             }
             .disabled(roster.isEmpty)
             Divider()
             Button {
-                do { preview = try TestPDF.blank(test: test) } catch { self.error = error.localizedDescription }
+                do { preview = try TestPDF.blank(test: test, library: store.library) } catch { self.error = error.localizedDescription }
             } label: { Label("Preview a blank copy", systemImage: "doc.text.magnifyingglass") }
         } label: {
             Label("Print tests", systemImage: "printer")
@@ -44,7 +44,8 @@ struct TestPrintMenu: View {
 
     private func printCopies() {
         do {
-            let url = try TestPDF.make(test: test, roster: roster, className: className)
+            guard let lib = TestPDF.prepare(testId: test.id, classId: classId, store: store), let test = lib.test(test.id) else { return }
+            let url = try TestPDF.make(test: test, classId: classId, library: lib)
             Self.print(url, jobName: "\(test.name) - \(className)")
         } catch {
             self.error = error.localizedDescription
@@ -82,12 +83,12 @@ struct TestPrintMenu: View {
 /// The class's copies as a PDF, made only when it's shared.
 struct TestCopiesFile: Transferable {
     let test: PaperTest
-    let roster: [Enrollment]
-    let className: String
+    let classId: UUID
+    let library: Library
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .pdf) { file in
-            SentTransferredFile(try TestPDF.make(test: file.test, roster: file.roster, className: file.className))
+            SentTransferredFile(try TestPDF.make(test: file.test, classId: file.classId, library: file.library))
         }
     }
 }

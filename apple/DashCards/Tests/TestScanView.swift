@@ -38,7 +38,7 @@ struct TestScanView: View {
             header
             Divider()
             if let test {
-                let layout = TestLayout(test: test)
+                let layout = TestPDF.layout(test, studentId: nil, in: store.library)
                 GeometryReader { geo in
                     if geo.size.width > 720 {
                         HStack(spacing: 0) {
@@ -196,11 +196,12 @@ struct TestScanView: View {
         await scanner.start(camera: chosen)
         let scanner = self.scanner
         while !Task.isCancelled {
+            let lib = store.library, courseId = test?.courseId ?? UUID()
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { break }
             let result = await Task.detached(priority: .userInitiated) { () -> (CGImage, Result<TestPageRead, TestPageReadFailure>)? in
                 guard let frame = scanner.latestFrameImage() else { return nil }
-                return (frame, TestPageReader.read(frame, layout: layout, withImages: false))
+                return (frame, TestPageReader.read(frame, courseId: courseId, library: lib, withImages: false))
             }.value
             guard let (frame, outcome) = result else { continue }
             await handle(outcome, frame: frame, layout: layout)
@@ -219,17 +220,20 @@ struct TestScanView: View {
                 if emptyReads >= 3 { holding = nil }
                 if holding == nil { status = .looking }
             case .tooFewCorners(let n): if holding == nil { status = n == 0 ? .looking : .partial(n) }
-            case .otherTest: status = .otherTest
+            case .noLayout: status = .notInClass
             case .noSuchPage: status = .noSuchPage
             }
             return
         case .success(let r): read = r
         }
         emptyReads = 0
-        guard read.enrollmentId != TestPageCode.blank else { status = .blankCopy; pending = nil; return }
-        guard let student = roster.first(where: { $0.id == read.enrollmentId }) else { status = .notInClass; pending = nil; return }
-        let key = "\(read.enrollmentId)#\(read.page)"
-        let label = "Page \(read.page) of \(layout.pageCount) · \(student.name)"
+        let lib = store.library
+        guard let test, let owner = TestPageReader.owner(of: read.id, courseId: test.courseId, in: lib) else { status = .notInClass; pending = nil; return }
+        guard owner.test.id == testId else { status = .otherTest; pending = nil; return }
+        guard owner.classId == classId else { status = .notInClass; pending = nil; return }
+        let student = owner.enrollment
+        let key = "\(student.id)#\(read.page)"
+        let label = "Page \(read.page) of \(owner.layout.pageCount) · \(student.name)"
         if holding == key {
             status = .holding(label)
             return
@@ -241,10 +245,11 @@ struct TestScanView: View {
         }
         // Two matching reads in a row: keep it. Cut out the written answers from this frame.
         pending = nil
-        let full = await Task.detached(priority: .userInitiated) { TestPageReader.read(frame, layout: layout, withImages: true) }.value
+        let courseId = test.courseId
+        let full = await Task.detached(priority: .userInitiated) { TestPageReader.read(frame, courseId: courseId, library: lib, withImages: true) }.value
         guard case .success(var final) = full, final.sameReading(as: read) else { return }
         final.choices = read.choices
-        guard let test, TestPageReader.record(final, test: test, layout: layout, classId: classId, store: store) != nil else { return }
+        guard TestPageReader.record(final, owner: owner, store: store) != nil else { return }
         holding = key
         status = .holding(label)
         playCaptureSound()
