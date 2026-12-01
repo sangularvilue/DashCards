@@ -18,6 +18,7 @@ struct RootView: View {
         #if os(macOS)
         HubRootView()
             .modifier(NoticeAlert())
+            .modifier(ModuleLinkHandler())
             .alert("Something went wrong", isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
                 Button("OK") { store.lastError = nil }
             } message: {
@@ -30,6 +31,10 @@ struct RootView: View {
         }
         .tint(Theme.accent)
         .modifier(NoticeAlert())
+        // The pairing QR code is also a link: scanning it with the Camera app opens DashCards paired.
+        .modifier(ModuleLinkHandler { url in
+            if remoteClient.pair(text: url.absoluteString) { accessoryMode = true }
+        })
         #endif
     }
 
@@ -53,10 +58,6 @@ struct RootView: View {
         .fullScreenCover(isPresented: $showWelcome) { WelcomeView() }
         .onAppear { showWelcome = !welcomeDone && !accessoryMode && store.library.courses.isEmpty }
         .onChange(of: welcomeDone) { _, isDone in if isDone { showWelcome = false } }
-        // The QR code is also a link: scanning it with the Camera app opens DashCards paired.
-        .onOpenURL { url in
-            if remoteClient.pair(text: url.absoluteString) { accessoryMode = true }
-        }
         #endif
     }
 }

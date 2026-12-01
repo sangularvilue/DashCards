@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Modules · DashCards</title>
+    <meta name="description" content="Ready-made quizzes for DashCards, from DashCards and from teachers. Add one to a course in a click." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/" aria-label="DashCards home">
+        <span class="mark" aria-hidden="true"></span>
+        <span class="wordmark">DashCards</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="/#demo">Demo</a>
+        <a href="/#how">How it works</a>
+        <a href="/modules">Modules</a>
+        <a href="/#download" class="pill">Download</a>
+      </nav>
+    </header>
+    <main class="modules-page">
+      <section class="modules-head">
+        <h1>Modules</h1>
+        <p class="lede">Ready-made quizzes to add to a course: official ones from DashCards, and community ones shared by teachers. Each is free to use and adapt.</p>
+        <div class="module-filters">
+          <div class="seg" role="tablist" aria-label="Show">
+            <button type="button" role="tab" aria-selected="true" data-kind="all">All</button>
+            <button type="button" role="tab" aria-selected="false" data-kind="official">Official</button>
+            <button type="button" role="tab" aria-selected="false" data-kind="community">Community</button>
+          </div>
+          <label class="search"><span class="sr">Search modules</span><input type="search" placeholder="Search by subject, topic or title" data-search /></label>
+        </div>
+      </section>
+      <section class="module-list" data-list aria-live="polite"><p class="fine">Loading…</p></section>
+      <section class="share">
+        <h2>Share a module</h2>
+        <p>In DashCards, open a course's quizzes and choose <strong>Share as a module</strong>. Then <a href="https://github.com/sangularvilue/DashCards/tree/main/modules/community">add the file on GitHub</a> or <a href="https://github.com/sangularvilue/DashCards/issues/new?title=Community+module:+">open an issue</a> and attach it. Modules are checked before they're published. Please only share questions you wrote, and never students' names.</p>
+      </section>
+    </main>
+    <footer class="bottom">
+      <span class="mark small" aria-hidden="true"></span>
+      <span>DashCards is free and open source.</span>
+      <a href="/privacy">Privacy</a> · <a href="/support">Support</a> · <a href="https://github.com/sangularvilue/DashCards">Source code</a>
+    </footer>
+    <script type="module" src="/src/site/modules.ts"></script>
+  </body>
+</html>

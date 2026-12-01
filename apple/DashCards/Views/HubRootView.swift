@@ -13,7 +13,7 @@ struct HubRootView: View {
     @State private var showWelcome = false
 
     enum SidebarItem: Hashable {
-        case students, history, cards
+        case students, history, cards, modules
         case classGroup(UUID)
         case quizzes(UUID)
     }
@@ -63,6 +63,8 @@ struct HubRootView: View {
             HistoryView()
         case .cards:
             CardsView()
+        case .modules:
+            NavigationStack { ModulesView() }
         default:
             if store.library.courses.isEmpty {
                 ContentUnavailableView {
@@ -95,6 +97,7 @@ private struct HubSidebar: View {
                 Label("All students", systemImage: "person.2").tag(HubRootView.SidebarItem.students)
                 Label("History", systemImage: "chart.bar").tag(HubRootView.SidebarItem.history)
                 Label("Print cards", systemImage: "printer").tag(HubRootView.SidebarItem.cards)
+                Label("Modules", systemImage: "square.grid.2x2").tag(HubRootView.SidebarItem.modules)
             }
             ForEach(lib.courses.sorted { $0.createdAt < $1.createdAt }) { course in
                 Section {
@@ -542,6 +545,7 @@ private struct CourseQuizList: View {
     let courseId: UUID
     @State private var path = [UUID]()
     @State private var showNewQuiz = false
+    @State private var sharing = false
 
     var body: some View {
         let lib = store.library
@@ -563,9 +567,14 @@ private struct CourseQuizList: View {
             .navigationTitle("\(lib.course(courseId)?.name ?? "") quizzes")
             .navigationDestination(for: UUID.self) { QuestionSetEditor(setId: $0) }
             .sheet(isPresented: $showNewQuiz) { NewQuizSheet(courseId: courseId) { id, _ in path = [id] } }
+            .sheet(isPresented: $sharing) { ShareModuleSheet(courseId: courseId) }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { showNewQuiz = true } label: { Label("New quiz", systemImage: "plus") }
+                }
+                ToolbarItem {
+                    Button { sharing = true } label: { Label("Share as a module…", systemImage: "square.and.arrow.up") }
+                        .disabled(sets.allSatisfy { $0.questions.isEmpty })
                 }
             }
         }

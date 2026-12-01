@@ -1,0 +1,147 @@
+{
+  "format": "dashcards-module",
+  "version": 1,
+  "id": "official/parts-of-speech",
+  "title": "Parts of speech",
+  "summary": "Nouns, verbs, adjectives, adverbs, pronouns and the little words in between.",
+  "subject": "English",
+  "level": "Grades 3–6",
+  "author": "DashCards",
+  "license": "CC BY 4.0",
+  "quizzes": [
+    {
+      "name": "Parts of speech",
+      "questions": [
+        {
+          "question": "In “The quick fox jumped”, which word is the verb?",
+          "answers": [
+            "The",
+            "quick",
+            "fox",
+            "jumped"
+          ],
+          "correct": "jumped",
+          "topics": [
+            "verbs"
+          ]
+        },
+        {
+          "question": "Which word is a noun?",
+          "answers": [
+            "happily",
+            "river",
+            "blue",
+            "ran"
+          ],
+          "correct": "river",
+          "topics": [
+            "nouns"
+          ]
+        },
+        {
+          "question": "Which word is an adjective?",
+          "answers": [
+            "slowly",
+            "bright",
+            "sing",
+            "under"
+          ],
+          "correct": "bright",
+          "topics": [
+            "adjectives"
+          ]
+        },
+        {
+          "question": "Which word is an adverb?",
+          "answers": [
+            "quietly",
+            "table",
+            "green",
+            "jump"
+          ],
+          "correct": "quietly",
+          "topics": [
+            "adverbs"
+          ]
+        },
+        {
+          "question": "In “She gave him the book”, which word is a pronoun?",
+          "answers": [
+            "gave",
+            "him",
+            "the",
+            "book"
+          ],
+          "correct": "him",
+          "topics": [
+            "pronouns"
+          ]
+        },
+        {
+          "question": "Which word is a preposition?",
+          "answers": [
+            "under",
+            "sang",
+            "tall",
+            "slowly"
+          ],
+          "correct": "under",
+          "topics": [
+            "prepositions"
+          ]
+        },
+        {
+          "question": "Which word is a conjunction?",
+          "answers": [
+            "and",
+            "apple",
+            "run",
+            "very"
+          ],
+          "correct": "and",
+          "topics": [
+            "conjunctions"
+          ]
+        },
+        {
+          "question": "“Run” can be a noun or a verb.",
+          "answers": [
+            "True",
+            "False"
+          ],
+          "correct": "True",
+          "topics": [
+            "nouns",
+            "verbs"
+          ]
+        },
+        {
+          "question": "What part of speech is “Wow!”?",
+          "answers": [
+            "interjection",
+            "noun",
+            "adverb",
+            "verb"
+          ],
+          "correct": "interjection",
+          "topics": [
+            "interjections"
+          ]
+        },
+        {
+          "question": "In “a red car”, what is “a”?",
+          "answers": [
+            "an article",
+            "an adverb",
+            "a pronoun",
+            "a verb"
+          ],
+          "correct": "an article",
+          "topics": [
+            "articles"
+          ]
+        }
+      ]
+    }
+  ]
+}

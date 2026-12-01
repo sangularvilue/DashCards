@@ -1,0 +1,145 @@
+{
+  "format": "dashcards-module",
+  "version": 1,
+  "id": "official/latin-first-declension",
+  "title": "Latin: the first declension",
+  "summary": "Endings, cases and gender for first-declension nouns like puella and via.",
+  "subject": "Latin",
+  "level": "Latin I",
+  "author": "DashCards",
+  "license": "CC BY 4.0",
+  "quizzes": [
+    {
+      "name": "First declension",
+      "questions": [
+        {
+          "question": "What is the accusative singular ending of the first declension?",
+          "answers": [
+            "-a",
+            "-ae",
+            "-am",
+            "-īs"
+          ],
+          "correct": "-am",
+          "topics": [
+            "endings"
+          ]
+        },
+        {
+          "question": "What is the genitive singular ending?",
+          "answers": [
+            "-ae",
+            "-am",
+            "-a",
+            "-ārum"
+          ],
+          "correct": "-ae",
+          "topics": [
+            "endings"
+          ]
+        },
+        {
+          "question": "What is the genitive plural ending?",
+          "answers": [
+            "-ārum",
+            "-īs",
+            "-ās",
+            "-ae"
+          ],
+          "correct": "-ārum",
+          "topics": [
+            "endings"
+          ]
+        },
+        {
+          "question": "What is the accusative plural ending?",
+          "answers": [
+            "-ae",
+            "-ās",
+            "-īs",
+            "-am"
+          ],
+          "correct": "-ās",
+          "topics": [
+            "endings"
+          ]
+        },
+        {
+          "question": "What is the ablative singular ending?",
+          "answers": [
+            "-a",
+            "-ā",
+            "-ae",
+            "-am"
+          ],
+          "correct": "-ā",
+          "topics": [
+            "endings"
+          ]
+        },
+        {
+          "question": "In which case is “puellam”?",
+          "answers": [
+            "nominative",
+            "genitive",
+            "accusative",
+            "ablative"
+          ],
+          "correct": "accusative",
+          "topics": [
+            "cases"
+          ]
+        },
+        {
+          "question": "Most first-declension nouns are…",
+          "answers": [
+            "feminine",
+            "masculine",
+            "neuter"
+          ],
+          "correct": "feminine",
+          "topics": [
+            "gender"
+          ]
+        },
+        {
+          "question": "“Agricola” (farmer) is masculine.",
+          "answers": [
+            "True",
+            "False"
+          ],
+          "correct": "True",
+          "topics": [
+            "gender"
+          ]
+        },
+        {
+          "question": "What does “aqua” mean?",
+          "answers": [
+            "water",
+            "girl",
+            "road",
+            "island"
+          ],
+          "correct": "water",
+          "topics": [
+            "vocabulary"
+          ]
+        },
+        {
+          "question": "What is the dative and ablative plural ending?",
+          "answers": [
+            "-īs",
+            "-ās",
+            "-ae",
+            "-um"
+          ],
+          "correct": "-īs",
+          "topics": [
+            "endings"
+          ]
+        }
+      ]
+    }
+  ]
+}

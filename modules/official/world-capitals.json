@@ -1,0 +1,231 @@
+{
+  "format": "dashcards-module",
+  "version": 1,
+  "id": "official/world-capitals",
+  "title": "World capitals",
+  "summary": "Capital cities of Europe and the Americas, with plausible wrong answers (big cities that aren't the capital).",
+  "subject": "Geography",
+  "level": "Grades 5–8",
+  "author": "DashCards",
+  "license": "CC BY 4.0",
+  "quizzes": [
+    {
+      "name": "Capitals: Europe",
+      "questions": [
+        {
+          "question": "What is the capital of France?",
+          "answers": [
+            "Lyon",
+            "Paris",
+            "Marseille",
+            "Nice"
+          ],
+          "correct": "Paris",
+          "topics": [
+            "europe"
+          ]
+        },
+        {
+          "question": "What is the capital of Germany?",
+          "answers": [
+            "Munich",
+            "Hamburg",
+            "Berlin",
+            "Frankfurt"
+          ],
+          "correct": "Berlin",
+          "topics": [
+            "europe"
+          ]
+        },
+        {
+          "question": "What is the capital of Spain?",
+          "answers": [
+            "Madrid",
+            "Barcelona",
+            "Seville",
+            "Valencia"
+          ],
+          "correct": "Madrid",
+          "topics": [
+            "europe"
+          ]
+        },
+        {
+          "question": "What is the capital of Italy?",
+          "answers": [
+            "Milan",
+            "Venice",
+            "Naples",
+            "Rome"
+          ],
+          "correct": "Rome",
+          "topics": [
+            "europe"
+          ]
+        },
+        {
+          "question": "What is the capital of Portugal?",
+          "answers": [
+            "Porto",
+            "Lisbon",
+            "Faro",
+            "Braga"
+          ],
+          "correct": "Lisbon",
+          "topics": [
+            "europe"
+          ]
+        },
+        {
+          "question": "What is the capital of Poland?",
+          "answers": [
+            "Kraków",
+            "Gdańsk",
+            "Warsaw",
+            "Wrocław"
+          ],
+          "correct": "Warsaw",
+          "topics": [
+            "europe"
+          ]
+        },
+        {
+          "question": "What is the capital of Norway?",
+          "answers": [
+            "Oslo",
+            "Bergen",
+            "Stockholm",
+            "Helsinki"
+          ],
+          "correct": "Oslo",
+          "topics": [
+            "europe"
+          ]
+        },
+        {
+          "question": "What is the capital of Greece?",
+          "answers": [
+            "Thessaloniki",
+            "Athens",
+            "Sparta",
+            "Corinth"
+          ],
+          "correct": "Athens",
+          "topics": [
+            "europe"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Capitals: the Americas",
+      "questions": [
+        {
+          "question": "What is the capital of the United States?",
+          "answers": [
+            "New York City",
+            "Philadelphia",
+            "Washington, D.C.",
+            "Boston"
+          ],
+          "correct": "Washington, D.C.",
+          "topics": [
+            "americas"
+          ]
+        },
+        {
+          "question": "What is the capital of Canada?",
+          "answers": [
+            "Toronto",
+            "Ottawa",
+            "Montreal",
+            "Vancouver"
+          ],
+          "correct": "Ottawa",
+          "topics": [
+            "americas"
+          ]
+        },
+        {
+          "question": "What is the capital of Brazil?",
+          "answers": [
+            "Rio de Janeiro",
+            "São Paulo",
+            "Brasília",
+            "Salvador"
+          ],
+          "correct": "Brasília",
+          "topics": [
+            "americas"
+          ]
+        },
+        {
+          "question": "What is the capital of Argentina?",
+          "answers": [
+            "Buenos Aires",
+            "Córdoba",
+            "Rosario",
+            "Mendoza"
+          ],
+          "correct": "Buenos Aires",
+          "topics": [
+            "americas"
+          ]
+        },
+        {
+          "question": "What is the capital of Mexico?",
+          "answers": [
+            "Guadalajara",
+            "Monterrey",
+            "Cancún",
+            "Mexico City"
+          ],
+          "correct": "Mexico City",
+          "topics": [
+            "americas"
+          ]
+        },
+        {
+          "question": "What is the capital of Peru?",
+          "answers": [
+            "Cusco",
+            "Lima",
+            "Arequipa",
+            "Quito"
+          ],
+          "correct": "Lima",
+          "topics": [
+            "americas"
+          ]
+        },
+        {
+          "question": "What is the capital of Chile?",
+          "answers": [
+            "Valparaíso",
+            "Santiago",
+            "Concepción",
+            "La Paz"
+          ],
+          "correct": "Santiago",
+          "topics": [
+            "americas"
+          ]
+        },
+        {
+          "question": "What is the capital of Colombia?",
+          "answers": [
+            "Medellín",
+            "Cali",
+            "Bogotá",
+            "Cartagena"
+          ],
+          "correct": "Bogotá",
+          "topics": [
+            "americas"
+          ]
+        }
+      ]
+    }
+  ]
+}

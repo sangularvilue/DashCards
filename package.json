@@ -5,8 +5,8 @@
   "type": "module",
   "description": "The DashCards download page (dashcards.grannis.xyz). The apps live in apple/.",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "node scripts/build-modules.mjs && vite",
+    "build": "node scripts/build-modules.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run"
   },

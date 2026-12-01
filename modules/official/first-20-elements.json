@@ -1,0 +1,146 @@
+{
+  "format": "dashcards-module",
+  "version": 1,
+  "id": "official/first-20-elements",
+  "title": "The first 20 elements",
+  "summary": "Symbols, atomic numbers and groups for hydrogen through calcium.",
+  "subject": "Science",
+  "level": "Grades 6–9",
+  "author": "DashCards",
+  "license": "CC BY 4.0",
+  "quizzes": [
+    {
+      "name": "Elements 1–20",
+      "questions": [
+        {
+          "question": "What is the chemical symbol for sodium?",
+          "answers": [
+            "So",
+            "Na",
+            "Sd",
+            "S"
+          ],
+          "correct": "Na",
+          "topics": [
+            "symbols"
+          ]
+        },
+        {
+          "question": "What is the atomic number of carbon?",
+          "answers": [
+            "4",
+            "6",
+            "8",
+            "12"
+          ],
+          "correct": "6",
+          "topics": [
+            "atomic numbers"
+          ]
+        },
+        {
+          "question": "Which element has the symbol K?",
+          "answers": [
+            "potassium",
+            "krypton",
+            "calcium",
+            "carbon"
+          ],
+          "correct": "potassium",
+          "topics": [
+            "symbols"
+          ]
+        },
+        {
+          "question": "Which of these is a noble gas?",
+          "answers": [
+            "neon",
+            "nitrogen",
+            "oxygen",
+            "sodium"
+          ],
+          "correct": "neon",
+          "topics": [
+            "groups"
+          ]
+        },
+        {
+          "question": "Which element is the lightest?",
+          "answers": [
+            "helium",
+            "hydrogen",
+            "lithium",
+            "carbon"
+          ],
+          "correct": "hydrogen",
+          "topics": [
+            "atomic numbers"
+          ]
+        },
+        {
+          "question": "Which element has atomic number 8?",
+          "answers": [
+            "nitrogen",
+            "oxygen",
+            "fluorine",
+            "carbon"
+          ],
+          "correct": "oxygen",
+          "topics": [
+            "atomic numbers"
+          ]
+        },
+        {
+          "question": "Which of these is a metal?",
+          "answers": [
+            "magnesium",
+            "sulfur",
+            "chlorine",
+            "neon"
+          ],
+          "correct": "magnesium",
+          "topics": [
+            "groups"
+          ]
+        },
+        {
+          "question": "What is the chemical symbol for calcium?",
+          "answers": [
+            "C",
+            "Ca",
+            "Cl",
+            "Cm"
+          ],
+          "correct": "Ca",
+          "topics": [
+            "symbols"
+          ]
+        },
+        {
+          "question": "Helium is a noble gas.",
+          "answers": [
+            "True",
+            "False"
+          ],
+          "correct": "True",
+          "topics": [
+            "groups"
+          ]
+        },
+        {
+          "question": "What is the chemical symbol for chlorine?",
+          "answers": [
+            "C",
+            "Ch",
+            "Cl",
+            "Co"
+          ],
+          "correct": "Cl",
+          "topics": [
+            "symbols"
+          ]
+        }
+      ]
+    }
+  ]
+}

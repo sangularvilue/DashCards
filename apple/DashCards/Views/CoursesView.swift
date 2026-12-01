@@ -66,6 +66,9 @@ struct CoursesView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button { showNew = true } label: { Label("New course", systemImage: "plus") }
                 }
+                ToolbarItem(placement: .secondaryAction) {
+                    NavigationLink { ModulesView() } label: { Label("Browse modules", systemImage: "square.grid.2x2") }
+                }
             }
             .sheet(isPresented: $showNew) { NewCourseSheet() }
             .sheet(item: $newQuizFor) { courseId in
@@ -124,6 +127,7 @@ struct CourseDetailView: View {
     @State private var confirmDelete = false
     @State private var openSet: UUID?
     @State private var showNewQuiz = false
+    @State private var sharing = false
 
     var body: some View {
         let lib = store.library
@@ -153,6 +157,8 @@ struct CourseDetailView: View {
                         store.update { l in idx.forEach { l.deleteQuestionSet(sets[$0].id) } }
                     }
                     Button { showNewQuiz = true } label: { Label("New quiz", systemImage: "plus") }
+                    Button { sharing = true } label: { Label("Share as a module…", systemImage: "square.and.arrow.up") }
+                        .disabled(lib.questionSets(in: courseId).allSatisfy { $0.questions.isEmpty })
                 } header: { Text("Quizzes") } footer: { Text("Every class of this course can use these.") }
                 Section {
                     Button("Delete course", role: .destructive) { confirmDelete = true }
@@ -163,6 +169,7 @@ struct CourseDetailView: View {
             .sheet(isPresented: $showAddClass) { AddClassSheet(courseId: courseId) }
             .navigationDestination(item: $openSet) { QuestionSetEditor(setId: $0) }
             .sheet(isPresented: $showNewQuiz) { NewQuizSheet(courseId: courseId) { id, _ in openSet = id } }
+            .sheet(isPresented: $sharing) { ShareModuleSheet(courseId: courseId) }
             .confirmationDialog("Delete \(course.name), its classes, questions and history?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     dismiss()
