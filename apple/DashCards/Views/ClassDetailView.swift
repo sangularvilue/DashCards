@@ -43,6 +43,13 @@ struct ClassDetailView: View {
                 } footer: {
                     Text("Removing a student keeps their past answers in History.")
                 }
+                if !roster.isEmpty {
+                    Section {
+                        printMenu(roster: roster, title: lib.displayName(cls))
+                    } footer: {
+                        Text("One page per student puts each name under its card, so students can find their own.")
+                    }
+                }
                 Section {
                     Button("Delete class", role: .destructive) { confirmDelete = true }
                 }
@@ -50,9 +57,7 @@ struct ClassDetailView: View {
             .navigationTitle(lib.displayName(cls))
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    if !roster.isEmpty, let url = try? CardPDF.make(for: roster, size: .standard, title: lib.displayName(cls)) {
-                        ShareLink(item: url) { Label("Print cards", systemImage: "printer") }
-                    }
+                    if !roster.isEmpty { printMenu(roster: roster, title: lib.displayName(cls)) }
                 }
             }
             .sheet(isPresented: $showAdd) { AddStudentsSheet(classId: classId) }
@@ -64,6 +69,17 @@ struct ClassDetailView: View {
                 }
             }
         }
+    }
+
+    private func printMenu(roster: [Enrollment], title: String) -> some View {
+        Menu {
+            if let url = try? CardPDF.make(for: roster, size: .large, title: title) {
+                ShareLink(item: url) { Label("One student per page (8 in)", systemImage: "doc") }
+            }
+            if let url = try? CardPDF.make(for: roster, size: .standard, title: "\(title) small") {
+                ShareLink(item: url) { Label("Two per page (5.25 in)", systemImage: "doc.on.doc") }
+            }
+        } label: { Label("Print cards", systemImage: "printer") }
     }
 }
 

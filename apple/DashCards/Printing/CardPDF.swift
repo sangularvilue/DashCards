@@ -14,10 +14,16 @@ enum CardPDF {
         var label: String { self == .standard ? "Standard, 2 per page (5.25 in)" : "Large, 1 per page (8 in)" }
     }
 
-    struct Card { var number: Int; var label: String }
+    struct Card {
+        var number: Int
+        var label: String
+        /// Printed large under the card when it has a page to itself, so students can find their own.
+        var name: String? = nil
+    }
 
     static func make(for roster: [Enrollment], size: Size, title: String) throws -> URL {
-        try make(cards: roster.map { Card(number: $0.card, label: "\($0.card) · \($0.name)") }, size: size, fileName: "\(title) cards")
+        try make(cards: roster.sorted { $0.card < $1.card }.map { Card(number: $0.card, label: "\($0.card) · \($0.name)", name: $0.name) },
+                 size: size, fileName: "\(title) cards")
     }
 
     static func make(cards: [Card], size: Size, fileName: String) throws -> URL {
@@ -38,6 +44,11 @@ enum CardPDF {
             ctx.scaleBy(x: 1, y: -1)
             let origin = CGPoint(x: (page.width - side) / 2, y: gap + CGFloat(slot) * (side + gap))
             draw(card, in: CGRect(origin: origin, size: CGSize(width: side, height: side)), marginCells: margin, ctx: ctx)
+            if size.perPage == 1, let name = card.name {
+                let font = CTFontCreateWithName("Helvetica" as CFString, 20, nil)
+                let below = CGPoint(x: page.width / 2, y: origin.y + side + gap / 2)
+                drawText("\(name) · card \(card.number)", font: font, gray: 0.35, center: below, degrees: 0, ctx: ctx)
+            }
             ctx.restoreGState()
             if slot == size.perPage - 1 || i == cards.count - 1 { ctx.endPDFPage() }
         }
