@@ -357,7 +357,15 @@ The same sweep takes the register ("Take attendance" on the class page):
   - A reusable comment bank, and flags for a second look.
   - "Reveal names" happens only in Results.
 - **Results:** a CSV for the gradebook, and a results sheet per student
-  with their scores, rubric levels and the teacher's comments.
+  in their print style, in a friendly order: what they got right, the
+  teacher's comments, then points by section. Misses are points in ink,
+  never a red pen.
+- **Show the paper:** a student's own copy (their layout, large print or
+  OpenDyslexic) with their answers on it: chosen bubbles filled green ✓ or
+  orange ✗ with the right one ringed, scanned answers back in their boxes,
+  and points, rubric scores and comments in a column beside the page. The
+  score and points per section head page 1. No corner codes. Print… and
+  Share PDF, for parent meetings.
 
 ### Diagnostics
 

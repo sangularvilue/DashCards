@@ -20,6 +20,7 @@ struct GradeByQuestionView: View {
     @State private var lastDigit: (value: Int, at: Date)?
     @State private var bank: [String] = []
     @State private var notice: String?
+    @State private var paper: MarkSheetTarget?
 
     private var item: TestItem? { ctx.test.items.first { $0.id == itemId } ?? ctx.test.items.first }
     private var student: Enrollment? { ctx.students.first { $0.id == studentId } ?? ctx.students.first }
@@ -38,6 +39,7 @@ struct GradeByQuestionView: View {
         .focused($focus, equals: .grader)
         .focusEffectDisabled()
         .onKeyPress(phases: .down) { handle($0) }
+        .markSheetPresenter($paper)
         .onAppear {
             if itemId == nil { itemId = ctx.firstItemToGrade(for: nil) }
             if studentId == nil { studentId = student?.id }
@@ -184,6 +186,7 @@ struct GradeByQuestionView: View {
             }
             Spacer(minLength: 8)
             Text("\(done) of \(ctx.students.count) graded").font(.system(size: 12)).foregroundStyle(Theme.textMuted).monospacedDigit()
+            ShowPaperButton { paper = MarkSheetTarget(testId: ctx.test.id, enrollmentId: student.id, label: ctx.anonymous ? ctx.label(student) : nil) }
             if !item.kind.isBubbled, r?.image != nil {
                 zoomControls
             }

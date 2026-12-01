@@ -124,11 +124,14 @@ public struct ResultRow: Sendable {
     public var name: String
     public var card: Int
     public var submission: TestSubmission?
+    /// How their results sheet is printed (large print, OpenDyslexic): the same as their test.
+    public var printStyle: StudentPrintStyle
 
-    public init(name: String, card: Int, submission: TestSubmission?) {
+    public init(name: String, card: Int, submission: TestSubmission?, printStyle: StudentPrintStyle = .standard) {
         self.name = name
         self.card = card
         self.submission = submission
+        self.printStyle = printStyle
     }
 }
 
