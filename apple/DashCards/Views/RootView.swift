@@ -8,6 +8,8 @@ struct RootView: View {
     @Environment(RemoteCameraClient.self) private var remoteClient
     /// Paired as the camera and clicker for a Mac or iPad: open straight into that, every time.
     @AppStorage("accessoryMode") private var accessoryMode = false
+    @AppStorage("welcome.done") private var welcomeDone = false
+    @State private var showWelcome = false
     #endif
 
     enum Tab: String, Hashable { case run, courses, students, history, cards }
@@ -43,6 +45,9 @@ struct RootView: View {
         .frame(minWidth: 900, minHeight: 620)
         #else
         .fullScreenCover(isPresented: $accessoryMode) { BeCameraView() }
+        .fullScreenCover(isPresented: $showWelcome) { WelcomeView() }
+        .onAppear { showWelcome = !welcomeDone && !accessoryMode && store.library.courses.isEmpty }
+        .onChange(of: welcomeDone) { _, isDone in if isDone { showWelcome = false } }
         // The QR code is also a link: scanning it with the Camera app opens DashCards paired.
         .onOpenURL { url in
             if remoteClient.pair(text: url.absoluteString) { accessoryMode = true }

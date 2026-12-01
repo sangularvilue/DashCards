@@ -9,6 +9,8 @@ struct MacRootView: View {
     @Environment(SessionRunner.self) private var runner
     @Environment(RemoteCameraHost.self) private var remoteHost
     @State private var selection: SidebarItem?
+    @AppStorage("welcome.done") private var welcomeDone = false
+    @State private var showWelcome = false
 
     enum SidebarItem: Hashable {
         case students, history, cards
@@ -20,6 +22,8 @@ struct MacRootView: View {
         Group {
             if let controller = runner.controller, runner.inSession {
                 LiveSessionView(controller: controller) { runner.end() }
+            } else if showWelcome {
+                WelcomeView()
             } else {
                 NavigationSplitView {
                     MacSidebar(selection: $selection)
@@ -30,7 +34,14 @@ struct MacRootView: View {
             }
         }
         .frame(minWidth: 960, minHeight: 640)
+        .onChange(of: welcomeDone) { _, isDone in
+            if isDone {
+                showWelcome = false
+                if let first = store.library.classes.first { selection = .classGroup(first.id) }
+            }
+        }
         .onAppear {
+            showWelcome = !welcomeDone && store.library.courses.isEmpty
             remoteHost.start()
             if selection == nil, let first = store.library.classes.first { selection = .classGroup(first.id) }
             // For screenshots and demos: launch with -startSession YES.
