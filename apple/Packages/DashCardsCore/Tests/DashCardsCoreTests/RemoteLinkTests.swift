@@ -45,4 +45,19 @@ final class RemoteLinkTests: XCTestCase {
         XCTAssertEqual(HostStatus(HostStatus().encoded()), HostStatus())
         XCTAssertNil(HostStatus(Data([1, 0, 0])))
     }
+
+    func testPacketsFitTinyLinks() {
+        let code = PairingCode.random()
+        let msg = code.seal(HostStatus(accepted: true, roster: Array(1...30)).encoded())
+        for size in [20, 23, 182, 512] {
+            let packets = Packets.split(msg, maxLength: size)
+            XCTAssertTrue(packets.allSatisfy { $0.count <= size })
+            var j = PacketJoiner()
+            let out = packets.compactMap { j.receive($0) }
+            XCTAssertEqual(out, [msg])
+            XCTAssertEqual(code.open(out[0]).flatMap(HostStatus.init)?.roster, Array(1...30))
+        }
+        var j = PacketJoiner()
+        XCTAssertEqual(Packets.split(Data(), maxLength: 20).compactMap { j.receive($0) }, [Data()])
+    }
 }

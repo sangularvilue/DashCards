@@ -11,6 +11,8 @@ struct ProjectorState: Equatable {
     var total = 0
     var question: String?
     var options: [String] = []
+    /// Card letter for each option (true/false uses A and C).
+    var letters: [String] = []
     var endsAt: Date?
     var answered = 0
     var expected = 0
@@ -20,7 +22,7 @@ struct ProjectorState: Equatable {
 
     static func == (a: ProjectorState, b: ProjectorState) -> Bool {
         a.phase == b.phase && a.title == b.title && a.index == b.index && a.total == b.total && a.question == b.question
-            && a.options == b.options && a.endsAt == b.endsAt && a.answered == b.answered && a.expected == b.expected
+            && a.options == b.options && a.letters == b.letters && a.endsAt == b.endsAt && a.answered == b.answered && a.expected == b.expected
             && a.counts == b.counts && a.correct == b.correct && a.leaderboard.map(\.name) == b.leaderboard.map(\.name)
             && a.leaderboard.map(\.score) == b.leaderboard.map(\.score)
     }

@@ -26,16 +26,18 @@ final class RemoteCameraHost: NSObject {
     private(set) var lastFrameAt: Date?
 
     /// Reads from the phone, timed on arrival (SessionController.now() clock).
-    var onReads: (([(card: Int, answer: Int)], Double) -> Void)?
+    @ObservationIgnored var onReads: (([(card: Int, answer: Int)], Double) -> Void)?
     /// Courses, quizzes and results sync with the phone while it's connected.
     let sync = SyncLink()
 
-    private var manager: CBPeripheralManager?
-    private var toCamera: CBMutableCharacteristic?
-    private var camera: CBCentral?
-    private var subscribers = [CBCentral]()
-    private var status = HostStatus()
-    private var pendingStatus = false
+    @ObservationIgnored private var manager: CBPeripheralManager?
+    @ObservationIgnored private var toCamera: CBMutableCharacteristic?
+    @ObservationIgnored private var camera: CBCentral?
+    @ObservationIgnored private var subscribed = Set<UUID>()
+    @ObservationIgnored private var status = HostStatus()
+    @ObservationIgnored private var out = OutQueue()
+    /// Packets from each phone, put back together.
+    @ObservationIgnored private var joiners = [UUID: PacketJoiner]()
 
     private static let codeKey = "remote.pairingCode"
 
@@ -47,11 +49,7 @@ final class RemoteCameraHost: NSObject {
         }
         super.init()
         save()
-        sync.sendChunk = { [weak self] chunk in
-            guard let self, let manager = self.manager, let toCamera = self.toCamera, let camera = self.camera else { return false }
-            return manager.updateValue(self.code.seal(chunk), for: toCamera, onSubscribedCentrals: [camera])
-        }
-        sync.maxChunk = { [weak self] in (self?.camera?.maximumUpdateValueLength ?? 182) - 28 }
+        sync.onReadyToSend = { [weak self] in self?.pump() }
         sync.mayRun = { [weak self] in !(self?.status.active ?? false) }
     }
 
@@ -69,10 +67,8 @@ final class RemoteCameraHost: NSObject {
         manager?.stopAdvertising()
         manager?.removeAllServices()
         manager = nil
-        camera = nil
-        subscribers = []
+        dropCamera()
         state = .off
-        sync.didDisconnect()
     }
 
     /// A new code: phones paired with the old one can no longer connect.
@@ -96,7 +92,6 @@ final class RemoteCameraHost: NSObject {
         guard s != status else { return }
         status = s
         sendStatus()
-        if !s.active { sync.pump() } // syncing waits while a question is open
     }
 
     private func save() {
@@ -107,25 +102,62 @@ final class RemoteCameraHost: NSObject {
         guard let manager else { return }
         manager.removeAllServices()
         let toHost = CBMutableCharacteristic(type: Self.toHostUUID, properties: [.write, .writeWithoutResponse], value: nil, permissions: [.writeable])
-        let toCamera = CBMutableCharacteristic(type: Self.toCameraUUID, properties: [.notify, .read], value: nil, permissions: [.readable])
+        let toCamera = CBMutableCharacteristic(type: Self.toCameraUUID, properties: [.notify], value: nil, permissions: [.readable])
         let service = CBMutableService(type: CBUUID(nsuuid: code.service), primary: true)
         service.characteristics = [toHost, toCamera]
         self.toCamera = toCamera
         manager.add(service)
     }
 
+    private var cameraListening: Bool { camera.map { subscribed.contains($0.identifier) } ?? false }
+
     private func sendStatus() {
-        guard let manager, let toCamera, let camera, subscribers.contains(where: { $0.identifier == camera.identifier }) else { return }
+        guard cameraListening else { return }
         var s = status
         s.accepted = true
-        if !manager.updateValue(code.seal(s.encoded()), for: toCamera, onSubscribedCentrals: [camera]) {
-            pendingStatus = true // resent from peripheralManagerIsReady
+        enqueue(s.encoded())
+    }
+
+    private func enqueue(_ plain: Data) {
+        guard let camera else { return }
+        out.add(code.seal(plain), maxLength: camera.maximumUpdateValueLength)
+        pump()
+    }
+
+    /// Send queued packets until the link is full; then sync chunks if there's room.
+    private func pump() {
+        guard let manager, let toCamera, let camera, cameraListening else { return }
+        while true {
+            if out.isEmpty {
+                guard let chunk = sync.nextChunk() else { return }
+                out.add(code.seal(chunk), maxLength: camera.maximumUpdateValueLength)
+            }
+            guard let packet = out.first else { return }
+            guard manager.updateValue(packet, for: toCamera, onSubscribedCentrals: [camera]) else { return } // resumes in peripheralManagerIsReady
+            out.pop()
         }
     }
 
-    private func handle(_ data: Data, from central: CBCentral) {
+    private func dropCamera() {
+        camera = nil
+        subscribed = []
+        joiners = [:]
+        out.clear()
+        cardsInView = 0
+        fps = 0
+        sync.didDisconnect()
+    }
+
+    private func handle(_ packet: Data, from central: CBCentral) {
+        var joiner = joiners[central.identifier] ?? PacketJoiner()
+        let whole = joiner.receive(packet)
+        joiners[central.identifier] = joiner
+        guard let whole else { return }
         // Anything not sealed with this code's key is ignored.
-        guard let plain = code.open(data) else { return }
+        guard let plain = code.open(whole) else {
+            linkLog.error("host: message that doesn't open with this code (\(whole.count, privacy: .public) bytes)")
+            return
+        }
         if SyncChunker.isChunk(plain) {
             if central.identifier == camera?.identifier { sync.receive(plain) }
             return
@@ -133,7 +165,11 @@ final class RemoteCameraHost: NSObject {
         guard let msg = CameraMessage(plain) else { return }
         switch msg {
         case let .hello(name):
-            camera = central
+            linkLog.info("host: hello from \(name, privacy: .public), max packet \(central.maximumUpdateValueLength, privacy: .public)")
+            if camera?.identifier != central.identifier {
+                out.clear()
+                camera = central
+            }
             state = .connected(name: name.isEmpty ? "Phone" : name)
             sendStatus()
             sync.didConnect()
@@ -150,6 +186,7 @@ final class RemoteCameraHost: NSObject {
 extension RemoteCameraHost: CBPeripheralManagerDelegate {
     nonisolated func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
         MainActor.assumeIsolated {
+            linkLog.info("host: bluetooth state \(peripheral.state.rawValue, privacy: .public)")
             switch peripheral.state {
             case .poweredOn:
                 state = .waiting
@@ -179,23 +216,28 @@ extension RemoteCameraHost: CBPeripheralManagerDelegate {
         }
     }
 
+    nonisolated func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
+        MainActor.assumeIsolated {
+            if let error { linkLog.error("host: advertising failed: \(error.localizedDescription, privacy: .public)") } else { linkLog.info("host: advertising") }
+        }
+    }
+
     nonisolated func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
         MainActor.assumeIsolated {
-            subscribers.append(central)
+            linkLog.info("host: subscribed, max packet \(central.maximumUpdateValueLength, privacy: .public)")
+            subscribed.insert(central.identifier)
             if central.identifier == camera?.identifier { sendStatus() }
         }
     }
 
     nonisolated func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
         MainActor.assumeIsolated {
-            subscribers.removeAll { $0.identifier == central.identifier }
+            linkLog.info("host: unsubscribed")
+            subscribed.remove(central.identifier)
             // Unsubscribing is how a disconnect shows up on this side.
             if central.identifier == camera?.identifier {
-                camera = nil
-                cardsInView = 0
-                fps = 0
+                dropCamera()
                 state = .waiting
-                sync.didDisconnect()
             }
         }
     }
@@ -205,27 +247,12 @@ extension RemoteCameraHost: CBPeripheralManagerDelegate {
             for r in requests {
                 if let v = r.value { handle(v, from: r.central) }
             }
-            // Writes with a response need one answer for the whole batch.
+            // Writes that want a reply get one for the whole batch.
             if let first = requests.first { peripheral.respond(to: first, withResult: .success) }
         }
     }
 
-    nonisolated func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
-        MainActor.assumeIsolated {
-            var s = status
-            s.accepted = request.central.identifier == camera?.identifier
-            request.value = code.seal(s.encoded())
-            peripheral.respond(to: request, withResult: .success)
-        }
-    }
-
     nonisolated func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
-        MainActor.assumeIsolated {
-            if pendingStatus {
-                pendingStatus = false
-                sendStatus()
-            }
-            sync.pump()
-        }
+        MainActor.assumeIsolated { pump() }
     }
 }

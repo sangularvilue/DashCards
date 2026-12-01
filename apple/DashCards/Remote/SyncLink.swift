@@ -1,11 +1,16 @@
 import Foundation
 import Observation
+import os
 import DashCardsCore
+
+let linkLog = Logger(subsystem: "xyz.grannis.dashcards", category: "link")
 
 /// Keeps two devices' libraries in step over the camera link. When they
 /// connect, each sends what it has (a manifest) and gets back what it's
 /// missing. Later changes on either side sync a few seconds after they're
 /// made. Nothing syncs while a question is open, so card reads stay quick.
+///
+/// The link owner pulls chunks with `nextChunk` whenever it has room.
 @MainActor @Observable
 final class SyncLink {
     enum Status: Equatable {
@@ -17,20 +22,20 @@ final class SyncLink {
 
     private(set) var status: Status = .idle
 
-    /// Sends one chunk; returns false if the link is busy (the chunk is kept and retried).
-    var sendChunk: ((Data) -> Bool)?
-    /// Longest chunk the link takes right now (before sealing overhead is removed).
-    var maxChunk: (() -> Int)?
+    /// Called when there's something new to send.
+    @ObservationIgnored var onReadyToSend: (() -> Void)?
     /// False while a question is open.
-    var mayRun: (() -> Bool)?
+    @ObservationIgnored var mayRun: (() -> Bool)?
 
-    private weak var store: LibraryStore?
-    private var chunker = SyncChunker()
-    private var waiting: Data?
-    private var connected = false
-    private var received = 0
-    private var debounce: Task<Void, Never>?
+    @ObservationIgnored private weak var store: LibraryStore?
+    @ObservationIgnored private var chunker = SyncChunker()
+    @ObservationIgnored private var connected = false
+    @ObservationIgnored private var received = 0
+    @ObservationIgnored private var debounce: Task<Void, Never>?
     private let observerId = UUID()
+
+    /// Chunks are split into Bluetooth packets by the link, so they can be fairly big.
+    static let chunkSize = 2048
 
     func attach(_ store: LibraryStore) {
         guard self.store !== store else { return }
@@ -42,33 +47,38 @@ final class SyncLink {
     /// The link is up: swap manifests.
     func didConnect() {
         chunker = SyncChunker()
-        waiting = nil
         connected = true
         received = 0
-        send(.manifest(store?.library.manifest() ?? SyncManifest(), replyWithManifest: false))
         status = .syncing
+        send(.manifest(store?.library.manifest() ?? SyncManifest(), replyWithManifest: false))
     }
 
     func didDisconnect() {
         connected = false
         debounce?.cancel()
         chunker = SyncChunker()
-        waiting = nil
         if status == .syncing { status = .idle }
+    }
+
+    /// The next chunk to send, if any and if syncing may run now.
+    func nextChunk() -> Data? {
+        guard connected, mayRun?() ?? true else { return nil }
+        return chunker.nextChunk(maxLength: Self.chunkSize)
     }
 
     /// A chunk arrived (already unsealed).
     func receive(_ chunk: Data) {
-        guard let whole = chunker.receive(chunk) else { return }
-        guard let store else { return }
+        guard let whole = chunker.receive(chunk), let store else { return }
         do {
             switch try SyncMessage(whole) {
             case let .manifest(theirs, reply):
                 let bundle = store.library.changes(for: theirs)
+                linkLog.info("sync: got manifest (\(theirs.live.count, privacy: .public) records), sending \(bundle.count, privacy: .public)")
                 send(.bundle(bundle))
                 if reply { send(.manifest(store.library.manifest(), replyWithManifest: false)) }
             case let .bundle(bundle):
                 received += store.mergeRemote(bundle)
+                linkLog.info("sync: merged bundle of \(bundle.count, privacy: .public)")
                 status = .synced(changes: received, at: Date())
             }
         } catch {
@@ -76,24 +86,10 @@ final class SyncLink {
         }
     }
 
-    /// Send whatever is waiting, as fast as the link allows. Call again when the link is ready for more.
-    func pump() {
-        guard connected, let sendChunk, let maxChunk, mayRun?() ?? true else { return }
-        while true {
-            guard let chunk = waiting ?? chunker.nextChunk(maxLength: maxChunk()) else { return }
-            if sendChunk(chunk) {
-                waiting = nil
-            } else {
-                waiting = chunk
-                return
-            }
-        }
-    }
-
     private func send(_ message: SyncMessage) {
         do {
             chunker.send(try message.encoded())
-            pump()
+            onReadyToSend?()
         } catch {
             status = .failed("Couldn't prepare data to sync.")
         }
@@ -118,4 +114,15 @@ final class SyncLink {
         case let .failed(why): why
         }
     }
+}
+
+/// Packets waiting to go out on one side of the link. Whole messages are
+/// queued at once so their packets stay together.
+struct OutQueue {
+    private(set) var packets: [Data] = []
+    var isEmpty: Bool { packets.isEmpty }
+    mutating func add(_ sealed: Data, maxLength: Int) { packets += Packets.split(sealed, maxLength: maxLength) }
+    mutating func pop() { packets.removeFirst() }
+    var first: Data? { packets.first }
+    mutating func clear() { packets = [] }
 }

@@ -11,7 +11,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.10"
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "3"
+    CURRENT_PROJECT_VERSION: "4"
 packages:
   DashCardsCore:
     path: Packages/DashCardsCore
@@ -45,3 +45,12 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": DashCards/DashCards-macOS.entitlements
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.education
+schemes:
+  DashCards:
+    build:
+      targets:
+        DashCards: all
+    run:
+      config: Release
+    archive:
+      config: Release

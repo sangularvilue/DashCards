@@ -19,7 +19,7 @@ struct QuestionSetEditor: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("\(i + 1). \(q.text)").fontWeight(.semibold)
                                 ForEach(Array(q.options.enumerated()), id: \.offset) { k, o in
-                                    Text("\(["A", "B", "C", "D"][k]). \(o)\(k == q.correct ? "  ✓" : "")")
+                                    Text("\(q.letter(k)). \(o)\(k == q.correct ? "  ✓" : "")")
                                         .font(.callout).fontWeight(k == q.correct ? .semibold : .regular)
                                 }
                                 if q.correct == nil || !q.tags.isEmpty {
@@ -79,6 +79,7 @@ struct QuestionEditor: View {
                 Section("Question") {
                     TextField("Question", text: $question.text, axis: .vertical).lineLimit(2...6)
                 }
+                let twoOnly = question.options[2].trimmingCharacters(in: .whitespaces).isEmpty && question.options[3].trimmingCharacters(in: .whitespaces).isEmpty
                 Section {
                     ForEach(0..<4, id: \.self) { i in
                         HStack {
@@ -87,7 +88,7 @@ struct QuestionEditor: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Right answer")
-                            Text(["A", "B", "C", "D"][i]).bold()
+                            Text(twoOnly ? (i == 0 ? "A" : i == 1 ? "C" : "–") : ["A", "B", "C", "D"][i]).bold()
                             TextField(i < 2 ? "Answer" : "Answer (optional)", text: $question.options[i])
                         }
                     }
@@ -96,7 +97,13 @@ struct QuestionEditor: View {
                         question.options = ["True", "False", "", ""]
                         if let c = question.correct, c > 1 { question.correct = 0 }
                     }
-                } header: { Text("Answers (tap the circle to mark the right one)") }
+                } header: {
+                    Text("Answers (tap the circle to mark the right one)")
+                } footer: {
+                    if twoOnly {
+                        Text("With two answers, students hold A or C up (top or bottom edge), so the card stands the same way for both and neighbours can't tell which was chosen.")
+                    }
+                }
                 Section("Topics (comma separated, optional)") { TextField("e.g. grammar, vocabulary", text: $tags) }
             }
             .formStyle(.grouped)

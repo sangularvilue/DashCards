@@ -123,7 +123,7 @@ public enum Stats {
                 if let d = st.discrimination, d < -0.1 {
                     st.flag = "Students who do well overall missed this one more often. Check the wording or the answer key."
                 } else if let tw = st.topWrong, tw.share > 0.5, Double(st.correct) / Double(st.n) < 0.3 {
-                    st.flag = "Most students chose \(["A", "B", "C", "D"][tw.answer]). Is the answer key right?"
+                    st.flag = "Most students chose \(acc.q.letter(tw.answer)). Is the answer key right?"
                 }
             }
             questions.append(st)
@@ -140,7 +140,6 @@ public enum Stats {
     /// CSV of every answer in a class.
     public static func csv(_ classId: UUID, in lib: Library) -> String {
         func cell(_ v: String) -> String { v.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" }) ? "\"\(v.replacingOccurrences(of: "\"", with: "\"\""))\"" : v }
-        let letters = ["A", "B", "C", "D"]
         let fmt = ISO8601DateFormatter()
         var rows = [["date", "question set", "question", "topics", "student", "card", "answer", "correct answer", "correct", "response seconds", "entered by hand"]]
         for s in lib.sessions where s.classId == classId {
@@ -150,8 +149,8 @@ public enum Stats {
                     let q = a.question
                     rows.append([
                         fmt.string(from: a.openedAt), s.setName, q.text, q.tags.joined(separator: "; "),
-                        e?.name ?? "(removed)", e.map { String($0.card) } ?? "", letters[r.answer],
-                        q.correct.map { letters[$0] } ?? "", q.correct.map { r.answer == $0 ? "yes" : "no" } ?? "",
+                        e?.name ?? "(removed)", e.map { String($0.card) } ?? "", q.letter(r.answer),
+                        q.correct.map { q.letter($0) } ?? "", q.correct.map { r.answer == $0 ? "yes" : "no" } ?? "",
                         r.manual ? "" : String(format: "%.1f", Double(r.rtMs) / 1000), r.manual ? "yes" : "",
                     ])
                 }

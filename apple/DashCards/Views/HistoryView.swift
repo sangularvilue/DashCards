@@ -52,7 +52,7 @@ struct HistoryView: View {
                                         Text("asked \(q.timesAsked)×")
                                         Text("\(q.n) answers")
                                         if q.question.correct != nil, q.n > 0 { Text("\(Int((100 * Double(q.correct) / Double(q.n)).rounded()))% correct") }
-                                        if let tw = q.topWrong { Text("most common wrong: \(["A", "B", "C", "D"][tw.answer])") }
+                                        if let tw = q.topWrong { Text("most common wrong: \(q.question.letter(tw.answer))") }
                                         if !q.enoughData && q.question.correct != nil { Text("not enough answers yet").foregroundStyle(.tertiary) }
                                     }
                                     .font(.caption).foregroundStyle(.secondary)

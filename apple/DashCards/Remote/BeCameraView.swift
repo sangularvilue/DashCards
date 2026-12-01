@@ -76,8 +76,10 @@ struct BeCameraView: View {
             case .searching:
                 Text("Looking for your Mac or iPad…").font(.headline)
                 Text("Open DashCards → Run on it. Or point at its QR code.").font(.callout)
+                if !client.detail.isEmpty { Text(client.detail).font(.caption).foregroundStyle(.secondary) }
             case .connecting:
                 Text("Connecting…").font(.headline)
+                Text(client.detail).font(.caption).foregroundStyle(.secondary)
             case .connected:
                 if status.active {
                     Text("\(status.answered) of \(status.expected) answered").font(.title2.bold()).monospacedDigit()

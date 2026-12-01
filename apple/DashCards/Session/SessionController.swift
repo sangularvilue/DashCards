@@ -63,18 +63,28 @@ final class SessionController {
 
     static func now() -> Double { ProcessInfo.processInfo.systemUptime * 1000 }
 
+    /// Bumped whenever answers change, so views showing them redraw.
+    private(set) var revision = 0
+
     /// Card reads from the camera: (card, answer) pairs seen at time t (ms, `now()` clock).
+    /// The answer is the edge held up; it's turned into an option here (true/false uses A and C).
     func ingest(_ reads: [(card: Int, answer: Int)], at t: Double) {
-        guard phase == .open, let tracker else { return }
+        guard phase == .open, let tracker, let q = question else { return }
         var mine = [(card: Int, answer: Int)]()
         var changed = false
         for r in reads {
-            if byCard[r.card] != nil { mine.append(r) } else if strangers.insert(r.card).inserted { changed = true }
+            if byCard[r.card] != nil {
+                // An edge that means no option (B or D on true/false) is ignored, as if the card weren't seen.
+                if let option = q.option(forCardAnswer: r.answer) { mine.append((r.card, option)) }
+            } else if strangers.insert(r.card).inserted {
+                changed = true
+            }
         }
         if tracker.ingest(mine, at: t) || changed { publish() }
     }
 
     func answers() -> [UUID: LiveAnswer] {
+        _ = revision // the tracker isn't observable; this makes views track changes to it
         var out = [UUID: LiveAnswer]()
         switch phase {
         case .ready:
@@ -252,6 +262,7 @@ final class SessionController {
     // MARK: Projector
 
     func publish() {
+        revision &+= 1
         var st = ProjectorState()
         st.title = config.title
         st.index = index
@@ -269,6 +280,7 @@ final class SessionController {
         if phase != .ready && phase != .done, let q = question {
             st.question = q.text
             st.options = q.options
+            st.letters = q.options.indices.map(q.letter)
         }
         if phase == .open { st.endsAt = endsAt }
         if phase == .results || phase == .reveal { st.counts = counts() }

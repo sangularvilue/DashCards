@@ -52,6 +52,20 @@ public struct Question: Codable, Identifiable, Hashable, Sendable {
         self.correct = correct
         self.tags = tags
     }
+
+    /// The card edge held up for each option (0 = A on top ... 3 = D).
+    /// With two options (true/false) they're A and C, top and bottom, so the
+    /// card stands the same way for both and neighbours can't tell which was chosen.
+    public var cardAnswers: [Int] { options.count == 2 ? [0, 2] : Array(0..<min(4, options.count)) }
+
+    /// The card letter for an option.
+    public func letter(_ option: Int) -> String {
+        let a = cardAnswers
+        return a.indices.contains(option) ? ["A", "B", "C", "D"][a[option]] : "?"
+    }
+
+    /// The option a card held with this edge up means, or nil if it means none.
+    public func option(forCardAnswer answer: Int) -> Int? { cardAnswers.firstIndex(of: answer) }
 }
 
 public struct QuestionSet: Codable, Identifiable, Hashable, Sendable {

@@ -157,3 +157,40 @@ public struct HostStatus: Equatable, Sendable {
         roster = b[13..<(13 + Int(b[12]))].map(Int.init)
     }
 }
+
+/// Bluetooth packets can be as small as 20 bytes until the two sides agree on
+/// more, so every sealed message is split into packets that fit:
+/// [0x80 if more follow | 0][bytes]. Packets on one characteristic arrive in order.
+public enum Packets {
+    public static func split(_ message: Data, maxLength: Int) -> [Data] {
+        let size = max(1, maxLength - 1)
+        var out = [Data]()
+        var i = message.startIndex
+        repeat {
+            let end = min(message.endIndex, i + size)
+            out.append(Data([end < message.endIndex ? 0x80 : 0]) + message[i..<end])
+            i = end
+        } while i < message.endIndex
+        return out
+    }
+}
+
+public struct PacketJoiner: Sendable {
+    private var partial = Data()
+    /// Longest message accepted, to stop a confused sender using up memory.
+    public var limit = 1 << 20
+
+    public init() {}
+
+    /// Feed one packet; returns a whole message after its last packet.
+    public mutating func receive(_ packet: Data) -> Data? {
+        guard let flag = packet.first else { return nil }
+        partial.append(packet.dropFirst())
+        if partial.count > limit { partial = Data(); return nil }
+        if flag & 0x80 != 0 { return nil }
+        defer { partial = Data() }
+        return partial
+    }
+
+    public mutating func reset() { partial = Data() }
+}

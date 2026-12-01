@@ -43,7 +43,7 @@ struct LiveSessionView: View {
         .confirmationDialog(picking.map { "Answer for \($0.name)" } ?? "", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible) {
             if let e = picking, let q = controller.question {
                 ForEach(Array(q.options.enumerated()), id: \.offset) { i, o in
-                    Button("\(["A", "B", "C", "D"][i]). \(o)") { controller.setManual(e.id, i) }
+                    Button("\(q.letter(i)). \(o)") { controller.setManual(e.id, i) }
                 }
                 Button("Clear answer", role: .destructive) { controller.setManual(e.id, nil) }
             }
@@ -98,7 +98,7 @@ struct LiveSessionView: View {
                 Text(q.text).font(.title3.weight(.semibold))
                 ForEach(Array(q.options.enumerated()), id: \.offset) { i, o in
                     HStack {
-                        Text(["A", "B", "C", "D"][i]).bold().frame(width: 28, height: 28)
+                        Text(q.letter(i)).bold().frame(width: 28, height: 28)
                             .background(RoundedRectangle(cornerRadius: 6).fill(revealed && q.correct == i ? Color.green : Color.secondary.opacity(0.2)))
                             .foregroundStyle(revealed && q.correct == i ? .white : .primary)
                         Text(o)
@@ -166,7 +166,7 @@ struct LiveSessionView: View {
                                 Text("#\(e.card)").font(.caption).foregroundStyle(.secondary)
                                 Spacer()
                                 Text(a == nil ? (controller.phase == .open ? "…" : "–")
-                                     : controller.phase == .open ? "✓" : ["A", "B", "C", "D"][a!.answer] + (a!.manual ? "*" : ""))
+                                     : controller.phase == .open ? "✓" : (q?.letter(a!.answer) ?? "?") + (a!.manual ? "*" : ""))
                                     .font(.caption.weight(.bold))
                             }
                         }

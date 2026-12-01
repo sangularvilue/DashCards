@@ -71,7 +71,7 @@ struct ProjectorView: View {
                         let right = st.phase == .reveal && st.correct == i
                         let dim = st.phase == .reveal && st.correct != nil && st.correct != i
                         HStack(spacing: h * 0.02) {
-                            Text(["A", "B", "C", "D"][i])
+                            Text(st.letters[safe: i] ?? "?")
                                 .font(.system(size: h * 0.04, weight: .heavy)).foregroundStyle(.white)
                                 .frame(width: h * 0.07, height: h * 0.07)
                                 .background(RoundedRectangle(cornerRadius: h * 0.012).fill(right ? green : teal))
