@@ -37,28 +37,26 @@ Pick an iPhone, iPad or "My Mac" and run. Signing uses team 7722S99HXA; the bund
 
 ## Not yet
 
-- **Phone as a camera for a Mac** (Bluetooth pairing by QR code, as planned below).
 - **Encrypted backups** compatible with the web app.
 - **Sync between devices.**
 
-## Planned: phone as a camera for a Mac (Bluetooth)
+## Phone as the camera (Bluetooth)
 
-## Link between phone and laptop: Bluetooth Low Energy
+The Mac (or an iPad) runs the session and the projector; an iPhone held by the teacher reads the cards.
 
-- **Why:**
-  - It works without Wi-Fi. School networks often block devices from talking to each other.
-  - It needs no server.
-  - It has bandwidth to spare: the data is about 1 KB/s.
-- **Roles:** the phone is the Bluetooth peripheral and the laptop is the central.
 - **Pairing:**
-  1. The laptop's QR encodes `dashcards:pair?v=1&t=<token>&k=<key>`.
-  2. The phone advertises the DashCards service with the token.
-  3. The laptop connects to the device carrying its token:
-     - The Mac app does this automatically.
-     - Chrome and Edge do it through Web Bluetooth: one click in the browser's device picker, on the laptop, not the phone.
-     - Safari and Firefox have no Web Bluetooth, so they keep the existing Wi-Fi (WebRTC) pairing as a fallback.
-- **Security:** messages are encrypted and authenticated with the key from the QR (AES-GCM), so a nearby device can't inject answers.
-- **Messages:** the same `hello` / `reads` / `mode` messages as the web link (`src/rtc.ts`).
+  - The Run screen on the Mac shows a QR code. On an iPad it's under "Use an iPhone as this device's camera".
+  - On the iPhone: Run → "Be the camera for a Mac or iPad". The phone pairs with the first DashCards code it sees. There's no other step.
+  - The phone remembers the code and reconnects by itself next time. "New code…" on the Mac makes old pairings stop working.
+- **Why Bluetooth LE:** it works without Wi-Fi (school networks often block devices from talking to each other), needs no server, and the data is tiny.
+- **Roles:** the host (Mac/iPad) is the Bluetooth peripheral and advertises a service ID unique to its code. The phone is the central.
+- **What's sent:**
+  - Phone → host: each frame's card numbers and answers.
+  - Host → phone: the roster's card numbers, whether a question is open, and which cards have counted. The phone outlines counted cards green and the rest yellow, so the person sweeping knows where to look again.
+  - No video and no names cross the link.
+- **Security:** the QR code holds a 256-bit key. Every message both ways is sealed with it (ChaChaPoly), so a nearby device can't read answers or send fake ones.
+- **Wire format:** `Packages/DashCardsCore/Sources/DashCardsCore/RemoteLink.swift`, with tests.
+- **Web app:** not linked yet. Chrome's Web Bluetooth can only be a central, so a phone running the native app can't send to it this way.
 
 ## Card reader
 
@@ -74,10 +72,6 @@ Pick an iPhone, iPad or "My Mac" and run. Signing uses team 7722S99HXA; the bund
 
 - **Model:** the same data model as the web app (`src/model.ts`), stored as JSON.
 - **Backups:** the same encrypted format (`src/backup.ts`: PBKDF2-SHA256 + AES-GCM), so a backup made on the web app restores on an iPad and the other way round.
-
-## Mac
-
-Apple Silicon Macs can run iPad apps. The iPad app's "whole class" mode could double as the Mac app, acting as the Bluetooth central for a phone camera. That's one codebase instead of two.
 
 ## Project setup
 

@@ -4,6 +4,7 @@ import DashCardsCore
 struct RunView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(CameraScanner.self) private var scanner
+    @Environment(RemoteCameraHost.self) private var remoteHost
     @State private var controller: SessionController?
 
     var body: some View {
@@ -20,6 +21,14 @@ struct RunView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
         }
+        #if os(macOS)
+        // A Mac is usually the host: be ready for a phone camera from the start.
+        .onAppear { remoteHost.start() }
+        #endif
+        .onChange(of: remoteHost.isConnected) { _, connected in
+            // A phone took over as the camera mid-session: this device's camera isn't needed.
+            if connected, controller != nil, controller?.phase != .done { scanner.stop() }
+        }
     }
 
     private func start(_ config: SessionController.Config) {
@@ -28,8 +37,15 @@ struct RunView: View {
         scanner.setActive(false)
         c.onActiveChange = { [weak scanner] active in scanner?.setActive(active) }
         scanner.onReads = { [weak c] reads, t in c?.ingest(reads, at: t) }
+        remoteHost.onReads = { [weak c] reads, t in c?.ingest(reads, at: t) }
+        c.onPublish = { [weak c, weak remoteHost] in
+            guard let c else { return }
+            remoteHost?.update(roster: c.rosterCards, active: c.phase == .open, counted: c.countedCards)
+        }
+        c.publish()
         controller = c
-        Task { await scanner.start() }
+        // With a phone as the camera, this device's camera stays off.
+        if !remoteHost.isConnected { Task { await scanner.start() } }
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = true
         #endif
@@ -39,6 +55,8 @@ struct RunView: View {
         controller?.finish()
         scanner.stop()
         scanner.onReads = nil
+        remoteHost.onReads = nil
+        remoteHost.update(roster: [], active: false, counted: [])
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = false
         #endif
@@ -103,6 +121,7 @@ struct SessionSetupView: View {
                          ? "Point the phone at the class and move it slowly across the room. Each card counts after a few clear frames."
                          : "Put the device on a stand facing the class. A card counts once it's held steady for half a second.")
                 }
+                PhoneCameraSection()
                 Section {
                     Button {
                         guard let cls, let set else { return }
@@ -141,6 +160,44 @@ struct ProjectorHint: View {
         } else {
             Text("To show questions on the projector, connect it with an HDMI adapter, or use Screen Mirroring to an Apple TV. DashCards shows the class view there and keeps your controls on this screen.")
         }
+        #endif
+    }
+}
+
+/// Pairing a phone as the camera (on a Mac or iPad), or making this phone the camera.
+struct PhoneCameraSection: View {
+    @Environment(RemoteCameraHost.self) private var host
+    #if os(iOS)
+    @State private var showHost = false
+    @State private var beCamera = false
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        Section {
+            RemoteCameraPanel(host: host)
+        } header: {
+            Text("Camera")
+        } footer: {
+            Text("Without a phone, DashCards uses this Mac's camera.")
+        }
+        #else
+        Section {
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                Button { beCamera = true } label: {
+                    Label("Be the camera for a Mac or iPad", systemImage: "camera.viewfinder")
+                }
+            }
+            DisclosureGroup("Use an iPhone as this device's camera", isExpanded: $showHost) {
+                RemoteCameraPanel(host: host).onAppear { host.start() }
+            }
+        } header: {
+            Text("Phone camera")
+        } footer: {
+            Text("A phone can read the cards and send only card numbers and answers over Bluetooth to the device running the session.")
+        }
+        .fullScreenCover(isPresented: $beCamera) { BeCameraView() }
+        .onAppear { if host.isConnected { showHost = true } }
         #endif
     }
 }

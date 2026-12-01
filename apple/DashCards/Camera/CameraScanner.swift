@@ -1,5 +1,6 @@
 import AVFoundation
 import Observation
+import Vision
 import DashCardsCore
 
 /// Runs the camera and the card reader. Frames are read and thrown away on
@@ -19,6 +20,10 @@ final class CameraScanner {
 
     /// Called on the main actor with each frame's reads and its time (SessionController.now() clock).
     var onReads: (([(card: Int, answer: Int)], Double) -> Void)?
+    /// Called on the main actor with the text of each QR code seen while `lookForQRCodes` is on.
+    var onQRCode: ((String) -> Void)?
+    /// Also look for QR codes (for pairing with a Mac or iPad).
+    var lookForQRCodes = false { didSet { worker.setLookForQR(lookForQRCodes) } }
 
     private let worker = FrameWorker()
     private let queue = DispatchQueue(label: "dashcards.camera", qos: .userInitiated)
@@ -37,6 +42,12 @@ final class CameraScanner {
                 self.frameSize = size
                 self.fps = fps
                 self.onReads?(dets.map { (card: $0.card, answer: $0.answer) }, t)
+            }
+        }
+        worker.deliverQR = { [weak self] texts in
+            Task { @MainActor in
+                guard let self, self.lookForQRCodes else { return }
+                texts.forEach { self.onQRCode?($0) }
             }
         }
     }
@@ -144,10 +155,12 @@ final class CameraScanner {
 /// Receives camera frames on a background queue and runs the reader.
 final class FrameWorker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     var deliver: (([Detection], CGSize, Double, Double) -> Void)?
+    var deliverQR: (([String]) -> Void)?
     private let detector = CardDetector()
     private let lock = NSLock()
     private var allowed: Set<Int>?
     private var active = false
+    private var lookForQR = false
     private var frameCount = 0
     private var lastDone = 0.0
     private var fps = 0.0
@@ -156,12 +169,20 @@ final class FrameWorker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
 
     func setAllowed(_ a: Set<Int>?) { lock.lock(); allowed = a; lock.unlock() }
     func setActive(_ a: Bool) { lock.lock(); active = a; lock.unlock() }
+    func setLookForQR(_ a: Bool) { lock.lock(); lookForQR = a; lock.unlock() }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         lock.lock()
-        let allowed = self.allowed, active = self.active
+        let allowed = self.allowed, active = self.active, lookForQR = self.lookForQR
         lock.unlock()
         frameCount += 1
+        if lookForQR && frameCount % 3 == 0, let pb = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            let request = VNDetectBarcodesRequest()
+            request.symbologies = [.qr]
+            try? VNImageRequestHandler(cvPixelBuffer: pb).perform([request])
+            let texts = (request.results ?? []).compactMap(\.payloadStringValue)
+            if !texts.isEmpty { deliverQR?(texts) }
+        }
         // Between questions, read about one frame in four (enough for the preview outlines).
         if !active && frameCount % 4 != 0 { return }
         guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }

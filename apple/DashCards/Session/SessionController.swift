@@ -36,6 +36,8 @@ final class SessionController {
     private var timerTask: Task<Void, Never>?
     /// Tells the camera whether a question is open.
     var onActiveChange: ((Bool) -> Void)?
+    /// Called whenever what's shown changes (a phone camera mirrors some of it).
+    var onPublish: (() -> Void)?
 
     init(config: Config, store: LibraryStore) {
         self.config = config
@@ -48,6 +50,13 @@ final class SessionController {
     }
 
     var rosterCards: Set<Int> { Set(roster.map(\.card)) }
+
+    /// Cards whose answer has counted for the open question.
+    var countedCards: Set<Int> {
+        guard phase == .open else { return [] }
+        let ids = answers()
+        return Set(roster.filter { ids[$0.id] != nil }.map(\.card))
+    }
     var total: Int { config.set.questions.count }
     var question: Question? { config.set.questions.indices.contains(index) ? config.set.questions[index] : nil }
     var isLast: Bool { index >= total - 1 }
@@ -266,6 +275,7 @@ final class SessionController {
         if phase == .reveal { st.correct = question?.correct }
         if phase == .scoreboard || (phase == .done && config.game) { st.leaderboard = leaderboard() }
         if ProjectorFeed.shared.state != st { ProjectorFeed.shared.state = st }
+        onPublish?()
     }
 
     func close() {

@@ -6,6 +6,8 @@ import DashCardsCore
 struct CameraPreview: View {
     let scanner: CameraScanner
     var showOverlay = true
+    /// When set, these cards are outlined green and the rest yellow (still need a look).
+    var counted: Set<Int>? = nil
 
     var body: some View {
         ZStack {
@@ -23,7 +25,7 @@ struct CameraPreview: View {
                             if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
                         }
                         p.closeSubpath()
-                        ctx.stroke(p, with: .color(.green), lineWidth: 3)
+                        ctx.stroke(p, with: .color(counted.map { $0.contains(d.card) ? .green : .yellow } ?? .green), lineWidth: 3)
                         let cx = d.corners.map(\.x).reduce(0, +) / 4, cy = d.corners.map(\.y).reduce(0, +) / 4
                         let label = Text("\(d.card) \(["A", "B", "C", "D"][d.answer])").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
                         let at = CGPoint(x: ox + cx * scale, y: oy + cy * scale)

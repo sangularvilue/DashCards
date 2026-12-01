@@ -1,0 +1,48 @@
+import XCTest
+@testable import DashCardsCore
+
+final class RemoteLinkTests: XCTestCase {
+    func testPairingCodeRoundTrip() {
+        let code = PairingCode.random()
+        XCTAssertEqual(PairingCode(text: code.text), code)
+        XCTAssertNil(PairingCode(text: "https://example.com"))
+        XCTAssertNil(PairingCode(text: "dashcards:pair:not-a-uuid:12"))
+        XCTAssertNil(PairingCode(text: "dashcards:pair:\(UUID().uuidString):AAAA"))
+        // Small enough for a QR code a phone reads from across a desk.
+        XCTAssertLessThan(code.text.count, 100)
+    }
+
+    func testSealing() {
+        let code = PairingCode.random(), other = PairingCode.random()
+        let msg = CameraMessage.frame(reads: [CardRead(card: 3, answer: 2)], fps: 20).encoded()
+        let sealed = code.seal(msg)
+        XCTAssertEqual(sealed.count, msg.count + 28)
+        XCTAssertEqual(code.open(sealed), msg)
+        XCTAssertNil(other.open(sealed))
+        var tampered = sealed
+        tampered[14] ^= 1
+        XCTAssertNil(code.open(tampered))
+        XCTAssertNil(code.open(msg))
+    }
+
+    func testCameraMessages() {
+        let hello = CameraMessage.hello(name: "Will’s iPhone")
+        XCTAssertEqual(CameraMessage(hello.encoded()), hello)
+        let frame = CameraMessage.frame(reads: [CardRead(card: 1, answer: 0), CardRead(card: 64, answer: 3)], fps: 24)
+        XCTAssertEqual(CameraMessage(frame.encoded()), frame)
+        XCTAssertEqual(CameraMessage(CameraMessage.frame(reads: [], fps: 0).encoded()), .frame(reads: [], fps: 0))
+        // A frame of 40 cards fits in one Bluetooth packet.
+        let many = CameraMessage.frame(reads: (1...40).map { CardRead(card: $0, answer: $0 % 4) }, fps: 30)
+        XCTAssertLessThanOrEqual(many.encoded().count + 28, 182)
+        XCTAssertNil(CameraMessage(Data([2, 30, 5, 1])))
+        XCTAssertNil(CameraMessage(Data()))
+    }
+
+    func testHostStatus() {
+        let s = HostStatus(accepted: true, active: true, roster: Array(1...30), counted: [1, 5, 30, 64], answered: 4, expected: 30)
+        XCTAssertEqual(HostStatus(s.encoded()), s)
+        XCTAssertLessThanOrEqual(HostStatus(roster: Array(1...64)).encoded().count + 28, 182)
+        XCTAssertEqual(HostStatus(HostStatus().encoded()), HostStatus())
+        XCTAssertNil(HostStatus(Data([1, 0, 0])))
+    }
+}

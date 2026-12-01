@@ -8,12 +8,14 @@ struct DashCardsApp: App {
     #endif
     @State private var store = LibraryStore()
     @State private var scanner = CameraScanner()
+    @State private var remoteHost = RemoteCameraHost()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(store)
                 .environment(scanner)
+                .environment(remoteHost)
         }
         #if os(macOS)
         // On a Mac the projector view is its own window: drag it to the projector and make it full screen.

@@ -4,6 +4,7 @@ import DashCardsCore
 /// The teacher's screen during a session: camera, question, results and who has answered.
 struct LiveSessionView: View {
     @Environment(CameraScanner.self) private var scanner
+    @Environment(RemoteCameraHost.self) private var remoteHost
     @Bindable var controller: SessionController
     let onEnd: () -> Void
     @State private var picking: Enrollment?
@@ -49,7 +50,21 @@ struct LiveSessionView: View {
         }
     }
 
-    private var camera: some View {
+    @ViewBuilder private var camera: some View {
+        if !scanner.isRunning && remoteHost.state != .off {
+            RemoteCameraStatus(host: remoteHost)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(alignment: .bottomTrailing) {
+                    Button("Use this device's camera") { Task { await scanner.start() } }
+                        .font(.caption).buttonStyle(.bordered).padding(8)
+                }
+                .frame(minHeight: 200)
+        } else {
+            localCamera
+        }
+    }
+
+    private var localCamera: some View {
         CameraPreview(scanner: scanner)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(alignment: .topLeading) {
