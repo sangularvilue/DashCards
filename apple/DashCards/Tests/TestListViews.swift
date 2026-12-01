@@ -247,19 +247,39 @@ struct TestClassesPanel: View {
                                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint).monospacedDigit()
                             }
                             if scanned > 0 { MissingPagesList(testId: testId, classId: cls.id, compact: true) }
-                            HStack(spacing: 8) {
+                            // Side by side when there's room, stacked when there isn't; labels never wrap.
+                            let actions = Group {
                                 TestPrintMenu(test: test, classId: cls.id).fixedSize()
-                                Button("Scan…") { scanning = TestClassTarget(testId: testId, classId: cls.id) }
-                                    .buttonStyle(SecondaryButtonStyle())
-                                Button("Grade") { grading = TestClassTarget(testId: testId, classId: cls.id) }
+                                Button { scanning = TestClassTarget(testId: testId, classId: cls.id) } label: {
+                                    Label("Scan", systemImage: "doc.viewfinder").lineLimit(1).fixedSize()
+                                }
+                                .buttonStyle(SecondaryButtonStyle())
+                                if scanned > 0 && graded < scanned {
+                                    // Grading is the next step once pages are in.
+                                    Button { grading = TestClassTarget(testId: testId, classId: cls.id) } label: {
+                                        Label("Grade", systemImage: "checkmark.circle").lineLimit(1).fixedSize()
+                                    }
+                                    .buttonStyle(PrimaryButtonStyle(compact: true))
+                                    .disabled(test.items.isEmpty || roster.isEmpty)
+                                } else {
+                                    Button { grading = TestClassTarget(testId: testId, classId: cls.id) } label: {
+                                        Label("Grade", systemImage: "checkmark.circle").lineLimit(1).fixedSize()
+                                    }
                                     .buttonStyle(SecondaryButtonStyle())
                                     .disabled(test.items.isEmpty || roster.isEmpty)
+                                }
+                            }
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 8) { actions }
+                                VStack(alignment: .leading, spacing: 8) { actions }
                             }
                         }
                     }
                 }
                 if !classes.isEmpty {
-                    Button("Import scans…") { importing = true }
+                    Button { importing = true } label: {
+                        Label("Import scans…", systemImage: "square.and.arrow.down").lineLimit(1).fixedSize()
+                    }
                         .buttonStyle(SecondaryButtonStyle())
                         .help("Read PDFs or pictures of scanned pages, for any class")
                 }
