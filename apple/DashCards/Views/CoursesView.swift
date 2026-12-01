@@ -5,6 +5,7 @@ enum Route: Hashable {
     case course(UUID)
     case classGroup(UUID)
     case questionSet(UUID)
+    case test(UUID)
 }
 
 struct CoursesView: View {
@@ -30,6 +31,15 @@ struct CoursesView: View {
                                     Text("\(set.questions.count) questions")
                                 } label: {
                                     Label(set.name, systemImage: "list.bullet.rectangle")
+                                }
+                            }
+                        }
+                        ForEach(lib.tests(in: course.id)) { test in
+                            NavigationLink(value: Route.test(test.id)) {
+                                LabeledContent {
+                                    Text("\(test.items.count) questions")
+                                } label: {
+                                    Label(test.displayName, systemImage: "doc.text")
                                 }
                             }
                         }
@@ -60,6 +70,7 @@ struct CoursesView: View {
                 case .course(let id): CourseDetailView(courseId: id)
                 case .classGroup(let id): ClassDetailView(classId: id)
                 case .questionSet(let id): QuestionSetEditor(setId: id)
+                case .test(let id): TestPage(testId: id)
                 }
             }
             .toolbar {
@@ -128,6 +139,7 @@ struct CourseDetailView: View {
     @State private var openSet: UUID?
     @State private var showNewQuiz = false
     @State private var sharing = false
+    @State private var openTest: UUID?
 
     var body: some View {
         let lib = store.library
@@ -160,6 +172,7 @@ struct CourseDetailView: View {
                     Button { sharing = true } label: { Label("Share as a module…", systemImage: "square.and.arrow.up") }
                         .disabled(lib.questionSets(in: courseId).allSatisfy { $0.questions.isEmpty })
                 } header: { Text("Quizzes") } footer: { Text("Every class of this course can use these.") }
+                CourseTestsSection(courseId: courseId) { openTest = $0 }
                 Section {
                     Button("Delete course", role: .destructive) { confirmDelete = true }
                 }
@@ -168,6 +181,7 @@ struct CourseDetailView: View {
             .navigationTitle(course.name)
             .sheet(isPresented: $showAddClass) { AddClassSheet(courseId: courseId) }
             .navigationDestination(item: $openSet) { QuestionSetEditor(setId: $0) }
+            .navigationDestination(item: $openTest) { TestPage(testId: $0) }
             .sheet(isPresented: $showNewQuiz) { NewQuizSheet(courseId: courseId) { id, _ in openSet = id } }
             .sheet(isPresented: $sharing) { ShareModuleSheet(courseId: courseId) }
             .confirmationDialog("Delete \(course.name), its classes, questions and history?", isPresented: $confirmDelete, titleVisibility: .visible) {

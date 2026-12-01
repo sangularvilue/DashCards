@@ -16,6 +16,7 @@ struct HubRootView: View {
         case students, history, cards, modules
         case classGroup(UUID)
         case quizzes(UUID)
+        case tests(UUID)
     }
 
     var body: some View {
@@ -57,6 +58,8 @@ struct HubRootView: View {
             ClassPage(classId: id)
         case .quizzes(let id) where store.library.course(id) != nil:
             CourseQuizList(courseId: id)
+        case .tests(let id) where store.library.course(id) != nil:
+            CourseTestList(courseId: id)
         case .students:
             StudentsView()
         case .history:
@@ -115,6 +118,12 @@ private struct HubSidebar: View {
                         Text("\(lib.questionSets(in: course.id).count)").monospacedDigit().foregroundStyle(.secondary)
                     }
                     .tag(HubRootView.SidebarItem.quizzes(course.id))
+                    HStack {
+                        Text("Tests")
+                        Spacer()
+                        Text("\(lib.tests(in: course.id).count)").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .tag(HubRootView.SidebarItem.tests(course.id))
                 } header: {
                     Text(course.name)
                         .contextMenu {
