@@ -116,4 +116,13 @@ final class LibrarySyncTests: XCTestCase {
         chunks.remove(at: 1)
         XCTAssertNil(chunks.compactMap { receiver.receive($0) }.first)
     }
+
+    func testScanImageMessages() throws {
+        let path = "\(UUID().uuidString)/\(UUID().uuidString).jpg"
+        let jpeg = Data((0..<5000).map { UInt8($0 % 251) })
+        XCTAssertEqual(try SyncMessage(SyncMessage.scanImage(path: path, data: jpeg).encoded()), .scanImage(path: path, data: jpeg))
+        XCTAssertEqual(try SyncMessage(SyncMessage.scanList([path, "../etc/passwd"]).encoded()), .scanList([path]))
+        XCTAssertFalse(SyncMessage.isValidScanPath("../x/y.jpg"))
+        XCTAssertThrowsError(try SyncMessage(SyncMessage.scanImage(path: "../../evil", data: jpeg).encoded()))
+    }
 }

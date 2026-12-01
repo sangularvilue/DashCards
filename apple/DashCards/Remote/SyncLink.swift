@@ -51,7 +51,16 @@ final class SyncLink {
         received = 0
         status = .syncing
         send(.manifest(store?.library.manifest() ?? SyncManifest(), replyWithManifest: false))
+        sendScanList()
     }
+
+    /// Scanned answer images this device has, so the other can send what's missing here and vice versa.
+    private func localScans() -> Set<String> {
+        guard let store else { return [] }
+        return store.library.scanImagePaths.filter { FileManager.default.fileExists(atPath: TestScanStore.url(for: $0).path) }
+    }
+
+    private func sendScanList() { send(.scanList(localScans().sorted())) }
 
     func didDisconnect() {
         connected = false
@@ -80,6 +89,20 @@ final class SyncLink {
                 received += store.mergeRemote(bundle)
                 linkLog.info("sync: merged bundle of \(bundle.count, privacy: .public)")
                 status = .synced(changes: received, at: Date())
+            case let .scanList(theirs):
+                // Send every scan we have that they don't (images are big, so only the missing ones).
+                let missing = localScans().subtracting(theirs)
+                linkLog.info("sync: sending \(missing.count, privacy: .public) scans")
+                for path in missing.sorted() {
+                    if let data = try? Data(contentsOf: TestScanStore.url(for: path)) { send(.scanImage(path: path, data: data)) }
+                }
+            case let .scanImage(path, data):
+                let url = TestScanStore.url(for: path)
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if (try? data.write(to: url, options: [.atomic, .completeFileProtection])) != nil {
+                    received += 1
+                    status = .synced(changes: received, at: Date())
+                }
             }
         } catch {
             status = .failed("Couldn't read synced data: \(error.localizedDescription)")
@@ -103,6 +126,7 @@ final class SyncLink {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled, let self, self.connected, let store = self.store else { return }
             self.send(.manifest(store.library.manifest(), replyWithManifest: true))
+            self.sendScanList()
         }
     }
 

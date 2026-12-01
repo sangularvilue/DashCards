@@ -219,6 +219,13 @@ extension Library {
     }
 }
 
+extension Library {
+    /// Every scanned answer image the library refers to.
+    public var scanImagePaths: Set<String> {
+        Set(submissions.flatMap { $0.responses.values.compactMap(\.image) }.filter(SyncMessage.isValidScanPath))
+    }
+}
+
 // MARK: Sending over the link
 
 /// The kinds of thing devices swap while syncing.
@@ -226,8 +233,24 @@ public enum SyncMessage: Equatable, Sendable {
     /// "Here's what I have; send me what I'm missing." With `replyWithManifest`, also "and tell me what you have".
     case manifest(SyncManifest, replyWithManifest: Bool)
     case bundle(SyncBundle)
+    /// "These are the scanned answer images I have" (paths relative to the scan folder).
+    case scanList([String])
+    /// One scanned answer image, sent because the other device didn't have it.
+    case scanImage(path: String, data: Data)
+
+    /// Scan image paths look like "<submission UUID>/<item UUID>.jpg"; anything else is refused.
+    public static func isValidScanPath(_ p: String) -> Bool {
+        let parts = p.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, UUID(uuidString: String(parts[0])) != nil, parts[1].hasSuffix(".jpg") else { return false }
+        return UUID(uuidString: String(parts[1].dropLast(4))) != nil
+    }
 
     public func encoded() throws -> Data {
+        if case let .scanImage(path, data) = self {
+            // Images are already compressed: [5][path length, 2 bytes][path][JPEG].
+            let p = Data(path.utf8)
+            return Data([5, UInt8(p.count >> 8), UInt8(p.count & 0xFF)]) + p + data
+        }
         // Exact dates (not ISO 8601 seconds), so a record arrives identical to how it left.
         let enc = JSONEncoder()
         let kind: UInt8
@@ -239,17 +262,34 @@ public enum SyncMessage: Equatable, Sendable {
         case let .bundle(b):
             kind = 3
             json = try enc.encode(b)
+        case let .scanList(paths):
+            kind = 4
+            json = try enc.encode(paths)
+        case .scanImage:
+            fatalError("handled above")
         }
         return Data([kind]) + (try (json as NSData).compressed(using: .zlib) as Data)
     }
 
     public init(_ data: Data) throws {
         guard let kind = data.first else { throw CocoaError(.coderReadCorrupt) }
+        if kind == 5 {
+            let b = [UInt8](data.prefix(3))
+            guard b.count == 3 else { throw CocoaError(.coderReadCorrupt) }
+            let n = Int(b[1]) << 8 | Int(b[2])
+            guard data.count >= 3 + n else { throw CocoaError(.coderReadCorrupt) }
+            let start = data.startIndex
+            let path = String(decoding: data[(start + 3)..<(start + 3 + n)], as: UTF8.self)
+            guard Self.isValidScanPath(path) else { throw CocoaError(.coderReadCorrupt) }
+            self = .scanImage(path: path, data: Data(data[(start + 3 + n)...]))
+            return
+        }
         let json = try (data.dropFirst() as NSData).decompressed(using: .zlib) as Data
         let dec = JSONDecoder()
         switch kind {
         case 1, 2: self = .manifest(try dec.decode(SyncManifest.self, from: json), replyWithManifest: kind == 2)
         case 3: self = .bundle(try dec.decode(SyncBundle.self, from: json))
+        case 4: self = .scanList(try dec.decode([String].self, from: json).filter(Self.isValidScanPath))
         default: throw CocoaError(.coderReadCorrupt)
         }
     }

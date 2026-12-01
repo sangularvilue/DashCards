@@ -155,10 +155,42 @@ struct AddModuleSheet: View {
                             }
                             ForEach(module.parsedQuizzes(), id: \.name) { quiz in
                                 Toggle(isOn: Binding(get: { chosen.contains(quiz.name) }, set: { if $0 { chosen.insert(quiz.name) } else { chosen.remove(quiz.name) } })) {
-                                    Text("\(quiz.name) · \(quiz.questions.count) questions")
+                                    Text("Quiz: \(quiz.name) · \(quiz.questions.count) questions")
+                                }
+                            }
+                            ForEach(module.tests ?? [], id: \.name) { test in
+                                Toggle(isOn: Binding(get: { chosen.contains(test.name) }, set: { if $0 { chosen.insert(test.name) } else { chosen.remove(test.name) } })) {
+                                    Text("Test: \(test.name) · \(test.items.count) questions · \(formatPoints(test.items.reduce(0) { $0 + $1.points })) points")
                                 }
                             }
                         } header: { Text("Add to") }
+                    }
+                    ForEach(module.tests ?? [], id: \.name) { test in
+                        Section("Test: \(test.name)") {
+                            if let ins = test.instructions, !ins.isEmpty { Text(ins).foregroundStyle(Theme.textMuted) }
+                            ForEach(Array(test.items.enumerated()), id: \.offset) { i, item in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("\(i + 1). \(item.prompt)").fontWeight(.medium)
+                                    Text("\(item.kind.name) · \(formatPoints(item.points)) point\(item.points == 1 ? "" : "s")")
+                                        .font(.caption).foregroundStyle(Theme.textFaint)
+                                    if item.kind.isBubbled {
+                                        ForEach(Array(item.options.enumerated()), id: \.offset) { k, o in
+                                            HStack(spacing: 8) {
+                                                LetterTile(letter: item.kind == .trueFalse ? (k == 0 ? "T" : "F") : ["A", "B", "C", "D"][min(k, 3)], size: 20,
+                                                           fill: k == item.correct ? Theme.right : Theme.ink)
+                                                Text(o).font(.callout)
+                                            }
+                                        }
+                                    } else if let key = item.acceptedAnswers.first ?? item.modelAnswer {
+                                        Text("Key: \(key)").font(.callout).foregroundStyle(Theme.textMuted).lineLimit(3)
+                                    }
+                                    if !item.rubric.isEmpty {
+                                        Text("Rubric: " + item.rubric.map { "\($0.name) (\(formatPoints($0.maxPoints)))" }.joined(separator: ", "))
+                                            .font(.caption).foregroundStyle(Theme.textFaint)
+                                    }
+                                }
+                            }
+                        }
                     }
                     ForEach(module.parsedQuizzes(), id: \.name) { quiz in
                         Section(quiz.name) {
@@ -212,7 +244,7 @@ struct AddModuleSheet: View {
             case .url(let u): m = try await ModuleStore.fetch(u)
             }
             module = m
-            chosen = Set(m.quizzes.map(\.name))
+            chosen = Set(m.quizzes.map(\.name) + (m.tests ?? []).map(\.name))
             courseId = courseId ?? library.library.courses.first?.id
         } catch {
             self.error = "Couldn't open that module."
