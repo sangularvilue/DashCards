@@ -59,6 +59,8 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_HARDENED_RUNTIME: YES
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": DashCards/DashCards-macOS.entitlements
+        # Mac apps keep frameworks in Contents/Frameworks (the iOS default path breaks Sparkle at launch).
+        "LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]": "$(inherited) @executable_path/../Frameworks"
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.education
 schemes:
   DashCards:

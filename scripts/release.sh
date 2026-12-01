@@ -59,6 +59,11 @@ for i in $(seq 1 120); do
   sleep 30
 done
 spctl -a -vv "$BUILD/mac/DashCards.app" 2>&1 | grep -q "Notarized Developer ID" || { echo "Not notarized"; exit 1; }
+# Smoke test: the exact app we're about to ship must start and stay up (catches missing frameworks).
+open -n "$BUILD/mac/DashCards.app" --args -libraryFile release-smoke.json
+sleep 8
+pgrep -f "$BUILD/mac/DashCards.app/Contents/MacOS/DashCards" > /dev/null || { echo "The Mac app doesn't stay open; not releasing"; exit 1; }
+pkill -f "$BUILD/mac/DashCards.app/Contents/MacOS/DashCards" || true
 zip="DashCards-$version-$new.zip"
 ditto -c -k --keepParent "$BUILD/mac/DashCards.app" "$BUILD/$zip"
 cp "$BUILD/$zip" "$BUILD/DashCards-mac.zip"
