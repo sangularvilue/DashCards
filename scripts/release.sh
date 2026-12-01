@@ -86,7 +86,7 @@ cask "dashcards" do
   desc "Phone-free classroom response cards read by a camera"
   homepage "https://dashcards.grannis.xyz/"
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "DashCards.app"
 
