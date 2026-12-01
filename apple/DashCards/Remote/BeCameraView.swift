@@ -11,6 +11,7 @@ struct BeCameraView: View {
     @Environment(CameraScanner.self) private var scanner
     @Environment(RemoteCameraClient.self) private var client
     @AppStorage("accessoryMode") private var accessoryMode = false
+    @State private var scanningTests = false
 
     var body: some View {
         let status = client.status
@@ -36,6 +37,7 @@ struct BeCameraView: View {
                             if client.state == .connected && status.inSession {
                                 Button("End the session", role: .destructive) { client.sendControl(.endSession) }
                             }
+                            Button("Scan paper tests…") { scanningTests = true }
                             Button("Pair with a different Mac or iPad", role: .destructive) { client.forget() }
                             Button("Use this phone on its own") { accessoryMode = false }
                         } label: {
@@ -50,6 +52,7 @@ struct BeCameraView: View {
             }
             .padding()
         }
+        .sheet(isPresented: $scanningTests, onDismiss: { Task { await scanner.start() } }) { PhoneTestScanPicker() }
         .background {
             // The volume buttons are the clicker, so the teacher can keep their eyes on the class.
             if client.state == .connected { HardwareButtons { client.sendControl(.advance) }.frame(width: 1, height: 1) }
@@ -146,6 +149,46 @@ struct BeCameraView: View {
 #endif
 
 #if os(iOS)
+/// From the phone's camera screen: pick a test and class (synced from the Mac), then scan.
+/// Scans stay on the phone and move to the Mac the next time they connect.
+private struct PhoneTestScanPicker: View {
+    @Environment(LibraryStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var path = [Pick]()
+
+    struct Pick: Hashable { let testId: UUID; let classId: UUID }
+
+    var body: some View {
+        let lib = store.library
+        NavigationStack(path: $path) {
+            List {
+                if lib.tests.isEmpty {
+                    Text("No tests yet. Make one on the Mac (a course's Tests), and it arrives here the next time the phone connects.")
+                        .foregroundStyle(Theme.textMuted)
+                }
+                ForEach(lib.tests) { t in
+                    Section(t.name) {
+                        ForEach(lib.classes(in: t.courseId)) { c in
+                            let done = lib.submissions(for: t.id, in: c.id).count
+                            NavigationLink(value: Pick(testId: t.id, classId: c.id)) {
+                                LabeledContent(lib.displayName(c), value: "\(done) of \(lib.roster(c.id).count) scanned")
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Scan paper tests")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .navigationDestination(for: Pick.self) { p in TestScanView(testId: p.testId, classId: p.classId) }
+            .safeAreaInset(edge: .bottom) {
+                Text("Scans stay on this phone and go to your Mac the next time they connect.")
+                    .font(.footnote).foregroundStyle(Theme.textFaint).padding()
+            }
+        }
+    }
+}
+
 /// Turns the volume buttons into a clicker while the camera runs (iOS 17.2+).
 private struct HardwareButtons: UIViewRepresentable {
     let action: () -> Void

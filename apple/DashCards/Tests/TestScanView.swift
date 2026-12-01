@@ -63,7 +63,12 @@ struct TestScanView: View {
         #if os(macOS)
         .frame(minWidth: 940, minHeight: 620)
         #endif
-        .onDisappear { scanner.stop() }
+        .onDisappear {
+            scanner.stop()
+            // Hand the camera back as it was (reading answer cards).
+            scanner.setKeepsLatestFrame(false)
+            scanner.setReadsCards(true)
+        }
     }
 
     // MARK: Pieces

@@ -40,7 +40,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>DashCards uses the camera to read students' answer cards. Video never leaves this device.</string>
 	<key>SUAutomaticallyUpdate</key>
-	<true/>
+	<false/>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUEnableInstallerLauncherService</key>
@@ -49,6 +49,8 @@
 	<string>https://github.com/sangularvilue/DashCards/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>5hp/HyRRCIX6NOOCNIIJI9TY666YoiVv6s4m/5oy9Vs=</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>3600</integer>
 	<key>UIApplicationSupportsMultipleScenes</key>
 	<true/>
 	<key>UILaunchScreen</key>

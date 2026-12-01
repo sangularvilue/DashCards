@@ -17,7 +17,12 @@ struct DashCardsApp: App {
     @State private var runner: SessionRunner
     #if os(macOS)
     /// Checks for new versions in the background and installs them (Sparkle).
-    private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    private let updater: SPUStandardUpdaterController = {
+        let c = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        // Sparkle normally skips the first launch and waits a day; check now so new versions show up straight away.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { c.updater.checkForUpdatesInBackground() }
+        return c
+    }()
     #endif
 
     init() {
