@@ -21,6 +21,11 @@ Decisions confirmed with the product owner. The iOS-specific plan is in `apple/R
    - The device screen shows the teacher's controls. The projector view goes to an external display (HDMI adapter or AirPlay) as a separate screen.
    - **The tracker needs a sweep mode.** While sweeping, each card is only in view for a moment, so the half-second rule would miss cards. Accept an answer after a few agreeing frames (e.g. 3 frames within 400 ms), and keep the last steady answer per card.
 
+## Projector privacy
+
+- **Answers:** the projector never shows what any student answered, before or after the lock. It shows totals only after the lock, and the right answer only after Reveal.
+- **Who's answered:** an option, off by default, shows which students have and haven't answered as name tiles (nicknames or first names). The teacher's own screen always shows it.
+
 ## Data model: courses, classes, students
 
 The current model (`src/model.ts`) has one level: a class with students. v1 replaces it with:
