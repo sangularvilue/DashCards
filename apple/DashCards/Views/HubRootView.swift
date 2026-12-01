@@ -233,6 +233,8 @@ private struct ClassPage: View {
     @State private var showInspector = true
     @State private var showTeams = false
     @State private var checkingRoom = false
+    @State private var takingAttendance = false
+    @State private var showAttendance = false
     @State private var renaming = false
     @State private var newName = ""
 
@@ -300,6 +302,8 @@ private struct ClassPage: View {
             .sheet(isPresented: $showAdd) { AddStudentsSheet(classId: classId) }
             .sheet(isPresented: $showTeams) { TeamsEditor(classId: classId) }
             .sheet(isPresented: $checkingRoom) { RoomCheckView(classId: classId) }
+            .sheet(isPresented: $takingAttendance) { RoomCheckView(classId: classId, mode: .attendance) }
+            .sheet(isPresented: $showAttendance) { AttendanceHistoryView(classId: classId) }
             .sheet(item: $editing) { e in EditEnrollmentSheet(enrollment: e) }
             .alert("Rename class", isPresented: $renaming) {
                 TextField("Class name", text: $newName)
@@ -335,9 +339,12 @@ private struct ClassPage: View {
             Spacer()
             Button("Add students") { showAdd = true }.buttonStyle(SecondaryButtonStyle())
             Button("Teams…") { showTeams = true }.buttonStyle(SecondaryButtonStyle())
-            if !roster.isEmpty { Button("Check the room…") { checkingRoom = true }.buttonStyle(SecondaryButtonStyle()) }
+            if !roster.isEmpty { Button("Take attendance…") { takingAttendance = true }.buttonStyle(SecondaryButtonStyle()) }
             if !roster.isEmpty { PrintCardsMenu(roster: roster, title: store.library.displayName(cls)).fixedSize() }
             Menu {
+                Button("Check the room…") { checkingRoom = true }.disabled(roster.isEmpty)
+                Button("Attendance history…") { showAttendance = true }
+                Divider()
                 Button("Rename class…") { newName = cls.name; renaming = true }
                 Button("Delete class…", role: .destructive) { confirmDelete = true }
             } label: { Image(systemName: "ellipsis.circle") }

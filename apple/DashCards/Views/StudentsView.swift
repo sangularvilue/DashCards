@@ -148,6 +148,17 @@ struct StudentHistoryView: View {
                         LabeledContent(tag, value: "\(list.filter(\.1).count) of \(list.count)")
                     }
                 } header: { Text("Summary") }
+                let missed = lib.missedDays(of: studentId)
+                if !missed.isEmpty {
+                    Section {
+                        ForEach(missed, id: \.record.id) { m in
+                            LabeledContent(m.record.date.formatted(date: .abbreviated, time: .omitted),
+                                           value: "\(m.status.name) · \(lib.classGroup(m.record.classId).map(lib.displayName) ?? "")")
+                        }
+                    } header: {
+                        Text("Attendance: \(missed.filter { $0.status == .absent }.count) absent, \(missed.filter { $0.status == .late }.count) late")
+                    }
+                }
                 Section {
                     if rows.isEmpty { Text("No answers yet.").foregroundStyle(.secondary) }
                     ForEach(rows) { r in

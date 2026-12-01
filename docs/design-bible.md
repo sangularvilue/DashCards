@@ -315,6 +315,21 @@ Before class, from the class page:
 - **With the phone as the camera:** its view outlines cards that already
   read reliably in green.
 
+### Attendance
+
+The same sweep takes the register ("Take attendance" on the class page):
+- **Present:** anyone whose card reads twice is marked present.
+- **Changing it:** tap a tile to cycle present → late → absent. Hand-set
+  tiles say "set by hand".
+- **Colours:**
+  - present: green, solid
+  - late: teal
+  - absent: orange, dashed
+- **Records:** saved days live under "Attendance history…", where each day
+  can be edited and everything exports as one CSV (a row per student, a
+  column per day). A student's history lists the days they were late or
+  absent.
+
 ### Diagnostics
 
 During a question, the camera card shows "Read so far: 20 cards seen ·

@@ -192,6 +192,8 @@ public struct Library: Codable, Sendable {
     public var merges: [MergeRecord] = []
     /// School houses (or any teams that follow a student across classes). Optional so older files load.
     var houseList: [Team]?
+    /// Attendance records. Optional so older files load.
+    var attendanceList: [AttendanceRecord]?
     /// When each record last changed, for syncing between devices (see LibrarySync.swift).
     /// Optional so libraries saved before syncing existed still load.
     var syncMeta: SyncMeta?

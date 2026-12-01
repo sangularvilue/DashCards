@@ -10,6 +10,8 @@ struct ClassDetailView: View {
     @State private var confirmDelete = false
     @State private var showTeams = false
     @State private var checkingRoom = false
+    @State private var takingAttendance = false
+    @State private var showAttendance = false
 
     var body: some View {
         let lib = store.library
@@ -41,8 +43,10 @@ struct ClassDetailView: View {
                     .onDelete { idx in store.update { l in idx.forEach { l.unenroll(roster[$0].id) } } }
                     Button { showAdd = true } label: { Label("Add students", systemImage: "person.badge.plus") }
                     if !roster.isEmpty {
+                        Button { takingAttendance = true } label: { Label("Take attendance", systemImage: "person.crop.circle.badge.checkmark") }
                         Button { checkingRoom = true } label: { Label("Check the room", systemImage: "camera.viewfinder") }
                     }
+                    Button { showAttendance = true } label: { Label("Attendance history", systemImage: "calendar") }
                     Button { showTeams = true } label: {
                         Label(lib.teams(in: classId).isEmpty ? "Make teams" : "Teams (\(lib.teams(in: classId).count))", systemImage: "person.3")
                     }
@@ -71,6 +75,8 @@ struct ClassDetailView: View {
             .sheet(isPresented: $showAdd) { AddStudentsSheet(classId: classId) }
             .sheet(isPresented: $showTeams) { TeamsEditor(classId: classId) }
             .sheet(isPresented: $checkingRoom) { RoomCheckView(classId: classId) }
+            .sheet(isPresented: $takingAttendance) { RoomCheckView(classId: classId, mode: .attendance) }
+            .sheet(isPresented: $showAttendance) { AttendanceHistoryView(classId: classId) }
             .sheet(item: $editing) { e in EditEnrollmentSheet(enrollment: e) }
             .confirmationDialog("Delete this class and its history?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
