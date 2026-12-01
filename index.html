@@ -3,11 +3,135 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="color-scheme" content="light dark" />
     <title>DashCards</title>
+    <meta name="description" content="Every student answers, no phones needed. Students hold up printed cards; your iPhone or Mac reads the whole room at once. Free, and nothing leaves your devices." />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <header class="top">
+      <a class="brand" href="#" aria-label="DashCards home">
+        <span class="mark" aria-hidden="true"></span>
+        <span class="wordmark">DashCards</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="#demo">Demo</a>
+        <a href="#how">How it works</a>
+        <a href="#download" class="pill">Download</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <h1>Every student answers.<br />No phones.</h1>
+        <p class="lede">Students hold up a printed card, turned so their answer's letter is on top. Your iPhone or Mac reads the whole room at once and shows the results on the projector.</p>
+        <div class="downloads" data-downloads></div>
+        <p class="fine">Free. No accounts. Video never leaves the camera, and your classes stay on your own devices.</p>
+      </section>
+
+      <section id="demo" class="demo" aria-labelledby="demo-title">
+        <div class="section-head">
+          <h2 id="demo-title">See a question, start to finish</h2>
+          <p data-caption class="caption">Press Play, or step through it yourself.</p>
+        </div>
+        <div class="stage">
+          <div class="room" aria-label="The class, holding up cards">
+            <div class="sweep" aria-hidden="true"></div>
+            <div class="seats" data-seats></div>
+            <div class="room-label"><span class="phone-dot" aria-hidden="true"></span><span data-camera>iPhone camera · sweeping the room</span></div>
+          </div>
+          <div class="projector" aria-live="polite">
+            <div class="projector-top"><span class="mark small" aria-hidden="true"></span><span data-qnum>Question 2 of 3</span><span class="tag" data-tag hidden>GAME</span></div>
+            <div data-screen></div>
+          </div>
+        </div>
+        <div class="controls">
+          <button type="button" class="primary" data-play>Play</button>
+          <button type="button" class="secondary" data-next>Next step</button>
+          <ol class="steps" data-steps aria-label="Steps"></ol>
+        </div>
+      </section>
+
+      <section id="how" class="how" aria-labelledby="how-title">
+        <h2 id="how-title">How it works</h2>
+        <ol class="three">
+          <li>
+            <span class="num">1</span>
+            <h3>Print the cards</h3>
+            <p>Each student gets their own card, one per page with their name on it. No batteries, no logins, nothing to charge.</p>
+          </li>
+          <li>
+            <span class="num">2</span>
+            <h3>Ask a question</h3>
+            <p>The projector shows the question. Students turn their card so the letter they choose is on top, and hold it up.</p>
+          </li>
+          <li>
+            <span class="num">3</span>
+            <h3>Read the room</h3>
+            <p>Sweep your iPhone across the class, or put a camera on a stand. Every card counts in moments, and the results show when you lock.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="features" aria-label="Features">
+        <div class="feature">
+          <h3>Private by design</h3>
+          <p>The camera reads cards on the device and sends only card numbers and answers. No video, no faces, no cloud. Your classes and results stay with you.</p>
+        </div>
+        <div class="feature">
+          <h3>Your iPhone is the camera</h3>
+          <p>Scan the code on your Mac and the iPhone becomes its camera and clicker. The volume button moves to the next step, so your eyes stay on the class.</p>
+        </div>
+        <div class="feature">
+          <h3>Games and teams</h3>
+          <p>Turn any quiz into a game with a countdown, points for speed and a podium. Play as individuals, random teams, class teams or school houses.</p>
+        </div>
+        <div class="feature">
+          <h3>Answers you can use</h3>
+          <p>See every student's history across classes, spot questions that confused the strong students, and export everything as a spreadsheet.</p>
+        </div>
+        <div class="feature">
+          <h3>Syncs without a server</h3>
+          <p>When your phone and Mac connect, courses, quizzes and results sync between them over Bluetooth.</p>
+        </div>
+        <div class="feature">
+          <h3>Free, for good</h3>
+          <p>DashCards is open source under the AGPL. No ads, no tracking, no premium tier holding back the basics.</p>
+        </div>
+      </section>
+
+      <section id="download" class="get" aria-labelledby="get-title">
+        <h2 id="get-title">Get DashCards</h2>
+        <div class="downloads" data-downloads></div>
+        <p class="fine">Mac: macOS 14 Sonoma or later. iPhone and iPad: iOS 17 or later.</p>
+
+        <div class="source">
+          <h3>Or build the Mac app yourself</h3>
+          <p>DashCards is open source, so you don't have to trust a download. With Xcode installed, paste this into Terminal. It builds the app from the source code, signs it for your Mac only, and puts it in Applications.</p>
+          <div class="code">
+            <button type="button" class="copy" data-copy aria-label="Copy the commands">Copy</button>
+            <pre><code data-commands>brew install xcodegen
+git clone https://github.com/sangularvilue/DashCards.git
+cd DashCards/apple &amp;&amp; xcodegen
+xcodebuild -scheme DashCards -configuration Release -destination 'platform=macOS' \
+  -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
+cp -R build/Build/Products/Release/DashCards.app /Applications/
+open /Applications/DashCards.app</code></pre>
+          </div>
+          <p class="fine">Needs Xcode 16 or later and <a href="https://brew.sh">Homebrew</a>. The build takes a few minutes.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="bottom">
+      <span class="mark small" aria-hidden="true"></span>
+      <span>DashCards is free and open source.</span>
+      <a href="https://github.com/sangularvilue/DashCards">Source code</a>
+    </footer>
+
+    <script type="module" src="/src/site/main.ts"></script>
   </body>
 </html>

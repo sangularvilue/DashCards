@@ -90,7 +90,8 @@ struct DashCardsMark: View {
         let bars = inverted ? Theme.ink : Color.white
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 14 * u, style: .continuous).fill(card)
-            ForEach(Self.bars, id: \.self) { b in
+            ForEach(Self.bars.indices, id: \.self) { i in
+                let b = Self.bars[i]
                 RoundedRectangle(cornerRadius: 6 * u, style: .continuous).fill(bars)
                     .frame(width: b.width * u, height: b.height * u)
                     .offset(x: b.minX * u, y: b.minY * u)
