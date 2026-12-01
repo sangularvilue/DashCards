@@ -93,13 +93,15 @@ extension View {
     }
 }
 
-/// "Show the paper" in a grading view.
+/// "Show the paper" in a grading view: a small icon button.
 struct ShowPaperButton: View {
     let action: () -> Void
     var body: some View {
-        Button(action: action) { Label("Show the paper", systemImage: "doc.text.image") }
-            .buttonStyle(SecondaryButtonStyle())
-            .help("Their copy of the test with their answers, points and your comments on it")
+        Button(action: action) { Image(systemName: "doc.text.magnifyingglass").font(.system(size: 14)).frame(width: 28, height: 26).contentShape(Rectangle()) }
+            .buttonStyle(.borderless)
+            .foregroundStyle(Theme.textMuted)
+            .help("Show the paper: their copy with answers, points and your comments")
+            .accessibilityLabel("Show the paper")
     }
 }
 

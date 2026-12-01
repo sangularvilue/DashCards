@@ -88,4 +88,18 @@ final class TestGradingTests: XCTestCase {
         XCTAssertEqual(formatPoints(2.5), "2.5")
         XCTAssertEqual(formatPoints(0.25), "0.25")
     }
+
+    func testAnswerMatchSuggestions() {
+        XCTAssertEqual(AnswerMatch.normalize(" Cross-Division. "), "crossdivision")
+        XCTAssertEqual(AnswerMatch.normalize("Évora"), "evora")
+        let accepted = ["cross-division", "cross division"]
+        XCTAssertTrue(AnswerMatch.matches(["Cross division"], accepted: accepted))
+        XCTAssertTrue(AnswerMatch.matches(["crossdivison"], accepted: accepted))   // one letter off, long answer
+        XCTAssertFalse(AnswerMatch.matches(["multiplication"], accepted: accepted))
+        XCTAssertFalse(AnswerMatch.matches(["cat"], accepted: ["car"]))            // short answers must be exact
+        XCTAssertTrue(AnswerMatch.matches(["noise", "Car"], accepted: ["car"]))
+        XCTAssertFalse(AnswerMatch.matches([""], accepted: ["car"]))
+        XCTAssertFalse(AnswerMatch.matches(["car"], accepted: []))
+        XCTAssertEqual(AnswerMatch.distance("kitten", "sitting"), 3)
+    }
 }

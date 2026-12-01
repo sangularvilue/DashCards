@@ -159,14 +159,17 @@ struct SectionLabel: View {
 /// Teal fill, white text: the one main action on a screen.
 struct PrimaryButtonStyle: ButtonStyle {
     var large = false
+    /// Sized to its label, for a toolbar row, instead of filling the width.
+    var compact = false
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: large ? 17 : 15, weight: .semibold))
+            .font(.system(size: large ? 17 : compact ? 13 : 15, weight: .semibold))
+            .lineLimit(1)
             .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, large ? 14 : 12)
-            .padding(.horizontal, 16)
+            .frame(maxWidth: compact ? nil : .infinity)
+            .padding(.vertical, large ? 14 : compact ? 7 : 12)
+            .padding(.horizontal, compact ? 14 : 16)
             .background(RoundedRectangle(cornerRadius: Theme.Radius.button, style: .continuous)
                 .fill(Theme.accent.opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)))
             .contentShape(Rectangle())

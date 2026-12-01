@@ -86,7 +86,7 @@ struct GradingResultsView: View {
                         }
                         .buttonStyle(.plain)
                         Button { paper = MarkSheetTarget(testId: test.id, enrollmentId: e.id, label: ctx.anonymous ? ctx.label(e) : nil) } label: {
-                            Image(systemName: "doc.text.image").frame(width: 28, height: 24).contentShape(Rectangle())
+                            Image(systemName: "doc.text.magnifyingglass").frame(width: 28, height: 24).contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
                         .foregroundStyle(Theme.accentText)

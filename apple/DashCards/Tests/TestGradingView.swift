@@ -93,64 +93,6 @@ struct TestGradingView: View {
     }
 }
 
-// MARK: - Shared
-
-/// What every grading view needs: the test, the students in grading order, and how to name them.
-struct GradingContext {
-    let test: PaperTest
-    let classId: UUID
-    let anonymous: Bool
-    /// In grading order: shuffled-but-stable while anonymous, by card number once names show.
-    let students: [Enrollment]
-    /// 1-based position in the anonymous order, so "Student 7" means the same student all session.
-    let anonNumber: [UUID: Int]
-
-    init(test: PaperTest, classId: UUID, roster: [Enrollment], anonymous: Bool) {
-        self.test = test
-        self.classId = classId
-        self.anonymous = anonymous
-        let shuffled = AnonymousOrder.order(roster, seed: AnonymousOrder.seed(test: test.id, class: classId)) { $0.id }
-        anonNumber = Dictionary(uniqueKeysWithValues: shuffled.enumerated().map { ($1.id, $0 + 1) })
-        students = anonymous ? shuffled : roster
-    }
-
-    func label(_ e: Enrollment) -> String { anonymous ? "Student \(anonNumber[e.id] ?? 0)" : e.name }
-
-    func position(_ e: Enrollment) -> String {
-        anonymous ? "Student \(anonNumber[e.id] ?? 0) of \(students.count)"
-            : "\(e.name) · \((students.firstIndex(of: e) ?? 0) + 1) of \(students.count)"
-    }
-
-    func submission(_ e: UUID, in lib: Library) -> TestSubmission? { lib.submission(test: test.id, enrollment: e) }
-
-    func number(of itemId: UUID) -> Int { (test.items.firstIndex { $0.id == itemId } ?? 0) + 1 }
-
-    /// The student's first written question without a score (or the first written question, or the first question).
-    func firstItemToGrade(for s: TestSubmission?) -> UUID? {
-        let written = test.items.filter { !$0.kind.isBubbled }
-        return (written.first { s?.responses[$0.id]?.points == nil } ?? written.first ?? test.items.first)?.id
-    }
-}
-
-extension LibraryStore {
-    /// Change one student's answer to one question, creating their record if it's
-    /// their first (a score entered by hand before any scan). Saves straight away.
-    func editResponse(test: UUID, classId: UUID, enrollment: UUID, item: UUID, _ change: (inout ItemResponse) -> Void) {
-        update { lib in
-            var s = lib.submission(test: test, enrollment: enrollment) ?? TestSubmission(testId: test, classId: classId, enrollmentId: enrollment)
-            var r = s.responses[item] ?? ItemResponse()
-            change(&r)
-            s.responses[item] = r
-            lib.save(s)
-        }
-    }
-}
-
-/// "A"–"D" for multiple choice, "T"/"F" for true or false.
-func optionLetter(_ item: TestItem, _ i: Int) -> String {
-    item.kind == .trueFalse ? (i == 0 ? "T" : "F") : String(UnicodeScalar(UInt8(65 + min(i, 25))))
-}
-
 // MARK: - Overview
 
 private struct GradingOverview: View {

@@ -117,6 +117,47 @@ extension ItemResponse {
     public var rubricSoFar: Double { rubricPoints.values.reduce(0, +) }
 }
 
+// MARK: Suggestions
+
+/// Comparing a written answer (as handwriting recognition read it) with the
+/// answers the teacher accepts. Only ever a suggestion: the teacher still clicks.
+public enum AnswerMatch {
+    /// Lowercased letters and digits only, accents folded: "Cross-Division." → "crossdivision".
+    public static func normalize(_ s: String) -> String {
+        let folded = s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).lowercased()
+        return String(String.UnicodeScalarView(folded.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
+    }
+
+    /// Whether any reading matches any accepted answer: exactly once normalized,
+    /// or one letter off for answers of six letters or more.
+    public static func matches(_ readings: [String], accepted: [String]) -> Bool {
+        let keys = accepted.map(normalize).filter { !$0.isEmpty }
+        for r in readings.map(normalize) where !r.isEmpty {
+            for k in keys {
+                if r == k { return true }
+                if k.count >= 6, abs(r.count - k.count) <= 1, distance(r, k) <= 1 { return true }
+            }
+        }
+        return false
+    }
+
+    /// Levenshtein distance.
+    public static func distance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        if a.isEmpty { return b.count }
+        if b.isEmpty { return a.count }
+        var prev = Array(0...b.count), cur = [Int](repeating: 0, count: b.count + 1)
+        for i in 1...a.count {
+            cur[0] = i
+            for j in 1...b.count {
+                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            swap(&prev, &cur)
+        }
+        return prev[b.count]
+    }
+}
+
 // MARK: Results
 
 /// One student's line in the results: who they are and what they've handed in.
