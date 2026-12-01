@@ -46,8 +46,10 @@ public struct DashModule: Codable, Hashable, Identifiable, Sendable {
     public var author: String
     public var license: String
     public var quizzes: [ModuleQuiz]
+    /// Paper tests (optional; older modules have none).
+    public var tests: [ModuleTest]?
 
-    public init(id: String, title: String, summary: String, subject: String, level: String?, author: String, license: String, quizzes: [ModuleQuiz]) {
+    public init(id: String, title: String, summary: String, subject: String, level: String?, author: String, license: String, quizzes: [ModuleQuiz], tests: [ModuleTest]? = nil) {
         self.id = id
         self.title = title
         self.summary = summary
@@ -56,6 +58,7 @@ public struct DashModule: Codable, Hashable, Identifiable, Sendable {
         self.author = author
         self.license = license
         self.quizzes = quizzes
+        self.tests = tests
     }
 
     public var isOfficial: Bool { id.hasPrefix("official/") }
@@ -129,6 +132,17 @@ extension Library {
             while existing.contains(name) || added.contains(name) { name = "\(quiz.name) (\(n))"; n += 1 }
             addQuestionSet(to: courseId, name: name, questions: quiz.questions)
             added.append(name)
+        }
+        for t in module.tests ?? [] where names?.contains(t.name) ?? true {
+            // Fresh ids, so adding a module twice gives two independent tests.
+            let items = t.items.map { item -> TestItem in
+                var i = item
+                i.id = UUID()
+                i.rubric = item.rubric.map { var c = $0; c.id = UUID(); return c }
+                return i
+            }
+            save(PaperTest(courseId: courseId, name: t.name, instructions: t.instructions ?? "", items: items))
+            added.append(t.name)
         }
         return added
     }
