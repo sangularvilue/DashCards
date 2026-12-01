@@ -13,3 +13,4 @@ apple/*.xcodeproj/project.xcworkspace/xcuserdata/
 apple/DashCards.xcodeproj/
 public/modules/
 .claude/
+.DS_Store
