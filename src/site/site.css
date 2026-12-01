@@ -217,3 +217,4 @@ section + section { border-top: 1px solid var(--line); }
   background: #2a2a28; color: #fff; border: 0; border-radius: 8px; padding: 4px 12px; cursor: pointer; font-size: 13px; font-weight: 600;
 }
 .copy:hover { background: #3a3a37; }
+.source p code { font: 14px ui-monospace, 'SF Mono', Menlo, monospace; background: var(--sidebar); padding: 1px 5px; border-radius: 5px; }

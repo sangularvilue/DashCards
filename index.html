@@ -109,11 +109,11 @@
         <p class="fine">Mac: macOS 14 Sonoma or later. iPhone and iPad: iOS 17 or later.</p>
 
         <div class="source">
-          <h3>Or build the Mac app yourself</h3>
-          <p>DashCards is open source, so you don't have to trust a download. With Xcode installed, paste this into Terminal. It builds the app from the source code, signs it for your Mac only, and puts it in Applications.</p>
+          <h3>Or build the Mac app from the source code</h3>
+          <p>DashCards is open source, so you don't have to trust a download. With Xcode installed, this builds the app from the source code and puts it in Applications. Xcode adds a local signature for your Mac on its own; you don't need an Apple account.</p>
           <div class="code">
             <button type="button" class="copy" data-copy aria-label="Copy the commands">Copy</button>
-            <pre><code data-commands>brew install xcodegen
+            <pre><code>brew install xcodegen
 git clone https://github.com/sangularvilue/DashCards.git
 cd DashCards/apple &amp;&amp; xcodegen
 xcodebuild -scheme DashCards -configuration Release -destination 'platform=macOS' \

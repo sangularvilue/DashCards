@@ -5,7 +5,7 @@ import { cardSvg } from '../card-layout';
 
 /** Where the apps are. null = not available yet. */
 const DOWNLOADS = {
-  mac: null as string | null,
+  mac: '/downloads/DashCards-1.0.zip' as string | null,
   /** The App Store page, once the app is out. */
   ios: null as string | null,
   /** The TestFlight public link for the iPhone/iPad beta. */
@@ -27,9 +27,9 @@ function downloadButtons(): string {
   return btn(DOWNLOADS.mac, 'Download for', 'Mac') + ios;
 }
 
-document.querySelector<HTMLButtonElement>('[data-copy]')?.addEventListener('click', async (e) => {
+document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((el) => el.addEventListener('click', async (e) => {
   const b = e.currentTarget as HTMLButtonElement;
-  const text = document.querySelector('[data-commands]')?.textContent ?? '';
+  const text = b.parentElement?.querySelector('code')?.textContent ?? '';
   try {
     await navigator.clipboard.writeText(text);
     b.textContent = 'Copied';
@@ -37,7 +37,7 @@ document.querySelector<HTMLButtonElement>('[data-copy]')?.addEventListener('clic
     b.textContent = 'Select and copy';
   }
   setTimeout(() => (b.textContent = 'Copy'), 2000);
-});
+}));
 document.querySelectorAll<HTMLElement>('[data-downloads]').forEach((el) => (el.innerHTML = downloadButtons()));
 
 // MARK: The demo
