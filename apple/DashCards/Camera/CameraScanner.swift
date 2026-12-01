@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import Observation
 import Vision
 import DashCardsCore
@@ -58,6 +59,19 @@ final class CameraScanner {
     /// While no question is open, read fewer frames to save battery.
     func setActive(_ active: Bool) { worker.setActive(active) }
 
+    /// Session presets to try first, best first (e.g. 4K for reading paper tests). Set before `start`.
+    var preferredPresets: [AVCaptureSession.Preset] = []
+
+    /// Turn the card reader off (for paper tests, which read whole frames instead).
+    func setReadsCards(_ on: Bool) { worker.setReadsCards(on) }
+
+    /// Keep the newest full-resolution frame so `latestFrameImage()` can hand it out.
+    func setKeepsLatestFrame(_ on: Bool) { worker.setKeepsLatestFrame(on) }
+
+    /// The newest full-resolution frame as an upright CGImage (needs `setKeepsLatestFrame(true)`).
+    /// Safe to call off the main actor; the frame stays on this device.
+    nonisolated func latestFrameImage() -> CGImage? { worker.latestFrameImage() }
+
     func start(camera: AVCaptureDevice? = nil) async {
         let status = AVCaptureDevice.authorizationStatus(for: .video)
         if status == .notDetermined { _ = await AVCaptureDevice.requestAccess(for: .video) }
@@ -93,11 +107,15 @@ final class CameraScanner {
         defer { session.commitConfiguration() }
         session.inputs.forEach { session.removeInput($0) }
         session.outputs.forEach { session.removeOutput($0) }
-        #if os(iOS)
-        session.sessionPreset = session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high
-        #else
-        session.sessionPreset = .high
-        #endif
+        if let preferred = preferredPresets.first(where: { session.canSetSessionPreset($0) }) {
+            session.sessionPreset = preferred
+        } else {
+            #if os(iOS)
+            session.sessionPreset = session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high
+            #else
+            session.sessionPreset = .high
+            #endif
+        }
         guard let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else {
             errorMessage = "Couldn't open the camera."
             return
@@ -171,9 +189,28 @@ final class FrameWorker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
     func setActive(_ a: Bool) { lock.lock(); active = a; lock.unlock() }
     func setLookForQR(_ a: Bool) { lock.lock(); lookForQR = a; lock.unlock() }
 
+    private var readsCards = true
+    private var keepsLatestFrame = false
+    private var latestFrame: CVPixelBuffer?
+    private lazy var frameContext = CIContext(options: [.cacheIntermediates: false])
+
+    func setReadsCards(_ a: Bool) { lock.lock(); readsCards = a; lock.unlock() }
+    func setKeepsLatestFrame(_ a: Bool) { lock.lock(); keepsLatestFrame = a; if !a { latestFrame = nil }; lock.unlock() }
+
+    func latestFrameImage() -> CGImage? {
+        lock.lock()
+        let pb = latestFrame
+        let context = frameContext
+        lock.unlock()
+        guard let pb else { return nil }
+        let image = CIImage(cvPixelBuffer: pb)
+        return context.createCGImage(image, from: image.extent)
+    }
+
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         lock.lock()
-        let allowed = self.allowed, active = self.active, lookForQR = self.lookForQR
+        let allowed = self.allowed, active = self.active, lookForQR = self.lookForQR, readsCards = self.readsCards
+        if keepsLatestFrame { latestFrame = CMSampleBufferGetImageBuffer(sampleBuffer) }
         lock.unlock()
         frameCount += 1
         if lookForQR && frameCount % 3 == 0, let pb = CMSampleBufferGetImageBuffer(sampleBuffer) {
@@ -183,6 +220,7 @@ final class FrameWorker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
             let texts = (request.results ?? []).compactMap(\.payloadStringValue)
             if !texts.isEmpty { deliverQR?(texts) }
         }
+        if !readsCards { return }
         // Between questions, read about one frame in four (enough for the preview outlines).
         if !active && frameCount % 4 != 0 { return }
         guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
