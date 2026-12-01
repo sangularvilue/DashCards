@@ -11,7 +11,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.10"
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "16"
+    CURRENT_PROJECT_VERSION: "17"
 packages:
   DashCardsCore:
     path: Packages/DashCardsCore
@@ -36,7 +36,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         SUFeedURL: https://github.com/sangularvilue/DashCards/releases/latest/download/appcast.xml
         SUEnableAutomaticChecks: true
-        SUAutomaticallyUpdate: true
+        SUAutomaticallyUpdate: false
+        SUScheduledCheckInterval: 3600
         SUEnableInstallerLauncherService: true
         SUPublicEDKey: 5hp/HyRRCIX6NOOCNIIJI9TY666YoiVv6s4m/5oy9Vs=
         LSApplicationCategoryType: public.app-category.education
