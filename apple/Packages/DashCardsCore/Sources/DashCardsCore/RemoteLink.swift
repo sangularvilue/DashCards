@@ -64,6 +64,8 @@ public enum CameraMessage: Equatable, Sendable {
     case hello(name: String)
     /// One camera frame's reads, plus how the camera is doing.
     case frame(reads: [CardRead], fps: Int)
+    /// The teacher pressed a button on the phone.
+    case control(RemoteControl)
 
     public func encoded() -> Data {
         var d = Data()
@@ -80,6 +82,9 @@ public enum CameraMessage: Equatable, Sendable {
                 d.append(UInt8(clamping: r.card))
                 d.append(UInt8(clamping: r.answer))
             }
+        case let .control(c):
+            d.append(3)
+            d.append(c.rawValue)
         }
         return d
     }
@@ -97,10 +102,19 @@ public enum CameraMessage: Equatable, Sendable {
                 return card >= 1 && answer < 4 ? CardRead(card: card, answer: answer) : nil
             }
             self = .frame(reads: reads, fps: Int(b[1]))
+        case 3:
+            guard b.count >= 2, let c = RemoteControl(rawValue: b[1]) else { return nil }
+            self = .control(c)
         default:
             return nil
         }
     }
+}
+
+public enum RemoteControl: UInt8, Sendable {
+    /// The big button: start the session, or go to its next step.
+    case advance = 1
+    case endSession = 2
 }
 
 public struct CardRead: Equatable, Sendable {
@@ -124,24 +138,39 @@ public struct HostStatus: Equatable, Sendable {
     public var counted: Set<Int>
     public var answered: Int
     public var expected: Int
+    /// What the big button on the phone does next ("Start", "Lock answers"…); empty = no button.
+    public var button: String
+    /// One line about where the session is ("Question 2 of 8").
+    public var caption: String
+    /// A session is running on the host (so the phone can offer to end it).
+    public var inSession: Bool
 
-    public init(accepted: Bool = false, active: Bool = false, roster: [Int] = [], counted: Set<Int> = [], answered: Int = 0, expected: Int = 0) {
+    public init(accepted: Bool = false, active: Bool = false, roster: [Int] = [], counted: Set<Int> = [], answered: Int = 0, expected: Int = 0,
+                button: String = "", caption: String = "", inSession: Bool = false) {
         self.accepted = accepted
         self.active = active
         self.roster = roster
         self.counted = counted
         self.answered = answered
         self.expected = expected
+        self.button = button
+        self.caption = caption
+        self.inSession = inSession
     }
 
     public func encoded() -> Data {
-        var d = Data([1, (accepted ? 1 : 0) | (active ? 2 : 0), UInt8(clamping: answered), UInt8(clamping: expected)])
+        var d = Data([1, (accepted ? 1 : 0) | (active ? 2 : 0) | (inSession ? 4 : 0), UInt8(clamping: answered), UInt8(clamping: expected)])
         var mask: UInt64 = 0
         for c in counted where (1...64).contains(c) { mask |= 1 << UInt64(c - 1) }
         withUnsafeBytes(of: mask.bigEndian) { d.append(contentsOf: $0) }
         let r = roster.filter { (1...255).contains($0) }.prefix(120)
         d.append(UInt8(r.count))
         d.append(contentsOf: r.map { UInt8($0) })
+        for text in [button, caption] {
+            let t = Array(text.utf8.prefix(100))
+            d.append(UInt8(t.count))
+            d.append(contentsOf: t)
+        }
         return d
     }
 
@@ -150,11 +179,21 @@ public struct HostStatus: Equatable, Sendable {
         guard b.count >= 13, b[0] == 1, b.count >= 13 + Int(b[12]) else { return nil }
         accepted = b[1] & 1 != 0
         active = b[1] & 2 != 0
+        inSession = b[1] & 4 != 0
         answered = Int(b[2])
         expected = Int(b[3])
         let mask = b[4...11].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
         counted = Set((1...64).filter { mask >> UInt64($0 - 1) & 1 == 1 })
         roster = b[13..<(13 + Int(b[12]))].map(Int.init)
+        var i = 13 + Int(b[12])
+        var texts = [String]()
+        for _ in 0..<2 {
+            guard i < b.count, i + 1 + Int(b[i]) <= b.count else { texts.append(""); continue }
+            texts.append(String(decoding: b[(i + 1)..<(i + 1 + Int(b[i]))], as: UTF8.self))
+            i += 1 + Int(b[i])
+        }
+        button = texts[0]
+        caption = texts[1]
     }
 }
 

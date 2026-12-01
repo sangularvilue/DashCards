@@ -6,6 +6,8 @@ struct RunView: View {
     @Environment(CameraScanner.self) private var scanner
     @Environment(RemoteCameraHost.self) private var remoteHost
     @State private var controller: SessionController?
+    @AppStorage("run.classId") private var classId = ""
+    @AppStorage("run.setId") private var setId = ""
 
     var body: some View {
         NavigationStack {
@@ -27,8 +29,40 @@ struct RunView: View {
         #endif
         .onChange(of: remoteHost.isConnected) { _, connected in
             // A phone took over as the camera mid-session: this device's camera isn't needed.
-            if connected, controller != nil, controller?.phase != .done { scanner.stop() }
+            if connected, inSession { scanner.stop() }
+            if !inSession { pushIdleStatus() }
         }
+        .onAppear {
+            remoteHost.onControl = { control in handle(control) }
+            if !inSession { pushIdleStatus() }
+        }
+        .onChange(of: classId) { if !inSession { pushIdleStatus() } }
+        .onChange(of: setId) { if !inSession { pushIdleStatus() } }
+    }
+
+    private var inSession: Bool { controller.map { $0.phase != .done } ?? false }
+
+    /// A button pressed on the phone that's the camera.
+    private func handle(_ control: RemoteControl) {
+        switch control {
+        case .advance:
+            if let controller, inSession {
+                controller.advance()
+            } else if let config = SessionSetupView.savedConfig(store.library) {
+                start(config)
+            }
+        case .endSession:
+            if inSession { end() }
+        }
+    }
+
+    /// Between sessions the phone's button starts one with the choices on this screen.
+    private func pushIdleStatus() {
+        let config = SessionSetupView.savedConfig(store.library)
+        remoteHost.update(roster: [], active: false, counted: [],
+                          button: config == nil ? "" : "Start",
+                          caption: config?.title ?? "Choose a class and a quiz with questions on the Mac or iPad",
+                          inSession: false)
     }
 
     private func start(_ config: SessionController.Config) {
@@ -39,8 +73,14 @@ struct RunView: View {
         scanner.onReads = { [weak c] reads, t in c?.ingest(reads, at: t) }
         remoteHost.onReads = { [weak c] reads, t in c?.ingest(reads, at: t) }
         c.onPublish = { [weak c, weak remoteHost] in
-            guard let c else { return }
-            remoteHost?.update(roster: c.rosterCards, active: c.phase == .open, counted: c.countedCards)
+            guard let c, let remoteHost else { return }
+            if c.phase == .done {
+                pushIdleStatus()
+            } else {
+                remoteHost.update(roster: c.rosterCards, active: c.phase == .open, counted: c.countedCards,
+                                  button: c.advanceLabel, caption: c.phase == .ready ? c.config.title : "Question \(c.index + 1) of \(c.total)",
+                                  inSession: true)
+            }
         }
         c.publish()
         controller = c
@@ -56,7 +96,7 @@ struct RunView: View {
         scanner.stop()
         scanner.onReads = nil
         remoteHost.onReads = nil
-        remoteHost.update(roster: [], active: false, counted: [])
+        pushIdleStatus()
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = false
         #endif
@@ -64,6 +104,19 @@ struct RunView: View {
 }
 
 struct SessionSetupView: View {
+    /// The class and quiz chosen on this screen, with its options, if they can start a session.
+    static func savedConfig(_ lib: Library) -> SessionController.Config? {
+        let d = UserDefaults.standard
+        let cls = lib.classGroup(UUID(uuidString: d.string(forKey: "run.classId") ?? "") ?? UUID()) ?? lib.classes.first
+        guard let cls, !lib.roster(cls.id).isEmpty else { return nil }
+        let sets = lib.questionSets(in: cls.courseId)
+        guard let set = sets.first(where: { $0.id.uuidString == d.string(forKey: "run.setId") }) ?? sets.first, !set.questions.isEmpty else { return nil }
+        let timer = d.integer(forKey: "run.timer"), game = d.bool(forKey: "run.game")
+        return .init(classGroup: cls, set: set, title: "\(lib.displayName(cls)) · \(set.name)", timerSec: timer, game: game,
+                     speedBonus: game && timer > 0 && d.bool(forKey: "run.speed"),
+                     scanMode: ScanMode(rawValue: d.string(forKey: "run.mode") ?? "") ?? .sweep)
+    }
+
     @Environment(LibraryStore.self) private var store
     let finished: SessionController?
     let onStart: (SessionController.Config) -> Void

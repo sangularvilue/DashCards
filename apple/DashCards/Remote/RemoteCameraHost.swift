@@ -31,6 +31,8 @@ final class RemoteCameraHost: NSObject {
 
     /// Reads from the phone, timed on arrival (SessionController.now() clock).
     @ObservationIgnored var onReads: (([(card: Int, answer: Int)], Double) -> Void)?
+    /// The teacher pressed a button on the phone.
+    @ObservationIgnored var onControl: ((RemoteControl) -> Void)?
     /// Courses, quizzes and results sync with the phone while it's connected.
     let sync = SyncLink()
 
@@ -84,8 +86,11 @@ final class RemoteCameraHost: NSObject {
     }
 
     /// What the phone should know. Sent only when something changed.
-    func update(roster: Set<Int>, active: Bool, counted: Set<Int>) {
+    func update(roster: Set<Int>, active: Bool, counted: Set<Int>, button: String, caption: String, inSession: Bool) {
         var s = status
+        s.button = button
+        s.caption = caption
+        s.inSession = inSession
         s.roster = roster.sorted()
         s.active = active
         s.counted = counted
@@ -171,6 +176,10 @@ final class RemoteCameraHost: NSObject {
             cardsInView = reads.count
             lastFrameAt = Date()
             onReads?(reads.map { (card: $0.card, answer: $0.answer) }, SessionController.now())
+        case let .control(c):
+            guard isConnected else { return }
+            linkLog.info("host: control \(c.rawValue, privacy: .public) from the phone")
+            onControl?(c)
         }
     }
 }

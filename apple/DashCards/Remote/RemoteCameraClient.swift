@@ -96,6 +96,12 @@ final class RemoteCameraClient: NSObject {
         enqueue(msg.encoded())
     }
 
+    /// A button pressed on the phone, for the Mac or iPad's session.
+    func sendControl(_ c: RemoteControl) {
+        guard state == .connected else { return }
+        enqueue(CameraMessage.control(c).encoded())
+    }
+
     private func enqueue(_ plain: Data) {
         guard let code, let host else { return }
         out.add(code.seal(plain), maxLength: host.maximumUpdateValueLength)

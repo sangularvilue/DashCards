@@ -18,12 +18,23 @@ struct BeCameraView: View {
             VStack(spacing: 8) {
                 banner
                 Spacer()
+                if client.state == .connected, !status.button.isEmpty {
+                    // Drives the session on the Mac or iPad, like a presentation clicker.
+                    Button { client.sendControl(.advance) } label: {
+                        Text(status.button).font(.title3.bold()).frame(maxWidth: .infinity).padding(.vertical, 6)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                }
                 HStack {
                     Button("Done") { dismiss() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                     Spacer()
                     if client.code != nil {
                         Menu {
+                            if client.state == .connected && status.inSession {
+                                Button("End the session", role: .destructive) { client.sendControl(.endSession) }
+                            }
                             Button("Pair with a different Mac or iPad", role: .destructive) { client.forget() }
                         } label: {
                             Image(systemName: "ellipsis.circle").font(.title2)
@@ -81,12 +92,13 @@ struct BeCameraView: View {
                 Text("Connecting…").font(.headline)
                 Text(client.detail).font(.caption).foregroundStyle(.secondary)
             case .connected:
+                if !status.caption.isEmpty { Text(status.caption).font(.subheadline.weight(.semibold)).lineLimit(2) }
                 if status.active {
                     Text("\(status.answered) of \(status.expected) answered").font(.title2.bold()).monospacedDigit()
                     Text("Sweep slowly across the room. Green cards have counted; yellow ones need another look.").font(.callout).multilineTextAlignment(.center)
                 } else {
                     Label("Connected", systemImage: "checkmark.circle.fill").font(.headline)
-                    Text("Waiting for the next question. \(scanner.detections.count) cards in view.").font(.callout)
+                    Text(status.inSession ? "\(scanner.detections.count) cards in view." : "Ready. \(scanner.detections.count) cards in view.").font(.callout)
                 }
             }
             if client.state == .connected, let sync = client.sync.summary {

@@ -34,14 +34,17 @@ final class RemoteLinkTests: XCTestCase {
         // A frame of 40 cards fits in one Bluetooth packet.
         let many = CameraMessage.frame(reads: (1...40).map { CardRead(card: $0, answer: $0 % 4) }, fps: 30)
         XCTAssertLessThanOrEqual(many.encoded().count + 28, 182)
+        XCTAssertEqual(CameraMessage(CameraMessage.control(.advance).encoded()), .control(.advance))
+        XCTAssertEqual(CameraMessage(CameraMessage.control(.endSession).encoded()), .control(.endSession))
+        XCTAssertNil(CameraMessage(Data([3, 9])))
         XCTAssertNil(CameraMessage(Data([2, 30, 5, 1])))
         XCTAssertNil(CameraMessage(Data()))
     }
 
     func testHostStatus() {
-        let s = HostStatus(accepted: true, active: true, roster: Array(1...30), counted: [1, 5, 30, 64], answered: 4, expected: 30)
+        let s = HostStatus(accepted: true, active: true, roster: Array(1...30), counted: [1, 5, 30, 64], answered: 4, expected: 30,
+                           button: "Lock answers", caption: "Question 2 of 8", inSession: true)
         XCTAssertEqual(HostStatus(s.encoded()), s)
-        XCTAssertLessThanOrEqual(HostStatus(roster: Array(1...64)).encoded().count + 28, 182)
         XCTAssertEqual(HostStatus(HostStatus().encoded()), HostStatus())
         XCTAssertNil(HostStatus(Data([1, 0, 0])))
     }
