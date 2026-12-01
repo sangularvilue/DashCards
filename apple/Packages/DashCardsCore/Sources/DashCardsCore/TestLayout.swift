@@ -131,7 +131,7 @@ public struct TestLayout: Sendable {
 
     /// One line of text, already wrapped. `origin` is the top left of its line box.
     public struct Line: Hashable, Sendable {
-        public enum Style: String, Sendable { case title, instructions, number, prompt, option, points, caption }
+        public enum Style: String, Sendable { case title, instructions, number, prompt, option, points, caption, section }
         public var text: String
         public var origin: CGPoint
         public var size: CGFloat
@@ -179,6 +179,8 @@ public struct TestLayout: Sendable {
 
     public let testId: UUID
     public let pages: [Page]
+    /// For the header on page 1.
+    public let totalPoints: Double
     public var pageCount: Int { pages.count }
 
     public func page(_ n: Int) -> Page? { pages.indices.contains(n - 1) ? pages[n - 1] : nil }
@@ -193,6 +195,7 @@ public struct TestLayout: Sendable {
 
     public init(test: PaperTest, measure: @escaping Measure = TestLayout.estimateWidth) {
         testId = test.id
+        totalPoints = test.totalPoints
         var b = Builder(measure: measure)
         b.startPage()
         if !test.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -202,20 +205,28 @@ public struct TestLayout: Sendable {
             }
             b.y += 12
         }
-        for (i, item) in test.items.enumerated() { b.place(item, number: i + 1) }
+        var lastKind: TestItemKind?
+        for (i, item) in test.items.enumerated() {
+            // A heading where the kind of question changes ("Multiple choice", "Essay"…).
+            if item.kind != lastKind { b.section(item.kind.name, before: item) }
+            lastKind = item.kind
+            b.place(item, number: i + 1)
+        }
         b.endPage()
         pages = b.pages.enumerated().map { i, p in
             var p = p
             p.lines.insert(Line(text: "Page \(i + 1) of \(b.pages.count)", origin: CGPoint(x: Self.headerRect.minX, y: Self.headerRect.minY + 2),
                                 size: 10, style: .caption, alignRightWidth: Self.headerRect.width), at: 0)
-            p.lines.insert(Line(text: Self.truncate(test.name.isEmpty ? "Test" : test.name, width: Self.headerRect.width - 80, size: 13, bold: true, measure: measure),
-                                origin: CGPoint(x: Self.headerRect.minX, y: Self.headerRect.minY), size: 13, style: .title), at: 0)
+            p.lines.insert(Line(text: Self.truncate(test.name.isEmpty ? "Test" : test.name, width: Self.headerRect.width - 110, size: 15, bold: true, measure: measure),
+                                origin: CGPoint(x: Self.headerRect.minX + Self.markSpace, y: Self.headerRect.minY), size: 15, style: .title), at: 0)
             return p
         }
     }
 
+    /// Room left of the title for the DashCards mark.
+    public static let markSpace: CGFloat = 26
     /// Where the "Name:" line goes in the header.
-    public static let nameOrigin = CGPoint(x: headerRect.minX, y: headerRect.minY + 24)
+    public static let nameOrigin = CGPoint(x: headerRect.minX + markSpace, y: headerRect.minY + 24)
 
     private struct Builder {
         let measure: Measure
@@ -252,6 +263,15 @@ public struct TestLayout: Sendable {
             if item.kind == .fillInBlank { prompt = prompt.replacingOccurrences(of: "___", with: "__________") }
             if prompt.isEmpty { prompt = " " }
             return TestLayout.wrap(prompt, width: textWidth - TestLayout.pointsColumn, size: TestLayout.promptSize, bold: false, measure: measure)
+        }
+
+        /// A section heading, kept on the same page as the first question under it.
+        mutating func section(_ title: String, before item: TestItem) {
+            let first = CGFloat(promptLines(item).count) * TestLayout.lineHeight + 6 + min(answerHeight(item), 4 * TestLayout.ruleSpacing + 8)
+            if y + 28 + first > bottom && !isPageEmpty { newPage() }
+            lines.append(Line(text: title.uppercased(), origin: CGPoint(x: left, y: y), size: 9, style: .section,
+                              alignRightWidth: nil))
+            y += 28
         }
 
         mutating func place(_ item: TestItem, number: Int) {

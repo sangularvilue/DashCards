@@ -19,33 +19,47 @@ public enum TestPageArt {
         ctx.setFillColor(gray: 1, alpha: 1)
         ctx.fill(CGRect(origin: .zero, size: size))
 
-        // Corner codes and timing marks.
+        // Corner codes, and fine registration ticks along the edges (the scanner aligns to the codes).
         for corner in 0..<4 {
             let code = TestPageCode(testId: layout.testId, enrollmentId: enrollmentId, page: page.number, corner: corner)
             drawQR(code.payload, in: TestLayout.qrRect(corner: corner), ctx: ctx)
         }
-        ctx.setFillColor(gray: 0, alpha: 1)
-        for m in TestLayout.timingMarks { ctx.fill(m) }
+        ctx.setFillColor(gray: 0.62, alpha: 1)
+        for m in TestLayout.timingMarks {
+            let tick = m.width > m.height
+                ? CGRect(x: m.minX, y: m.midY - 0.6, width: m.width * 0.7, height: 1.2)
+                : CGRect(x: m.midX - 0.6, y: m.minY, width: 1.2, height: m.height * 0.7)
+            ctx.fill(tick)
+        }
 
-        // Header: test name and page from the layout, then the name line.
-        let nameFont = systemFont(11, bold: false)
-        let nameLabel = "Name:"
-        let labelWidth = drawText(nameLabel, font: nameFont, gray: 0.3, at: TestLayout.nameOrigin, boxHeight: 15, ctx: ctx)
-        let nameX = TestLayout.nameOrigin.x + labelWidth + 6
+        // Header: the DashCards mark, the title (from the layout), the page counter, and the student's name box.
+        drawMark(in: CGRect(x: TestLayout.headerRect.minX, y: TestLayout.headerRect.minY + 1, width: 20, height: 20), ctx: ctx)
+        let nameBox = CGRect(x: TestLayout.nameOrigin.x - 6, y: TestLayout.nameOrigin.y - 3, width: 300, height: 20)
+        ctx.setFillColor(red: 0.965, green: 0.969, blue: 0.969, alpha: 1)
+        ctx.addPath(CGPath(roundedRect: nameBox, cornerWidth: 6, cornerHeight: 6, transform: nil))
+        ctx.fillPath()
+        ctx.setStrokeColor(red: 0.89, green: 0.906, blue: 0.906, alpha: 1)
+        ctx.setLineWidth(0.75)
+        ctx.addPath(CGPath(roundedRect: nameBox, cornerWidth: 6, cornerHeight: 6, transform: nil))
+        ctx.strokePath()
+        let labelWidth = drawText("NAME", font: systemFont(7.5, bold: true), gray: 0.42, at: CGPoint(x: TestLayout.nameOrigin.x, y: TestLayout.nameOrigin.y),
+                                  boxHeight: 14, ctx: ctx)
+        let nameX = TestLayout.nameOrigin.x + labelWidth + 8
         if let studentName {
             var shown = studentName
             if let className, !className.isEmpty { shown += "  ·  \(className)" }
-            _ = drawText(shown, font: systemFont(12, bold: true), gray: 0, at: CGPoint(x: nameX, y: TestLayout.nameOrigin.y - 0.5),
-                         boxHeight: 15, maxWidth: TestLayout.headerRect.maxX - nameX, ctx: ctx)
-        } else {
-            ctx.setStrokeColor(gray: 0.45, alpha: 1)
-            ctx.setLineWidth(0.6)
-            ctx.move(to: CGPoint(x: nameX, y: TestLayout.nameOrigin.y + 13))
-            ctx.addLine(to: CGPoint(x: nameX + 220, y: TestLayout.nameOrigin.y + 13))
-            ctx.strokePath()
+            _ = drawText(shown, font: systemFont(11.5, bold: true), gray: 0.08, at: CGPoint(x: nameX, y: TestLayout.nameOrigin.y),
+                         boxHeight: 14, maxWidth: nameBox.maxX - nameX - 8, ctx: ctx)
         }
-        ctx.setStrokeColor(gray: 0, alpha: 1)
-        ctx.setLineWidth(0.75)
+        if page.number == 1 && layout.totalPoints > 0 {
+            let pts = layout.totalPoints == layout.totalPoints.rounded() ? "\(Int(layout.totalPoints))" : String(format: "%.1f", layout.totalPoints)
+            let text = "\(pts) points"
+            let f = systemFont(9.5, bold: false)
+            _ = drawText(text, font: f, gray: 0.42, at: CGPoint(x: TestLayout.headerRect.maxX - width(text, font: f), y: TestLayout.nameOrigin.y),
+                         boxHeight: 14, ctx: ctx)
+        }
+        ctx.setStrokeColor(red: 0.89, green: 0.906, blue: 0.906, alpha: 1)
+        ctx.setLineWidth(1)
         let ruleY = TestLayout.contentRect.minY - 16
         ctx.move(to: CGPoint(x: TestLayout.contentRect.minX, y: ruleY))
         ctx.addLine(to: CGPoint(x: TestLayout.contentRect.maxX, y: ruleY))
@@ -56,32 +70,45 @@ public enum TestPageArt {
         for region in page.regions {
             for b in region.bubbles {
                 ctx.setStrokeColor(gray: 0.08, alpha: 1)
-                ctx.setLineWidth(0.9)
+                ctx.setLineWidth(1)
                 ctx.strokeEllipse(in: b.rect)
-                let font = displayFont(b.radius * 1.05)
-                drawCentered(b.label, font: font, gray: 0.5, center: b.center, ctx: ctx)
+                drawCentered(b.label, font: displayFont(b.radius * 1.0), gray: 0.55, center: b.center, ctx: ctx)
             }
             guard let box = region.answerRect else { continue }
-            ctx.setStrokeColor(gray: 0.35, alpha: 1)
-            ctx.setLineWidth(0.75)
-            ctx.addPath(CGPath(roundedRect: box, cornerWidth: 4, cornerHeight: 4, transform: nil))
+            ctx.setStrokeColor(red: 0.796, green: 0.824, blue: 0.824, alpha: 1)
+            ctx.setLineWidth(0.9)
+            ctx.addPath(CGPath(roundedRect: box, cornerWidth: 7, cornerHeight: 7, transform: nil))
             ctx.strokePath()
             if region.ruledLines > 0 {
-                ctx.setStrokeColor(gray: 0.72, alpha: 1)
-                ctx.setLineWidth(0.5)
+                ctx.setStrokeColor(red: 0.89, green: 0.906, blue: 0.906, alpha: 1)
+                ctx.setLineWidth(0.6)
                 for k in 1..<max(1, region.ruledLines) {
                     let y = box.minY + 4 + CGFloat(k) * TestLayout.ruleSpacing
-                    ctx.move(to: CGPoint(x: box.minX + 10, y: y))
-                    ctx.addLine(to: CGPoint(x: box.maxX - 10, y: y))
+                    ctx.move(to: CGPoint(x: box.minX + 12, y: y))
+                    ctx.addLine(to: CGPoint(x: box.maxX - 12, y: y))
                 }
                 ctx.strokePath()
             }
             if region.continues {
                 let font = systemFont(9, bold: false)
-                let text = "Continued on the next page"
+                let text = "Continued on the next page →"
                 let w = width(text, font: font)
-                _ = drawText(text, font: font, gray: 0.35, at: CGPoint(x: box.maxX - w, y: box.maxY + 2), boxHeight: 12, ctx: ctx)
+                _ = drawText(text, font: font, gray: 0.42, at: CGPoint(x: box.maxX - w, y: box.maxY + 3), boxHeight: 12, ctx: ctx)
             }
+        }
+    }
+
+    /// The DashCards mark: an ink rounded card with four white bars.
+    static func drawMark(in r: CGRect, ctx: CGContext) {
+        let u = r.width / 70
+        ctx.setFillColor(red: 0.078, green: 0.078, blue: 0.078, alpha: 1)
+        ctx.addPath(CGPath(roundedRect: r, cornerWidth: 14 * u, cornerHeight: 14 * u, transform: nil))
+        ctx.fillPath()
+        ctx.setFillColor(gray: 1, alpha: 1)
+        for b in [(12, 12, 28, 12), (46, 12, 12, 30), (12, 34, 12, 12), (28, 46, 30, 12)] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
+            let rect = CGRect(x: r.minX + b.0 * u, y: r.minY + b.1 * u, width: b.2 * u, height: b.3 * u)
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 6 * u, cornerHeight: 6 * u, transform: nil))
+            ctx.fillPath()
         }
     }
 
@@ -89,9 +116,9 @@ public enum TestPageArt {
     public static func drawBlankPage(in ctx: CGContext) {
         ctx.setFillColor(gray: 1, alpha: 1)
         ctx.fill(CGRect(origin: .zero, size: TestLayout.pageSize))
-        let font = systemFont(10, bold: false)
-        drawCentered("This page is blank.", font: font, gray: 0.55,
-                     center: CGPoint(x: TestLayout.pageSize.width / 2, y: TestLayout.pageSize.height / 2), ctx: ctx)
+        let c = CGPoint(x: TestLayout.pageSize.width / 2, y: TestLayout.pageSize.height / 2)
+        drawMark(in: CGRect(x: c.x - 10, y: c.y - 34, width: 20, height: 20), ctx: ctx)
+        drawCentered("This page is intentionally blank.", font: systemFont(10, bold: false), gray: 0.5, center: c, ctx: ctx)
     }
 
     /// A page as a white RGB bitmap at `scale` pixels per point (for previews and tests).
@@ -176,8 +203,9 @@ public enum TestPageArt {
 
     static func font(for style: TestLayout.Line.Style, size: CGFloat) -> CTFont {
         switch style {
-        case .title: systemFont(size, bold: true)
-        case .number: displayFont(size)
+        case .title: displayFont(size)
+        case .number: displayFont(size * 0.85)
+        case .section: systemFont(size, bold: true)
         default: systemFont(size, bold: false)
         }
     }
@@ -186,12 +214,32 @@ public enum TestPageArt {
         switch style {
         case .title, .number, .prompt, .option: 0
         case .instructions: 0.2
-        case .points, .caption: 0.35
+        case .points, .caption: 0.42
+        case .section: 0.42
         }
     }
 
     static func draw(_ line: TestLayout.Line, ctx: CGContext) {
         let f = font(for: line.style, size: line.size)
+        if line.style == .number {
+            // Question numbers sit in small ink tiles, like the app's letter tiles and card chips.
+            let tile = CGRect(x: line.origin.x, y: line.origin.y - 1, width: 20, height: 18)
+            ctx.setFillColor(red: 0.078, green: 0.078, blue: 0.078, alpha: 1)
+            ctx.addPath(CGPath(roundedRect: tile, cornerWidth: 5, cornerHeight: 5, transform: nil))
+            ctx.fillPath()
+            drawCentered(line.text, font: f, gray: 1, center: CGPoint(x: tile.midX, y: tile.midY), ctx: ctx)
+            return
+        }
+        if line.style == .section {
+            // Small spaced capitals with a hairline after them.
+            let w = drawText(line.text, font: f, gray: gray(for: .section), at: line.origin, boxHeight: 14, ctx: ctx)
+            ctx.setStrokeColor(red: 0.89, green: 0.906, blue: 0.906, alpha: 1)
+            ctx.setLineWidth(1)
+            ctx.move(to: CGPoint(x: line.origin.x + w + 10, y: line.origin.y + 7))
+            ctx.addLine(to: CGPoint(x: TestLayout.contentRect.maxX, y: line.origin.y + 7))
+            ctx.strokePath()
+            return
+        }
         let box: CGFloat = line.style == .prompt || line.style == .option ? TestLayout.lineHeight : line.size * 1.3
         // The layout wrapped with a width estimate; never let real text run past it.
         let budget = TestLayout.estimateWidth(line.text, line.size, line.style == .title)
