@@ -416,3 +416,51 @@ final class LessonTests: XCTestCase {
         XCTAssertTrue(lib.lessons.isEmpty)
     }
 }
+
+final class BreakUpQuizTests: XCTestCase {
+    private func lesson(slides: Int, quizAt: Int) -> (Lesson, UUID) {
+        var items = (0..<slides).map { LessonItem.slide(LessonSlide(title: "S\($0 + 1)")) }
+        let block = UUID()
+        items.insert(.quiz(id: block, setId: UUID()), at: quizAt)
+        return (Lesson(courseId: UUID(), name: "L", items: items), block)
+    }
+    private let qs = (1...3).map { Question(text: "Q\($0)", options: ["a", "b"], correct: 0) }
+
+    private func shape(_ l: Lesson) -> [String] {
+        l.items.map { $0.slide?.title ?? $0.question?.text ?? "quiz" }
+    }
+
+    func testBreakUpInPlace() {
+        var (l, block) = lesson(slides: 2, quizAt: 1)
+        let ids = l.breakUpQuiz(block, questions: qs)
+        XCTAssertEqual(shape(l), ["S1", "Q1", "Q2", "Q3", "S2"])
+        XCTAssertEqual(ids.count, 3)
+        XCTAssertTrue(Set(ids).isDisjoint(with: qs.map(\.id))) // fresh ids
+    }
+
+    func testSpreadEvenlyThroughFollowingSlides() {
+        var (l, block) = lesson(slides: 9, quizAt: 0)
+        l.spreadQuiz(block, questions: qs)
+        // 3 questions over 9 slides: after slides ~2, ~4/5, ~7, in quiz order.
+        let s = shape(l)
+        XCTAssertEqual(s.filter { $0.hasPrefix("Q") }, ["Q1", "Q2", "Q3"])
+        XCTAssertEqual(s.count, 12)
+        XCTAssertLessThan(s.firstIndex(of: "Q1")!, s.firstIndex(of: "Q2")!)
+        XCTAssertNotEqual(s.first, "Q1") // a question never comes before the first slide after the block
+        XCTAssertEqual(s.last, "S9")
+    }
+
+    func testSpreadOnlyUsesSlidesAfterTheBlock() {
+        var (l, block) = lesson(slides: 4, quizAt: 2)
+        l.spreadQuiz(block, questions: Array(qs.prefix(2)))
+        let s = shape(l)
+        XCTAssertEqual(Array(s.prefix(2)), ["S1", "S2"])
+        XCTAssertEqual(s.filter { $0.hasPrefix("Q") }, ["Q1", "Q2"])
+    }
+
+    func testSpreadWithNoSlidesAfterStaysInPlace() {
+        var (l, block) = lesson(slides: 3, quizAt: 3)
+        l.spreadQuiz(block, questions: qs)
+        XCTAssertEqual(shape(l), ["S1", "S2", "S3", "Q1", "Q2", "Q3"])
+    }
+}

@@ -195,6 +195,20 @@ struct LessonInspector: View {
                 Button("Edit quiz…") { onEditQuiz(setId) }.buttonStyle(SecondaryButtonStyle())
                 Text("Changes to the quiz show up everywhere it's used.")
                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
+                Divider()
+                SectionLabel("Break it up")
+                Button("Break into questions") {
+                    let qs = set.questions
+                    edits.change("Break Up Quiz") { $0.breakUpQuiz(blockId, questions: qs) }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                Button("Spread through the slides") {
+                    let qs = set.questions
+                    edits.change("Spread Quiz Through Slides") { $0.spreadQuiz(blockId, questions: qs) }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                Text("Turns the block into separate questions you can drag anywhere. Spread puts them evenly between the slides that follow, in order. The course quiz itself stays as it is.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("This quiz was deleted, so this block is skipped when you present.").foregroundStyle(Theme.wrong)
                     .fixedSize(horizontal: false, vertical: true)

@@ -360,3 +360,42 @@ extension Lesson {
         return pageCount
     }
 }
+
+// MARK: Breaking up a quiz block
+
+extension Lesson {
+    /// Replaces a quiz block with its own questions, in place, so each can be moved on its own.
+    /// The questions are copies with fresh ids (the course quiz itself is unchanged).
+    /// Returns the new questions' ids.
+    @discardableResult
+    public mutating func breakUpQuiz(_ blockId: UUID, questions: [Question]) -> [UUID] {
+        guard let i = items.firstIndex(where: { $0.id == blockId }) else { return [] }
+        let copies = questions.map { q -> Question in var c = q; c.id = UUID(); return c }
+        items.replaceSubrange(i...i, with: copies.map(LessonItem.question))
+        return copies.map(\.id)
+    }
+
+    /// Replaces a quiz block with its questions spread evenly through the slides that follow it,
+    /// in their quiz order: with 3 questions and 9 slides after the block, one goes after
+    /// roughly every third slide. With no slides after it, they stay where the block was.
+    @discardableResult
+    public mutating func spreadQuiz(_ blockId: UUID, questions: [Question]) -> [UUID] {
+        guard let i = items.firstIndex(where: { $0.id == blockId }) else { return [] }
+        let copies = questions.map { q -> Question in var c = q; c.id = UUID(); return c }
+        items.remove(at: i)
+        let slidesAfter = items.indices.filter { $0 >= i && items[$0].slide != nil }
+        guard !slidesAfter.isEmpty else {
+            items.insert(contentsOf: copies.map(LessonItem.question), at: i)
+            return copies.map(\.id)
+        }
+        let k = copies.count, m = slidesAfter.count
+        // Question j goes after slide number g (1-based among the slides after the block).
+        let gaps = (0..<k).map { j in min(m, max(1, Int((Double(j + 1) * Double(m) / Double(k + 1)).rounded()))) }
+        // Insert from the last question back, so earlier positions stay valid and quiz order is kept.
+        for j in stride(from: k - 1, through: 0, by: -1) {
+            let after = slidesAfter[gaps[j] - 1]
+            items.insert(.question(copies[j]), at: after + 1)
+        }
+        return copies.map(\.id)
+    }
+}
