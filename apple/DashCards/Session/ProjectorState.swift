@@ -39,13 +39,15 @@ struct ProjectorState: Equatable {
     var nextSlide: SlideRef?
     /// The student the teacher is calling on to explain, if they chose to show it (a name, never an answer).
     var callOn: String?
+    /// The look (`ProjectorThemeSpec.id`): the session's or presentation's choice; nil = the teacher's default.
+    var themeId: String?
 
     static func == (a: ProjectorState, b: ProjectorState) -> Bool {
         a.phase == b.phase && a.title == b.title && a.index == b.index && a.total == b.total && a.question == b.question && a.image == b.image
             && a.options == b.options && a.letters == b.letters && a.endsAt == b.endsAt && a.answered == b.answered && a.expected == b.expected
             && a.counts == b.counts && a.correct == b.correct && a.leaderboard == b.leaderboard
             && a.game == b.game && a.speedBonus == b.speedBonus && a.timerSec == b.timerSec && a.timeUp == b.timeUp && a.teamRule == b.teamRule && a.waiting == b.waiting
-            && a.label == b.label && a.slide == b.slide && a.nextSlide == b.nextSlide && a.callOn == b.callOn
+            && a.label == b.label && a.slide == b.slide && a.nextSlide == b.nextSlide && a.callOn == b.callOn && a.themeId == b.themeId
     }
 }
 

@@ -34,6 +34,8 @@ final class SessionController {
         var scoreboardPacing: ScoreboardPacing = .endOfQuiz
         /// Lessons: the questions after which a game shows the scoreboard. nil (a quiz): after every question that scores.
         var scoreboardAfter: Set<Int>? = nil
+        /// The projector's look (`ProjectorThemeSpec.id`); nil = the teacher's default.
+        var themeId: String? = nil
     }
 
     struct LiveAnswer { var answer: Int; var rtMs: Int; var changes: Int; var manual: Bool }
@@ -492,6 +494,7 @@ final class SessionController {
     func publish() {
         revision &+= 1
         var st = ProjectorState()
+        st.themeId = config.themeId
         st.title = config.title
         st.index = index
         st.total = total
@@ -543,6 +546,9 @@ final class SessionController {
     func close() {
         keepCallOn()
         timerTask?.cancel()
-        ProjectorFeed.shared.state = ProjectorState()
+        // The class keeps the session's look until the next one starts.
+        var idle = ProjectorState()
+        idle.themeId = config.themeId
+        ProjectorFeed.shared.state = idle
     }
 }

@@ -297,19 +297,21 @@ struct TextSlide: View {
     }
 }
 
-/// The projector during a slide: the slide full bleed on black, and the next one drawn ahead.
+/// The projector during a slide: the slide full bleed on the theme's letterbox colour (black in
+/// Classic), and the next one drawn ahead.
 struct SlideProjection: View {
     let slide: SlideRef?
     let next: SlideRef?
+    var matte: Color = .black
     @Environment(\.displayScale) private var scale
 
     var body: some View {
         GeometryReader { geo in
-            SlideImage(slide: slide, matte: .black)
+            SlideImage(slide: slide, matte: matte)
                 .onAppear { prefetch(geo.size) }
                 .onChange(of: slide) { prefetch(geo.size) }
         }
-        .background(Color.black)
+        .background(matte)
         .ignoresSafeArea()
     }
 

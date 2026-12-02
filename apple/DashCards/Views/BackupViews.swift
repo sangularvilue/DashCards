@@ -173,7 +173,8 @@ private struct RestoringView: View {
 struct SaveBackupSheet: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var locked = true
+    /// Settings ▸ Backups: locked with a passphrase by default (on unless turned off).
+    @State private var locked = UserDefaults.standard.bool(forKey: AppSettings.Key.backupLocked)
     @State private var pass = ""
     @State private var again = ""
     @State private var includeFiles = true
@@ -232,7 +233,10 @@ struct SaveBackupSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(working) } }
             .fileExporter(isPresented: $exporting, document: file, contentType: file?.type ?? .json,
                           defaultFilename: file?.url.lastPathComponent ?? "DashCards backup") { result in
-                if case .success = result { dismiss() }
+                if case .success = result {
+                    AppSettings.noteBackupSaved()
+                    dismiss()
+                }
             }
             .task {
                 let lib = store.library

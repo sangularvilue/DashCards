@@ -13,7 +13,7 @@ struct HubRootView: View {
     @State private var showWelcome = false
 
     enum SidebarItem: Hashable {
-        case students, history, cards, modules
+        case students, history, cards, modules, settings
         case course(UUID)
         case classGroup(UUID)
         case quizzes(UUID)
@@ -35,6 +35,10 @@ struct HubRootView: View {
                         .navigationSplitViewColumnWidth(240)
                 } detail: {
                     detail
+                        // Settings ▸ Backups ▸ Remind me: a small banner when a backup is due.
+                        .safeAreaInset(edge: .top, spacing: 0) {
+                            BackupReminderBanner().padding(.horizontal, 16).padding(.top, 8)
+                        }
                 }
             }
         }
@@ -81,6 +85,8 @@ struct HubRootView: View {
             CardsView()
         case .modules:
             NavigationStack { ModulesView() }
+        case .settings:
+            SettingsView()
         default:
             if store.library.courses.isEmpty {
                 ContentUnavailableView {
@@ -113,6 +119,10 @@ private struct HubSidebar: View {
                 Label("History", systemImage: "chart.bar").tag(HubRootView.SidebarItem.history)
                 Label("Print cards", systemImage: "printer").tag(HubRootView.SidebarItem.cards)
                 Label("Modules", systemImage: "square.grid.2x2").tag(HubRootView.SidebarItem.modules)
+                #if os(iOS)
+                // On a Mac, Settings is DashCards ▸ Settings… (⌘,).
+                Label("Settings", systemImage: "gearshape").tag(HubRootView.SidebarItem.settings)
+                #endif
             }
             ForEach(lib.courses.sorted { $0.createdAt < $1.createdAt }) { course in
                 Section {
@@ -501,6 +511,7 @@ private struct NextUpPanel: View {
     @AppStorage("run.mode") private var mode = ScanMode.sweep.rawValue
     @AppStorage("run.showWaiting") private var showWaiting = false
     @AppStorage("run.shuffle") private var shuffleAnswers = false
+    @AppStorage("run.theme") private var theme = ""
     @State private var editingSet: UUID?
     @State private var newQuizFor: UUID?
 
@@ -548,6 +559,10 @@ private struct NextUpPanel: View {
 
                 SectionLabel("Options").padding(.top, 4)
                 VStack(spacing: 10) {
+                    optionRow("Projector theme") {
+                        ProjectorThemeMenu(themeId: Binding(get: { theme.isEmpty ? nil : theme }, set: { theme = $0 ?? "" }),
+                                           defaultId: lib.settings.quizThemeId)
+                    }
                     optionRow(timerSec > 0 ? "Countdown (locks answers)" : "Countdown") {
                         Picker("Countdown", selection: $timerSec) {
                             Text("Off").tag(0)

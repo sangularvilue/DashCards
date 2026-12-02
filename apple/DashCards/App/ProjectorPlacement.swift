@@ -67,7 +67,11 @@ final class ProjectorPlacement {
     private var teacherWindow: NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible } }
     private var teacherScreen: NSScreen? { teacherWindow?.screen ?? NSScreen.main }
     /// The display the projector should use when nothing says otherwise.
-    var preferredScreen: NSScreen? { otherScreens.first }
+    /// The one chosen in Settings ▸ Projector when it's connected (and isn't the teacher's), else the first other.
+    var preferredScreen: NSScreen? {
+        let name = UserDefaults.standard.string(forKey: AppSettings.Key.preferredDisplay)
+        return otherScreens.first { $0.localizedName == name } ?? otherScreens.first
+    }
 
     func refresh() {
         let teacher = teacherScreen
@@ -84,7 +88,8 @@ final class ProjectorPlacement {
     /// teacher's screen, nothing is taken over; the status says "Not projecting".
     func showForSession(open: @escaping () -> Void) {
         refresh()
-        guard case .cover(let name) = ProjectorRules.forSession(displays: NSScreen.screens.map(\.localizedName), teacher: teacherScreen?.localizedName),
+        guard case .cover(let name) = ProjectorRules.forSession(displays: NSScreen.screens.map(\.localizedName), teacher: teacherScreen?.localizedName,
+                                                                    preferred: UserDefaults.standard.string(forKey: AppSettings.Key.preferredDisplay)),
               let screen = NSScreen.screens.first(where: { $0.localizedName == name }) else { return }
         // Always re-applied: it may look like it's there but have been swiped away or covered.
         show(on: screen, fullScreen: true, open: open)

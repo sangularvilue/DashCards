@@ -255,6 +255,8 @@ public struct Library: Codable, Sendable {
     var submissionList: [TestSubmission]?
     /// Lessons (slides with questions woven in). Optional so older files load.
     var lessonList: [Lesson]?
+    /// The teacher's synced defaults (see TeachingSettings). Optional so older files load.
+    var settingsRecord: TeachingSettings?
     /// When each record last changed, for syncing between devices (see LibrarySync.swift).
     /// Optional so libraries saved before syncing existed still load.
     var syncMeta: SyncMeta?
@@ -296,7 +298,8 @@ public struct Library: Codable, Sendable {
     /// Creates a course with its first class, and enrolls any pasted names in it.
     @discardableResult
     public mutating func addCourse(name: String, firstClassName: String, pastedNames: String = "") -> (Course, ClassGroup) {
-        let course = Course(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        var course = Course(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        course.gradingScale = settingsRecord?.gradingScale
         courses.append(course)
         let cls = addClass(to: course.id, name: firstClassName, pastedNames: pastedNames)
         return (course, cls)

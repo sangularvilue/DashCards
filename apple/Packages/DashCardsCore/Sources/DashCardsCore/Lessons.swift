@@ -66,6 +66,8 @@ public struct Lesson: Codable, Identifiable, Hashable, Sendable {
     public var items: [LessonItem] = []
     public var createdAt = Date()
     public var updatedAt = Date()
+    /// The projector's look while presenting it (`ProjectorThemeSpec.id`); nil = the teacher's default.
+    public var themeId: String?
 
     public init(id: UUID = UUID(), courseId: UUID, name: String, items: [LessonItem] = []) {
         self.id = id

@@ -262,6 +262,10 @@ final class CameraScanner {
     }
 
     static func defaultCamera(from list: [AVCaptureDevice]) -> AVCaptureDevice? {
+        // Settings ▸ Camera & reading: the camera chosen there, when it's connected.
+        if let id = UserDefaults.standard.string(forKey: AppSettings.Key.camera), let chosen = list.first(where: { $0.uniqueID == id }) {
+            return chosen
+        }
         #if os(iOS)
         return list.first { $0.position == .back && $0.deviceType == .builtInWideAngleCamera } ?? list.first
         #else

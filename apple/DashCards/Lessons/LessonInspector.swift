@@ -38,9 +38,24 @@ struct LessonInspector: View {
                 }
             }
             pictures
+            Divider().overlay(Theme.line)
+            theme
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .font(.system(size: 13))
+    }
+
+    // MARK: Theme
+
+    /// The projector's look for this whole presentation (synced with it). "Default" follows Settings.
+    private var theme: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("Projector theme")
+            ProjectorThemePicker(themeId: Binding(get: { lesson.themeId }, set: { v in edits.update { $0.themeId = v } }),
+                                 defaultId: store.library.settings.presentationThemeId, swatchWidth: 108)
+            Text("How questions look on the projector for this presentation. Slides keep their own look.")
+                .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     // MARK: Question

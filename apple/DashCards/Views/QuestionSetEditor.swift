@@ -40,7 +40,7 @@ struct QuestionSetEditor: View {
                     }
                     .onMove { from, to in var s = set; s.questions.move(fromOffsets: from, toOffset: to); store.update { $0.save(s) } }
                     .onDelete { idx in var s = set; s.questions.remove(atOffsets: idx); store.update { $0.save(s) } }
-                    Button { editing = Question(text: "", options: ["", "", "", ""], correct: 0) } label: { Label("Add question", systemImage: "plus") }
+                    Button { editing = Question(text: "", options: ["", "", "", ""], correct: 0, graded: store.library.settings.newQuestionGraded) } label: { Label("Add question", systemImage: "plus") }
                     Button { showPaste = true } label: { Label("Paste questions as text", systemImage: "doc.on.clipboard") }
                 } header: { Text("\(set.questions.count) questions") }
             }

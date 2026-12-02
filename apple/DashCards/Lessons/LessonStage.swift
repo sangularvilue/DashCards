@@ -151,18 +151,20 @@ struct LessonStageScreen<Content: View>: View {
 }
 
 /// A question as the projector shows it while answers are open, with the question and its
-/// answers editable where they stand. Uses ProjectorView's proportions so what you type is what the class sees.
+/// answers editable where they stand. Uses ProjectorView's proportions and the presentation's
+/// theme (from the environment) so what you type is what the class sees.
 struct StageQuestionEditor: View {
     let question: Question
     let h: CGFloat
     let edits: LessonEdits
     var focus: FocusState<LessonEditorFocus?>.Binding
-    private let ink = Theme.ink
-    private let muted = Color(hex: 0x4F5A5B)
+    @Environment(\.projectorTheme) private var theme
+    private var ink: Color { theme.text }
+    private var muted: Color { theme.muted }
 
     var body: some View {
         ZStack {
-            Color.white
+            ProjectorBackground(theme: theme).equatable()
             VStack(alignment: .leading, spacing: h * 0.04) {
                 topBar
                 content
@@ -173,7 +175,7 @@ struct StageQuestionEditor: View {
             .padding(.bottom, h * 0.07)
         }
         .foregroundStyle(ink)
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, theme.isDark ? .dark : .light)
         // A picture dropped on the stage (or pasted) goes on the question.
         .acceptsQuestionImage { img in
             var q = edits.lesson?.items.first { $0.id == question.id }?.question ?? question
@@ -184,8 +186,8 @@ struct StageQuestionEditor: View {
 
     private var topBar: some View {
         HStack(spacing: h * 0.018) {
-            DashCardsMark(size: h * 0.042)
-            Text(question.projectorLabel).font(.system(size: h * 0.027, weight: .medium)).foregroundStyle(muted)
+            DashCardsMark(size: h * 0.042, inverted: theme.isDark)
+            Text(question.projectorLabel).font(theme.body(h * 0.027, weight: .medium)).foregroundStyle(muted)
             Spacer()
         }
     }
@@ -249,8 +251,8 @@ struct StageQuestionEditor: View {
                 edits.setQuestion(q)
             }), axis: .vertical)
             .textFieldStyle(.plain)
-            .font(Theme.display(h * 0.094 * k * fit))
-            .tracking(-h * 0.0025 * k)
+            .font(theme.display(h * 0.094 * k * fit))
+            .tracking(theme.tracking(h * 0.094 * k * fit))
             .lineLimit(1...4)
             .focused(focus, equals: .question)
             .editable(focused: focus.wrappedValue == .question, h: h)
@@ -267,12 +269,12 @@ struct StageQuestionEditor: View {
                         // With two answers the letters are A and C (card up / upside down); a third makes them
                         // A, B, C, so the button doesn't promise a letter it can't keep.
                         Text(question.options.count == 2 ? "+" : "+ \(question.nextLetter)")
-                            .font(Theme.display(h * 0.089 * k * 0.42))
+                            .font(theme.display(h * 0.089 * k * 0.42))
                             .foregroundStyle(muted)
                             .frame(width: h * 0.089 * k, height: h * 0.089 * k)
-                            .overlay(RoundedRectangle(cornerRadius: h * 0.089 * k * 0.26, style: .continuous)
-                                .strokeBorder(Theme.lineStrong, style: StrokeStyle(lineWidth: max(1, h * 0.003), dash: [h * 0.01, h * 0.008])))
-                        Text("Add an answer").font(.system(size: h * 0.036, weight: .medium)).foregroundStyle(muted)
+                            .overlay(RoundedRectangle(cornerRadius: theme.radius(h * 0.089 * k * 0.26), style: .continuous)
+                                .strokeBorder(muted.opacity(0.6), style: StrokeStyle(lineWidth: max(1, h * 0.003), dash: [h * 0.01, h * 0.008])))
+                        Text("Add an answer").font(theme.body(h * 0.036, weight: .medium)).foregroundStyle(muted)
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
@@ -285,19 +287,28 @@ struct StageQuestionEditor: View {
 
     private func option(_ i: Int, k: CGFloat) -> some View {
         let right = question.correct == i
-        let tile = h * 0.089 * k
+        let card = theme.answerFill(i)
+        let tile = h * 0.089 * k * (card == nil ? 1 : 0.8)
+        let shape = RoundedRectangle(cornerRadius: theme.radius(h * 0.016 * k), style: .continuous)
         return HStack(spacing: h * 0.027) {
             Button { markRight(i) } label: {
-                LetterTile(letter: question.letter(i), size: tile, fill: right ? Theme.right : ink)
-                    .overlay(alignment: .bottomTrailing) {
-                        if right {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: tile * 0.34, weight: .bold))
-                                .foregroundStyle(.white, Theme.right)
-                                .background(Circle().fill(.white).padding(-1))
-                                .offset(x: tile * 0.12, y: tile * 0.12)
-                        }
+                Group {
+                    if let card {
+                        ThemedLetterTile(letter: question.letter(i), size: tile, fill: theme.onAnswer, letterColor: card)
+                    } else {
+                        ThemedLetterTile(letter: question.letter(i), size: tile, fill: right ? theme.right : theme.tile,
+                                         letterColor: right ? theme.onRight : theme.onTile)
                     }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if right {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: tile * 0.34, weight: .bold))
+                            .foregroundStyle(.white, Theme.right)
+                            .background(Circle().fill(.white).padding(-1))
+                            .offset(x: tile * 0.12, y: tile * 0.12)
+                    }
+                }
             }
             .buttonStyle(.plain)
             .help(right ? "The right answer" : "Make \(question.letter(i)) the right answer")
@@ -309,13 +320,14 @@ struct StageQuestionEditor: View {
                 edits.setQuestion(q)
             }), axis: .vertical)
             .textFieldStyle(.plain)
-            .font(.system(size: h * 0.05 * k, weight: .medium))
+            .font(theme.body(h * 0.05 * k, weight: card == nil ? .medium : .semibold))
+            .foregroundStyle(card == nil ? ink : theme.onAnswer)
             .lineLimit(1...2)
             .focused(focus, equals: .option(i))
             .editable(focused: focus.wrappedValue == .option(i), h: h)
             if question.options.count > 2 {
                 Button { remove(i) } label: {
-                    Image(systemName: "xmark").font(.system(size: max(9, h * 0.026), weight: .semibold)).foregroundStyle(muted)
+                    Image(systemName: "xmark").font(.system(size: max(9, h * 0.026), weight: .semibold)).foregroundStyle(card == nil ? muted : theme.onAnswer)
                         .frame(width: max(18, h * 0.05), height: max(18, h * 0.05))
                         .contentShape(Rectangle())
                 }
@@ -324,6 +336,9 @@ struct StageQuestionEditor: View {
                 .accessibilityLabel("Remove answer \(question.letter(i))")
             }
         }
+        .padding(card != nil || theme.outline != nil ? h * 0.016 * k : 0)
+        .background { if let card { shape.fill(card) } }
+        .overlay { if let o = theme.outline { shape.strokeBorder(o, lineWidth: theme.outlineWidth(h)) } }
     }
 
     private func markRight(_ i: Int) {
@@ -397,27 +412,28 @@ struct StageQuiz: View {
     let set: QuestionSet?
     let h: CGFloat
     let onEdit: () -> Void
-    private let muted = Color(hex: 0x4F5A5B)
+    @Environment(\.projectorTheme) private var theme
+    private var muted: Color { theme.muted }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Color.white
+            ProjectorBackground(theme: theme).equatable()
             VStack(alignment: .leading, spacing: h * 0.03) {
                 HStack(spacing: h * 0.018) {
-                    DashCardsMark(size: h * 0.042)
-                    Text("QUIZ").font(Theme.display(h * 0.022)).tracking(h * 0.002).foregroundStyle(.white)
+                    DashCardsMark(size: h * 0.042, inverted: theme.isDark)
+                    Text("QUIZ").font(theme.display(h * 0.022)).tracking(h * 0.002).foregroundStyle(theme.onAccent)
                         .padding(.horizontal, h * 0.014).padding(.vertical, h * 0.006)
-                        .background(Capsule().fill(Theme.accent))
+                        .background(Capsule().fill(theme.accent))
                     Text(set.map { "\($0.questions.count) question\($0.questions.count == 1 ? "" : "s"), asked one after another" } ?? "")
-                        .font(.system(size: h * 0.027, weight: .medium)).foregroundStyle(muted)
+                        .font(theme.body(h * 0.027, weight: .medium)).foregroundStyle(muted)
                     Spacer()
                 }
-                Text(set?.name ?? "Deleted quiz").font(Theme.display(h * 0.08)).tracking(-h * 0.002).lineLimit(2).minimumScaleFactor(0.6)
+                Text(set?.name ?? "Deleted quiz").font(theme.display(h * 0.08)).tracking(theme.tracking(h * 0.08) * 0.4).lineLimit(2).minimumScaleFactor(0.6)
                 if let set {
                     list(set)
                 } else {
                     Text("This quiz was deleted, so this block is skipped when you present. Pick another quiz on the right.")
-                        .font(.system(size: h * 0.036)).foregroundStyle(Theme.wrong)
+                        .font(theme.body(h * 0.036)).foregroundStyle(theme.wrong)
                 }
                 Spacer(minLength: 0)
             }
@@ -430,8 +446,8 @@ struct StageQuiz: View {
                 }
             }
         }
-        .foregroundStyle(Theme.ink)
-        .environment(\.colorScheme, .light)
+        .foregroundStyle(theme.text)
+        .environment(\.colorScheme, theme.isDark ? .dark : .light)
     }
 
     private func list(_ set: QuestionSet) -> some View {
@@ -442,18 +458,19 @@ struct StageQuiz: View {
                       alignment: .leading, spacing: h * 0.014) {
                 ForEach(rows, id: \.element.id) { i, q in
                     HStack(alignment: .firstTextBaseline, spacing: h * 0.014) {
-                        Text("\(i + 1)").font(Theme.display(h * 0.03)).monospacedDigit().foregroundStyle(muted)
+                        Text("\(i + 1)").font(theme.display(h * 0.03)).monospacedDigit().foregroundStyle(muted)
                             .frame(minWidth: h * 0.035, alignment: .trailing)
-                        Text(q.text).font(.system(size: h * 0.032, weight: .medium)).lineLimit(1)
+                        Text(q.text).font(theme.body(h * 0.032, weight: .medium)).lineLimit(1)
                         Spacer(minLength: 0)
                         if let c = q.correct {
-                            LetterTile(letter: q.letter(c), size: h * 0.045, fill: q.isUngradedCheck ? Theme.ink : Theme.right)
+                            ThemedLetterTile(letter: q.letter(c), size: h * 0.045, fill: q.isUngradedCheck ? theme.tile : theme.right,
+                                             letterColor: q.isUngradedCheck ? theme.onTile : theme.onRight)
                         } else {
                             Image(systemName: "chart.bar").font(.system(size: h * 0.028)).foregroundStyle(muted)
                         }
                     }
                     .padding(.horizontal, h * 0.016).padding(.vertical, h * 0.012)
-                    .background(RoundedRectangle(cornerRadius: h * 0.016, style: .continuous).fill(Color(hex: 0xF6F7F7)))
+                    .background(RoundedRectangle(cornerRadius: theme.radius(h * 0.016), style: .continuous).fill(theme.text.opacity(0.05)))
                 }
             }
             if set.questions.count > shown {

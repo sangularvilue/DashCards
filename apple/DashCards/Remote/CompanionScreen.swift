@@ -62,13 +62,15 @@ struct CompanionScreen<Preview: View, MenuItems: View>: View {
         }
         .environment(\.colorScheme, cameraHidden ? .dark : colorScheme)
         // A tap you can feel: each card that counts, each change of step, the pointer going on.
-        .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: status.answered) { old, new in new > old }
-        .sensoryFeedback(.success, trigger: status.teacher?.phase) { old, new in old != nil && new != nil && old != new }
-        .sensoryFeedback(.selection, trigger: status.caption)
+        // (Settings ▸ Companion phone can turn the taps off.)
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: status.answered) { old, new in haptics && new > old }
+        .sensoryFeedback(.success, trigger: status.teacher?.phase) { old, new in haptics && old != nil && new != nil && old != new }
+        .sensoryFeedback(.selection, trigger: status.caption) { _, _ in haptics }
         .sensoryFeedback(.impact(weight: .medium), trigger: pointing) { _, new in new }
     }
 
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(AppSettings.Key.haptics) private var haptics = true
 
     // MARK: Top
 

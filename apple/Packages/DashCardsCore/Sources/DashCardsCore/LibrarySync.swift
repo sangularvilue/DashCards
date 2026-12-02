@@ -39,6 +39,8 @@ public struct SyncBundle: Codable, Sendable, Equatable {
     public var tests: [PaperTest]?
     public var submissions: [TestSubmission]?
     public var lessons: [Lesson]?
+    /// The teacher's defaults (at most one record).
+    public var settings: [TeachingSettings]?
     public var stamps: [UUID: SyncStamp] = [:]
     public var deleted: [UUID: SyncStamp] = [:]
 
@@ -80,6 +82,7 @@ extension Library {
         tests.forEach { ids.insert($0.id) }
         submissions.forEach { ids.insert($0.id) }
         lessons.forEach { ids.insert($0.id) }
+        settingsList.forEach { ids.insert($0.id) }
         return ids
     }
 
@@ -112,6 +115,7 @@ extension Library {
         diff(old.tests, tests)
         diff(old.submissions, submissions)
         diff(old.lessons, lessons)
+        diff(old.settingsList, settingsList)
         sync = meta
     }
 
@@ -152,6 +156,8 @@ extension Library {
         b.submissions = sb.isEmpty ? nil : sb
         let ls = pick(lessons)
         b.lessons = ls.isEmpty ? nil : ls
+        let st = pick(settingsList)
+        b.settings = st.isEmpty ? nil : st
         // Only tell the peer about deletions of records it still has.
         for (id, t) in sync.deleted {
             if let theirs = peer.live[id], t > theirs { b.deleted[id] = t }
@@ -199,6 +205,9 @@ extension Library {
         var ls = lessons
         upsert(b.lessons ?? [], into: &ls)
         lessons = ls
+        var st = settingsList
+        upsert(b.settings ?? [], into: &st)
+        settingsList = st
         for (id, t) in b.deleted {
             if ids.contains(id) {
                 // Deleting wins only over an older version.
@@ -215,6 +224,7 @@ extension Library {
                 tests.removeAll { $0.id == id }
                 submissions.removeAll { $0.id == id }
                 lessons.removeAll { $0.id == id }
+                if settingsRecord?.id == id { settingsRecord = nil }
                 ids.remove(id)
                 meta.stamps[id] = nil
                 meta.deleted[id] = t

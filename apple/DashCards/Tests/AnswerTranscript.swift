@@ -69,6 +69,8 @@ final class Transcriber {
     /// Queue every written answer in these tests that has a picture on this device and no text yet.
     func enqueue(tests testIds: [UUID], store: LibraryStore) {
         let lib = store.library
+        // Settings ▸ Grading: auto-marking clear fill-in answers can be turned off.
+        let autoMark = lib.settings.autoMarkFillIn
         var fresh = [Job]()
         for test in testIds.compactMap(lib.test) {
             let subs = lib.submissions(for: test.id)
@@ -82,7 +84,7 @@ final class Transcriber {
                     let url = TestScanStore.url(for: path)
                     guard let stamp = Self.modified(url) else { continue } // the scan is on another device
                     fresh.append(Job(test: test.id, enrollment: s.enrollmentId, item: item.id, path: path, url: url, stamp: stamp,
-                                     autoAccepted: AutoGrader.eligible(item) && r.points == nil ? item.acceptedAnswers : nil, points: item.points))
+                                     autoAccepted: autoMark && AutoGrader.eligible(item) && r.points == nil ? item.acceptedAnswers : nil, points: item.points))
                 }
             }
         }

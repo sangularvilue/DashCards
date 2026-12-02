@@ -44,7 +44,14 @@ struct SessionSetupView: View {
                      teamSource: TeamSource(rawValue: d.string(forKey: "run.teamSource") ?? "") ?? lib.preferredTeamSource(for: cls.id),
                      teamCount: max(2, d.object(forKey: "run.teamCount") as? Int ?? 2),
                      showWaiting: d.bool(forKey: "run.showWaiting"),
-                     shuffleAnswers: d.bool(forKey: "run.shuffle"))
+                     shuffleAnswers: d.bool(forKey: "run.shuffle"),
+                     themeId: sessionThemeId(lib))
+    }
+
+    /// The theme chosen for this session (run.theme), or the teacher's default for quizzes.
+    static func sessionThemeId(_ lib: Library) -> String {
+        let chosen = UserDefaults.standard.string(forKey: AppSettings.Key.runTheme) ?? ""
+        return chosen.isEmpty ? lib.settings.quizThemeId : chosen
     }
 
     @Environment(LibraryStore.self) private var store
@@ -58,9 +65,11 @@ struct SessionSetupView: View {
     @AppStorage("run.mode") private var mode = ScanMode.sweep.rawValue
     @AppStorage("run.showWaiting") private var showWaiting = false
     @AppStorage("run.shuffle") private var shuffleAnswers = false
+    @AppStorage("run.theme") private var theme = ""
     @State private var editingSet: UUID?
     @State private var newQuizFor: UUID?
     @State private var showOptions = false
+    @State private var showSettings = false
 
     var body: some View {
         let lib = store.library
@@ -71,8 +80,15 @@ struct SessionSetupView: View {
             HStack {
                 Wordmark(size: 22)
                 Spacer()
+                if Device.isPhone {
+                    // iPhone: Settings lives here (the iPad and Mac have it in the sidebar and menu).
+                    Button { showSettings = true } label: { RoundIconLabel(systemImage: "gearshape") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Settings")
+                }
             }
             .padding(.top, 6)
+            if Device.isPhone { BackupReminderBanner() }
             // On a phone the main job is often being the Mac's camera, so that comes first.
             if Device.isPhone { PhoneCameraCard(connectFirst: true) }
             if let done = finished, done.endedAt != nil { savedBanner(done) }
@@ -100,6 +116,7 @@ struct SessionSetupView: View {
             .frame(minWidth: 600, minHeight: 560)
             #endif
         }
+        .sheet(isPresented: $showSettings) { SettingsView(inSheet: true) }
     }
 
     // MARK: Next up
@@ -240,6 +257,11 @@ struct SessionSetupView: View {
                         }
                     }
                     RowDivider()
+                    optionRow("Projector theme") {
+                        ProjectorThemeMenu(themeId: Binding(get: { theme.isEmpty ? nil : theme }, set: { theme = $0 ?? "" }),
+                                           defaultId: store.library.settings.quizThemeId)
+                    }
+                    RowDivider()
                     optionRow(timerSec > 0 ? "Countdown (locks answers)" : "Countdown") {
                         Picker("Countdown", selection: $timerSec) {
                             Text("Off").tag(0)
@@ -287,6 +309,7 @@ struct SessionSetupView: View {
 
     private var optionsSummary: String {
         var parts = [mode == ScanMode.sweep.rawValue ? "Hold and sweep" : "On a stand"]
+        parts.append(ProjectorThemeSpec.named(theme.isEmpty ? store.library.settings.quizThemeId : theme).name + " theme")
         parts.append(timerSec > 0 ? "\(timerSec) s countdown" : "no countdown")
         if game { parts.append(speedBonus && timerSec > 0 ? "game, fast bonus" : "game") }
         if shuffleAnswers { parts.append("shuffled") }

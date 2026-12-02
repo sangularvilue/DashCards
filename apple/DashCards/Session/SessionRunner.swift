@@ -57,7 +57,7 @@ final class SessionRunner {
     static func prepare(lesson: Lesson, base: SessionController.Config, resume: Bool, store: LibraryStore) -> (LessonController, Int) {
         var plan = LessonPlan(lesson: lesson, library: store.library)
         // Game mode: a lesson that doesn't end with a quiz gets a final "Leaderboard" step.
-        if base.game { plan.addFinalLeaderboardIfNeeded() }
+        if base.game && store.library.settings.finalLeaderboard { plan.addFinalLeaderboardIfNeeded() }
         let earlier = resume ? store.library.lastRun(ofLesson: lesson.id, classId: base.classGroup.id) : nil
         let c = SessionController(config: LessonController.config(for: lesson, plan: plan, base: base), store: store, resuming: earlier)
         return (LessonController(lesson: lesson, plan: plan, session: c), earlier.map { plan.resumePosition(of: $0) } ?? 0)
@@ -175,7 +175,8 @@ final class SessionRunner {
             info.now = l.step.map(l.shortName) ?? ""
             info.next = l.nextStep.map(l.shortName) ?? "End of the presentation"
             // Notes only while no question is open: the status goes out on every counted card then.
-            if !asking { info.notes = l.notes ?? "" }
+            // Settings ▸ Presentations can keep speaker notes off the phone.
+            if !asking, AppSettings.shared.teaching.speakerNotesToPhone { info.notes = l.notes ?? "" }
         } else {
             let qs = c.config.set.questions
             info.now = c.phase == .ready ? c.config.title : (c.question?.text ?? "")

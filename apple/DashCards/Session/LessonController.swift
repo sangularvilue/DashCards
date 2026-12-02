@@ -164,6 +164,7 @@ final class LessonController {
 
     private func publishSlide() {
         var st = ProjectorState()
+        st.themeId = session.config.themeId
         st.phase = .slide
         st.title = session.config.title
         st.slide = slideRef(step)
@@ -175,6 +176,7 @@ final class LessonController {
     private func publishReview(_ qi: Int, _ a: AskedQuestion) {
         let q = a.question
         var st = ProjectorState()
+        st.themeId = session.config.themeId
         st.title = session.config.title
         st.phase = q.correct == nil ? .results : .reveal
         st.index = qi
@@ -198,6 +200,7 @@ final class LessonController {
     /// every scored question asked in the lesson so far.
     private func publishLeaderboard() {
         var st = ProjectorState()
+        st.themeId = session.config.themeId
         st.title = session.config.title
         st.phase = .done
         st.game = true

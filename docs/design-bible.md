@@ -290,6 +290,39 @@ open question gets a "Still to answer" row under the options:
   down to a full class of 64. With a long list the question and options
   shrink a little to make room.
 
+### Projector themes
+
+The class view comes in six looks, so it can match a classroom's slides.
+Palettes are plain RGB in core (`ProjectorThemes.swift`, contrast-tested:
+text 4.5:1, big numbers, tiles and bars 3:1); the app maps them in
+`Design/ProjectorTheme.swift` and passes the theme down the environment.
+- **Classic:** the look above. The default.
+- **Chalkboard:** green board with chalk dust drawn in code, chalk-white
+  text, Chalkboard SE (SF Rounded where it's missing), chalk-yellow accent.
+- **Night:** near-black, bright text, teal bars and amber warnings. For TVs
+  and dim rooms.
+- **Paper:** warm cream with faint fibres, New York serif, ink-brown text.
+- **Bold:** each answer a coloured card (A red, B blue, C ochre, D green,
+  white text at 4.5:1 or better), chunky Space Grotesk, soft shapes behind.
+- **High contrast:** black on white, heavy SF, thick outlines on answers,
+  tiles and bars, labels 20% bigger.
+
+In every theme the right answer carries a ✓ badge on its tile, and the others
+dim. Colour is never the only sign. Choosing a theme: the Run options for a quiz
+session, the editor's top bar or inspector or the Present sheet for a presentation
+(kept with the presentation, synced), and Settings for the defaults. The lesson
+stage draws in the presentation's theme. Slides keep their own look, on the
+theme's letterbox colour.
+
+### Settings
+
+Mac: DashCards ▸ Settings… (⌘,), one tab per pane. iPad: Settings in the
+sidebar. iPhone: the gear on the Run tab. Teaching defaults (themes, quiz
+options, presentation and grading defaults) are one `TeachingSettings` record
+in the synced library. Device choices (camera, display, pointer, haptics,
+backups, print settings) stay in UserDefaults. A session's or presentation's
+own choice always wins.
+
 ### The projector window (Mac)
 
 Nothing but the class view: no title bar and no window buttons. Starting a

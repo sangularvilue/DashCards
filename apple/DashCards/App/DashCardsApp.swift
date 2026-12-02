@@ -34,6 +34,7 @@ struct DashCardsApp: App {
         _scanner = State(initialValue: scanner)
         _remoteHost = State(initialValue: host)
         _runner = State(initialValue: SessionRunner(store: store, scanner: scanner, remoteHost: host))
+        AppSettings.shared.attach(store)
     }
 
     var body: some Scene {
@@ -76,6 +77,16 @@ struct DashCardsApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 720)
+
+        // DashCards ▸ Settings… (⌘,): the teacher's defaults.
+        Settings {
+            MacSettingsView(checkForUpdates: { updater.checkForUpdates(nil) })
+                .environment(store)
+                .environment(scanner)
+                .environment(remoteHost)
+                .environment(remoteClient)
+                .environment(runner)
+        }
 
         // File ▸ Import Scans…: read a stack of scanned test pages from PDFs or pictures.
         Window("Import Scans", id: "import-scans") {
@@ -188,15 +199,16 @@ final class ProjectorScreens {
 
 /// The projector view on a TV. TVs (AirPlay ones especially) can overscan and crop the
 /// edges, so on top of the screen's safe area the class view keeps a margin, in the colour
-/// of what is shown (white, or black behind slides).
+/// of what is shown (the theme's page, or its letterbox behind slides).
 private struct ExternalProjectorRoot: View {
     @State private var feed = ProjectorFeed.shared
     var body: some View {
+        let theme = ProjectorTheme(id: feed.state.themeId ?? AppSettings.shared.quizThemeId)
         GeometryReader { geo in
             ProjectorView()
                 .padding(min(geo.size.width, geo.size.height) * 0.04)
         }
-        .background((feed.state.phase == .slide ? Color.black : Color.white).ignoresSafeArea())
+        .background((feed.state.phase == .slide ? theme.letterbox : theme.backgroundEnd).ignoresSafeArea())
     }
 }
 #endif
@@ -234,7 +246,8 @@ private struct AutoShowProjector: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onChange(of: runner.controller?.session.id) { _, id in
-            guard id != nil else { return }
+            // Settings ▸ Projector can turn this off: then the teacher puts it up themselves (⇧⌘P).
+            guard id != nil, UserDefaults.standard.bool(forKey: AppSettings.Key.autoShowProjector) else { return }
             ProjectorPlacement.shared.showForSession { openWindow(id: "projector") }
         }
     }

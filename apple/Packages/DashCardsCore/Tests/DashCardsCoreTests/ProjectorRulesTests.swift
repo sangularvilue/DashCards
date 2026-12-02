@@ -16,6 +16,15 @@ final class ProjectorRulesTests: XCTestCase {
         XCTAssertEqual(ProjectorRules.forSession(displays: [mac, tv], teacher: mac), .cover(tv))
     }
 
+    /// Settings ▸ Projector ▸ Preferred display: used when it's connected, ignored when it isn't
+    /// (or when it's the teacher's own screen).
+    func testPreferredDisplay() {
+        XCTAssertEqual(ProjectorRules.forSession(displays: [mac, tv, lg], teacher: mac, preferred: lg), .cover(lg))
+        XCTAssertEqual(ProjectorRules.forSession(displays: [mac, tv], teacher: mac, preferred: lg), .cover(tv))
+        XCTAssertEqual(ProjectorRules.forSession(displays: [mac, tv], teacher: mac, preferred: mac), .cover(tv))
+        XCTAssertEqual(ProjectorRules.others([mac, tv, lg], teacher: mac, preferred: lg), [lg, tv])
+    }
+
     func testCoveredDisplayGoesAndComesBack() {
         // The TV sleeps / AirPlay drops: nowhere else to go, so it's hidden, not moved onto the teacher's screen.
         XCTAssertEqual(ProjectorRules.displaysChanged(covering: tv, windowOn: nil, hiddenFrom: nil, before: [mac, tv], now: [mac], teacher: mac), .hide)

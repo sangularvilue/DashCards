@@ -17,16 +17,18 @@ public enum ProjectorRules {
         case keep
     }
 
-    /// Displays other than the teacher's, in order.
-    public static func others(_ displays: [String], teacher: String?) -> [String] {
-        displays.filter { $0 != teacher }
+    /// Displays other than the teacher's, in order, the preferred one (Settings ▸ Projector) first when it's connected.
+    public static func others(_ displays: [String], teacher: String?, preferred: String? = nil) -> [String] {
+        let list = displays.filter { $0 != teacher }
+        guard let preferred, let i = list.firstIndex(of: preferred) else { return list }
+        return [list[i]] + list.enumerated().filter { $0.offset != i }.map(\.element)
     }
 
     /// A session or lesson starts (Present, Start, the phone's button, ⇧⌘P): the class view covers
     /// the first other display, every time (no "already there" shortcut). With only the teacher's
     /// screen nothing is taken over.
-    public static func forSession(displays: [String], teacher: String?) -> Action {
-        others(displays, teacher: teacher).first.map { .cover($0) } ?? .keep
+    public static func forSession(displays: [String], teacher: String?, preferred: String? = nil) -> Action {
+        others(displays, teacher: teacher, preferred: preferred).first.map { .cover($0) } ?? .keep
     }
 
     /// Displays were added, removed or rearranged.

@@ -6,7 +6,8 @@ struct CardsView: View {
     @Environment(LibraryStore.self) private var store
     @State private var classId: UUID?
     @State private var count = 30
-    @State private var size = CardPDF.Size.standard
+    /// Settings ▸ Camera & reading: the card size used for printing (remembered on this device).
+    @AppStorage(AppSettings.Key.cardSize) private var size = CardPDF.Size.standard
     @State private var importing = false
     @State private var savingBackup = false
     @State private var unifyResult: String?

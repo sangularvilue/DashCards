@@ -134,7 +134,8 @@ struct BeCameraView: View {
     private func setDimmed(_ dim: Bool) {
         let scene = UIApplication.shared.connectedScenes.first { $0 is UIWindowScene } as? UIWindowScene
         guard let screen = scene?.screen else { return }
-        if dim {
+        // Settings ▸ Companion phone: dimming can be turned off.
+        if dim, UserDefaults.standard.bool(forKey: AppSettings.Key.dimWhenHidden) {
             guard brightnessBefore == nil else { return }
             brightnessBefore = screen.brightness
             screen.brightness = max(0.08, screen.brightness * 0.4)

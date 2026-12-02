@@ -377,6 +377,13 @@ struct LessonEditorView: View {
                 .foregroundStyle(showInspector ? Theme.accentText : Theme.textMuted)
                 .help(showInspector ? "Hide details" : "Show details")
             }
+            if !compact {
+                ProjectorThemeMenu(themeId: Binding(get: { lesson.themeId }, set: { v in edits.update { $0.themeId = v } }),
+                                   defaultId: store.library.settings.presentationThemeId)
+                    .menuStyle(.button)
+                    .fixedSize()
+                    .help("The projector theme for this presentation's questions")
+            }
             Button { sharing = .presentation(lesson.id) } label: { Label("Share presentation…", systemImage: "square.and.arrow.up") }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
@@ -437,11 +444,17 @@ struct LessonEditorView: View {
         .onTapGesture { focus = .timeline } // click off the text: stop editing
     }
 
-    @ViewBuilder
+    /// The stage in the presentation's projector theme, so it's what the class will see.
     private func stage(_ lesson: Lesson, h: CGFloat) -> some View {
+        let theme = ProjectorTheme(id: store.library.themeId(forLesson: lesson))
+        return stageContent(lesson, h: h, theme: theme).environment(\.projectorTheme, theme)
+    }
+
+    @ViewBuilder
+    private func stageContent(_ lesson: Lesson, h: CGFloat, theme: ProjectorTheme) -> some View {
         switch selected(lesson) {
         case .slide(let s)?:
-            SlideImage(slide: SlideRef(s, lessonId: lesson.id), matte: .black)
+            SlideImage(slide: SlideRef(s, lessonId: lesson.id), matte: theme.letterbox)
         case .question(let q)?:
             StageQuestionEditor(question: q, h: h, edits: edits, focus: $focus)
         case .quiz(_, let setId)?:
@@ -559,6 +572,8 @@ struct LessonEditorView: View {
     private func newQuestion(_ kind: NewQuestion, at index: Int) {
         var q = Question(text: "", options: ["", "", "", ""], correct: kind == .opinion ? nil : 0)
         if kind == .quickCheck { q.graded = false }
+        // Settings ▸ Questions: new questions can start as quick checks.
+        if kind == .answer { q.graded = store.library.settings.newQuestionGraded }
         edits.insert([.question(q)], at: index, name: kind == .opinion ? "Insert Opinion Question" : kind == .quickCheck ? "Insert Quick Check" : "Insert Question")
         selection = q.id
         DispatchQueue.main.async { focus = .question }
@@ -811,7 +826,7 @@ struct PresentLessonSheet: View {
 
     init(lessonId: UUID) {
         self.lessonId = lessonId
-        let o = LessonPresentOptions(lessonId: lessonId)
+        let o = LessonPresentOptions(lessonId: lessonId, defaults: AppSettings.shared.teaching)
         _game = State(initialValue: o.game)
         _speedBonus = State(initialValue: o.speedBonus)
         _pacing = State(initialValue: o.pacing)
@@ -832,6 +847,17 @@ struct PresentLessonSheet: View {
                 } footer: {
                     Text(questions == 0 ? "This presentation has no questions yet, so nothing is saved to history."
                          : "Answers to its \(questions) question\(questions == 1 ? "" : "s") are saved to history as one session, so you can compare classes.")
+                }
+                if let lesson {
+                    Section {
+                        ProjectorThemePicker(themeId: Binding(get: { lesson.themeId }, set: { v in setTheme(v, lesson: lesson) }),
+                                             defaultId: lib.settings.presentationThemeId, swatchWidth: 104)
+                            .padding(.vertical, 4)
+                    } header: {
+                        Text("Projector theme")
+                    } footer: {
+                        Text("How the questions look on the projector. It's kept with the presentation, on all your devices.")
+                    }
                 }
                 Section("For the questions") {
                     Picker("Countdown", selection: $timerSec) {
@@ -926,10 +952,18 @@ struct PresentLessonSheet: View {
         #endif
     }
 
+    private func setTheme(_ id: String?, lesson: Lesson) {
+        store.update { lib in
+            guard var l = lib.lesson(lesson.id) else { return }
+            l.themeId = id
+            lib.save(l)
+        }
+    }
+
     /// Where the class's earlier run got to (with game mode's final leaderboard, as presented).
     private func resumeInfo(_ lesson: Lesson, _ earlier: Session) -> LessonResume {
         var plan = LessonPlan(lesson: lesson, library: store.library)
-        if game { plan.addFinalLeaderboardIfNeeded() }
+        if game && store.library.settings.finalLeaderboard { plan.addFinalLeaderboardIfNeeded() }
         return plan.resume(earlier)
     }
 
@@ -950,6 +984,7 @@ struct PresentLessonSheet: View {
             teamSource: TeamSource(rawValue: teamSource) ?? store.library.preferredTeamSource(for: cls.id), teamCount: max(2, teamCount),
             showWaiting: showWaiting, shuffleAnswers: shuffleAnswers)
         base.scoreboardPacing = pacing
+        base.themeId = store.library.themeId(forLesson: lesson)
         dismiss()
         runner.start(lesson: lesson, base: base, resume: resume)
     }
@@ -958,7 +993,7 @@ struct PresentLessonSheet: View {
         let plan = lesson.map { LessonPlan(lesson: $0, library: store.library) }
         var s = "Scores add up across every scored question in the presentation, quizzes and questions with a right answer. Opinion questions and quick checks don't score."
         if plan?.hasScoredQuestions == false { s = "Nothing in this presentation scores yet: opinion questions and quick checks don't." }
-        else if plan?.needsFinalLeaderboard == true { s += " The presentation doesn't end with a quiz, so a Leaderboard comes at the end." }
+        else if plan?.needsFinalLeaderboard == true && store.library.settings.finalLeaderboard { s += " The presentation doesn't end with a quiz, so a Leaderboard comes at the end." }
         return s
     }
 }
@@ -975,11 +1010,12 @@ struct LessonPresentOptions {
         self.pacing = pacing
     }
 
-    init(lessonId: UUID) {
+    /// This presentation's remembered choices; the scoreboard pacing starts from Settings until one is chosen.
+    init(lessonId: UUID, defaults: TeachingSettings = TeachingSettings()) {
         let d = UserDefaults.standard, k = Self.key(lessonId)
         game = d.bool(forKey: k + ".game")
         speedBonus = d.bool(forKey: k + ".speed")
-        pacing = ScoreboardPacing(rawValue: d.string(forKey: k + ".scoreboard") ?? "") ?? .endOfQuiz
+        pacing = ScoreboardPacing(rawValue: d.string(forKey: k + ".scoreboard") ?? "") ?? defaults.scoreboardPacing
     }
 
     func save(lessonId: UUID) {

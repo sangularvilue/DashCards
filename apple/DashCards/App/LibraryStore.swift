@@ -44,6 +44,13 @@ final class LibraryStore {
         }
     }
 
+    /// Settings carried over from this device's old preferences (stamped old, so real edits win). See AppSettings.
+    func adoptMigratedSettings(_ s: TeachingSettings) {
+        guard !library.hasSettings else { return }
+        library.adoptMigratedSettings(s)
+        changed()
+    }
+
     func replace(with lib: Library) {
         let old = library
         library = lib

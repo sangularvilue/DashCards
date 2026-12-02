@@ -98,7 +98,8 @@ extension Library {
     /// Classes with an empty name are skipped; a course always gets at least one class ("Class 1").
     @discardableResult
     public mutating func addCourse(name: String, classes list: [(name: String, pastedNames: String)]) -> Course {
-        let course = Course(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        var course = Course(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        course.gradingScale = settingsRecord?.gradingScale
         courses.append(course)
         var made = 0
         for c in list where !c.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

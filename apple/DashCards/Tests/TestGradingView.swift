@@ -22,8 +22,8 @@ struct TestGradingView: View {
     @State private var scopeClass: UUID?
     @State private var mode = Mode.grade
     @State private var screen = GradingScreen.start
-    /// Anonymous grading is on every time grading opens.
-    @State private var anonymous = true
+    /// Anonymous grading is on every time grading opens (unless Settings ▸ Grading says names show).
+    @State private var anonymous = AppSettings.shared.teaching.namesHidden
     @State private var itemId: UUID?
     @State private var studentId: UUID?
 

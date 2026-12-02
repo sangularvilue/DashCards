@@ -61,6 +61,8 @@ struct RootView: View {
         }
         // A presentation just added from a shared file opens under Courses.
         .onChange(of: AppNavigator.shared.lessonToOpen) { _, t in if t != nil { tab = .courses } }
+        // Settings ▸ Backups and the backup reminder can ask for a backup from anywhere.
+        .backupFlows(saving: Bindable(BackupMenu.shared).saving, restoring: Bindable(BackupMenu.shared).restoring)
         #if os(macOS)
         .frame(minWidth: 900, minHeight: 620)
         #else
