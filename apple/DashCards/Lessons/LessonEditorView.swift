@@ -5,47 +5,171 @@ import DashCardsCore
 
 // MARK: - A course's lessons
 
-/// The lessons of a course (sidebar "Lessons" on Mac and iPad).
+/// The lessons of a course (sidebar "Lessons" on Mac and iPad): a card per lesson with its
+/// first slide, what's in it, when it was last presented, and Present / Edit.
 struct CourseLessonList: View {
     @Environment(LibraryStore.self) private var store
     let courseId: UUID
     @State private var path = [UUID]()
     @State private var showNew = false
+    @State private var presenting: UUID?
+    @State private var deleting: Lesson?
 
     var body: some View {
         let lib = store.library
         let lessons = lib.lessons(in: courseId)
         NavigationStack(path: $path) {
-            List {
-                ForEach(lessons) { l in
-                    NavigationLink(value: l.id) { LessonRow(lesson: l) }
-                }
-                .onDelete { idx in
-                    let ids = idx.map { lessons[$0].id }
-                    store.update { l in ids.forEach { l.deleteLesson($0) } }
-                    ids.forEach { SlideStore.shared.deleteLesson($0) }
-                }
-            }
-            .overlay {
-                if lessons.isEmpty {
-                    ContentUnavailableView {
-                        Label("No lessons yet", systemImage: "rectangle.on.rectangle")
-                    } description: {
-                        Text("A lesson is your slides with DashCards questions in between: a quiz at the start, a few questions on the way. Import a PowerPoint, Keynote or PDF deck, or a Google Slides link.")
-                    } actions: {
-                        Button("New lesson…") { showNew = true }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Lessons").font(Theme.display(28))
+                            Text("\(lib.course(courseId)?.name ?? "") · \(lessons.count) lesson\(lessons.count == 1 ? "" : "s")")
+                                .font(.system(size: 13)).foregroundStyle(Theme.textMuted)
+                        }
+                        Spacer()
+                        Button { showNew = true } label: { Label("New lesson", systemImage: "plus") }
+                            .buttonStyle(PrimaryButtonStyle(compact: true)).fixedSize()
+                    }
+                    if lessons.isEmpty {
+                        emptyState
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 280, maximum: 420), spacing: 20)], spacing: 20) {
+                            ForEach(lessons) { l in
+                                LessonCard(lesson: l, lastPresented: lastPresented(l, in: lib),
+                                           open: { path = [l.id] }, present: { presenting = l.id }, delete: { deleting = l })
+                            }
+                            Button { showNew = true } label: {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "plus").font(.system(size: 24, weight: .semibold))
+                                    Text("New lesson").font(.system(size: 14, weight: .semibold))
+                                    Text("PowerPoint, Keynote, PDF or a Google Slides link")
+                                        .font(.system(size: 12)).foregroundStyle(Theme.textFaint).multilineTextAlignment(.center)
+                                }
+                                .foregroundStyle(Theme.accentText)
+                                .frame(maxWidth: .infinity, minHeight: 230)
+                                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.accent.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
+                .padding(24)
             }
-            .navigationTitle("\(lib.course(courseId)?.name ?? "") lessons")
+            .background(Theme.canvas)
+            .navigationTitle("")
             .navigationDestination(for: UUID.self) { LessonEditorView(lessonId: $0) }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { showNew = true } label: { Label("New lesson", systemImage: "plus") }
-                }
-            }
             .sheet(isPresented: $showNew) { NewLessonSheet(courseId: courseId) { path = [$0] } }
+            .sheet(item: $presenting) { PresentLessonSheet(lessonId: $0) }
+            .confirmationDialog("Delete \(deleting?.name ?? "this lesson")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+                Button("Delete lesson", role: .destructive) {
+                    if let id = deleting?.id {
+                        store.update { $0.deleteLesson(id) }
+                        SlideStore.shared.deleteLesson(id)
+                    }
+                    deleting = nil
+                }
+            } message: { Text("Its slides and questions go. Answers already given stay in History.") }
         }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "rectangle.on.rectangle.angled").font(.system(size: 40)).foregroundStyle(Theme.accentText)
+            Text("No lessons yet").font(Theme.display(22))
+            Text("Import a deck, then drop a quiz at the start and a few questions along the way. You present it all from DashCards.")
+                .font(.system(size: 14)).foregroundStyle(Theme.textMuted).multilineTextAlignment(.center).frame(maxWidth: 440)
+            Button("Import a deck…") { showNew = true }.buttonStyle(PrimaryButtonStyle(compact: true)).fixedSize()
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.window))
+    }
+
+    private func lastPresented(_ l: Lesson, in lib: Library) -> String? {
+        guard let s = lib.sessions(ofLesson: l.id).max(by: { $0.startedAt < $1.startedAt }) else { return nil }
+        let cls = lib.classGroup(s.classId)?.name ?? "a class"
+        return "Presented to \(cls) · \(s.startedAt.formatted(.relative(presentation: .named)))"
+    }
+}
+
+/// One lesson in the list.
+struct LessonCard: View {
+    let lesson: Lesson
+    let lastPresented: String?
+    let open: () -> Void
+    let present: () -> Void
+    let delete: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let questions = lesson.items.filter { $0.question != nil }.count
+        let quizzes = lesson.items.filter { if case .quiz = $0 { true } else { false } }.count
+        let firstSlide = lesson.items.lazy.compactMap { item -> LessonSlide? in if case .slide(let s) = item { s } else { nil } }.first
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: open) {
+                ZStack(alignment: .bottomLeading) {
+                    Group {
+                        if let firstSlide {
+                            SlideImage(slide: SlideRef(firstSlide, lessonId: lesson.id))
+                        } else {
+                            Theme.accentSoft.overlay(Image(systemName: "rectangle.on.rectangle").font(.system(size: 30)).foregroundStyle(Theme.accentText))
+                        }
+                    }
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    HStack(spacing: 6) {
+                        if quizzes > 0 { chip("\(quizzes) QUIZ\(quizzes == 1 ? "" : "ZES")", teal: true) }
+                        if questions > 0 { chip("\(questions) QUESTION\(questions == 1 ? "" : "S")", teal: false) }
+                    }
+                    .padding(10)
+                }
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(lesson.name).font(.system(size: 16, weight: .semibold)).lineLimit(2)
+                Text("\(lesson.slideCount) slide\(lesson.slideCount == 1 ? "" : "s")").font(.system(size: 12)).foregroundStyle(Theme.textMuted)
+                Text(lastPresented ?? "Not presented yet").font(.system(size: 12)).foregroundStyle(Theme.textFaint).lineLimit(1)
+                HStack(spacing: 8) {
+                    Button(action: present) { Label("Present", systemImage: "play.fill").lineLimit(1) }
+                        .buttonStyle(PrimaryButtonStyle(compact: true)).fixedSize()
+                    Button("Edit", action: open).buttonStyle(SecondaryButtonStyle()).fixedSize()
+                    Spacer()
+                    Menu {
+                        Button("Edit", action: open)
+                        Button("Present…", action: present)
+                        Divider()
+                        Button("Delete…", role: .destructive, action: delete)
+                    } label: { Image(systemName: "ellipsis").frame(width: 24, height: 24).contentShape(Rectangle()) }
+                    #if os(macOS)
+                    .menuStyle(.borderlessButton)
+                    #endif
+                    .menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("\(lesson.name) options")
+                }
+                .padding(.top, 4)
+            }
+            .padding(14)
+        }
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.window))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(hovering ? Theme.accent.opacity(0.6) : Theme.line))
+        .shadow(color: .black.opacity(hovering ? 0.10 : 0.04), radius: hovering ? 10 : 4, y: 2)
+        .onHover { hovering = $0 }
+        .contextMenu {
+            Button("Edit", action: open)
+            Button("Present…", action: present)
+            Divider()
+            Button("Delete…", role: .destructive, action: delete)
+        }
+    }
+
+    private func chip(_ text: String, teal: Bool) -> some View {
+        Text(text).font(.system(size: 10, weight: .bold)).tracking(0.6)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .foregroundStyle(.white)
+            .background(Capsule().fill(teal ? Theme.accent : Theme.ink))
     }
 }
 
