@@ -27,19 +27,27 @@ enum ScanImageCache {
         #endif
     }
 
-    static func cached(_ url: URL) -> Image? { cache.object(forKey: url.path as NSString).map(image) }
+    private static func key(_ url: URL, _ trim: Bool) -> NSString { (trim ? url.path : url.path + "#whole") as NSString }
 
-    static func load(_ url: URL) async -> Image? {
-        if let hit = cached(url) { return hit }
+    static func cached(_ url: URL, trim: Bool = true) -> Image? { cache.object(forKey: key(url, trim)).map(image) }
+
+    /// The image, cut down to the handwriting unless `trim` is off (a bubbled question keeps its empty bubbles).
+    static func load(_ url: URL, trim: Bool = true) async -> Image? {
+        if let hit = cached(url, trim: trim) { return hit }
         let u = url
-        guard let cg = await Task.detached(priority: .userInitiated, operation: { trimmed(u) }).value else { return nil }
+        guard let cg = await Task.detached(priority: .userInitiated, operation: { trim ? trimmed(u) : whole(u) }).value else { return nil }
         #if os(macOS)
         let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         #else
         let img = UIImage(cgImage: cg)
         #endif
-        cache.setObject(img, forKey: url.path as NSString)
+        cache.setObject(img, forKey: key(url, trim))
         return image(img)
+    }
+
+    nonisolated static func whole(_ url: URL) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, nil)
     }
 
     /// The answer cut down to the handwriting (plus a margin), so it can be shown large.

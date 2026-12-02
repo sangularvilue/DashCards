@@ -9,13 +9,22 @@ import Foundation
 /// Students in a shuffled but stable order, so grading doesn't follow the
 /// roster (or the teacher's expectations of who's who).
 ///
-/// Each student is ranked by a hash of the seed (the test and class) and their
-/// enrollment id. The same test and class give the same order on every device
-/// and every launch, a different test gives a different order, and adding a
-/// student slots them in without reshuffling everyone else.
+/// Each student is ranked by a hash of the seed and their enrollment id. While
+/// grading, the seed is the test, class and question: each question has its own
+/// order and numbers (stable while going back and forth on it, on every device
+/// and launch), so a number never becomes a student the teacher gets to know.
+/// Adding a student slots them in without reshuffling everyone else.
 public enum AnonymousOrder {
-    public static func seed(test: UUID, class classId: UUID) -> UUID {
-        var a = test.uuid, b = classId.uuid
+    public static func seed(test: UUID, class classId: UUID) -> UUID { xor(test, classId) }
+
+    /// The seed for one question: while names are hidden, every question gets its own order and
+    /// numbers, so "Student 13" on one question isn't "Student 13" on the next.
+    public static func seed(test: UUID, class classId: UUID, item: UUID) -> UUID {
+        xor(seed(test: test, class: classId), item)
+    }
+
+    static func xor(_ x: UUID, _ y: UUID) -> UUID {
+        var a = x.uuid, b = y.uuid
         var out = [UInt8](repeating: 0, count: 16)
         withUnsafeBytes(of: &a) { ab in withUnsafeBytes(of: &b) { bb in for i in 0..<16 { out[i] = ab[i] ^ bb[i] } } }
         return UUID(uuid: (out[0], out[1], out[2], out[3], out[4], out[5], out[6], out[7],

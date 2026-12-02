@@ -231,6 +231,15 @@ final class TestPageScanTests: XCTestCase {
         XCTAssertEqual(r.choices[id(0)], BubbleRead(choice: nil, needsReview: true), "two filled: \(r.darkness[id(0)] ?? [])")
         XCTAssertEqual(r.choices[id(1)], BubbleRead(choice: 0, needsReview: true), "faint: \(r.darkness[id(1)] ?? [])")
         XCTAssertEqual(r.choices[id(2)], BubbleRead(choice: nil, needsReview: false), "blank: \(r.darkness[id(2)] ?? [])")
+        // With pictures: the two unclear questions are cut out (prompt and bubbles) for the teacher; the clear one isn't.
+        let full = try read(photograph(page, corners: warped, size: frame))
+        for i in [0, 1] {
+            let region = try XCTUnwrap(layout.page(1)?.region(for: id(i)))
+            let jpeg = try XCTUnwrap(full.images[id(i)], "question \(i + 1)")
+            let img = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+            XCTAssertEqual(CGFloat(img.width), (region.frame.width + 16) * PaperPageReader.scale, accuracy: 2)
+        }
+        XCTAssertNil(full.images[id(2)])
     }
 
     func testLaterPagesAndOtherPages() throws {
