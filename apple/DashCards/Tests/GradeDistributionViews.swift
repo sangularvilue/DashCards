@@ -107,7 +107,8 @@ struct GradeDotPlot: View {
             let gap: CGFloat = 3
             let dot = max(5, min(Self.maxDot, colW * 0.62, (plotH - gap * CGFloat(tallest)) / CGFloat(tallest)))
             HStack(alignment: .bottom, spacing: 0) {
-                ForEach(labels.indices, id: \.self) { i in
+                // Lowest grade on the left, highest on the right, like any chart of scores.
+                ForEach(labels.indices.reversed(), id: \.self) { i in
                     VStack(spacing: 6) {
                         stack(i, dot: dot, gap: gap)
                             .frame(height: plotH, alignment: .bottom)

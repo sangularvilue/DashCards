@@ -57,6 +57,7 @@ struct DashCardsApp: App {
                 Button("Restore Backup…") { BackupMenu.shared.restoring = true }
             }
             CommandGroup(after: .importExport) { ImportScansCommand() }
+            CommandGroup(after: .toolbar) { ProjectorCommand() }
         }
         #endif
         #if os(macOS)
@@ -137,6 +138,42 @@ private struct ReopenMainWindow: ViewModifier {
 #endif
 
 #if os(macOS)
+/// The close/minimise/zoom buttons of the projector window: hidden, so the class sees only
+/// the class view, but they appear while the mouse is near the top of the window. In full
+/// screen they ride in the title bar macOS slides down when the mouse reaches the top.
+@MainActor
+final class ProjectorWindowButtons {
+    static let shared = ProjectorWindowButtons()
+    private weak var window: NSWindow?
+    private var monitor: Any?
+
+    func attach(_ w: NSWindow) {
+        window = w
+        w.acceptsMouseMovedEvents = true
+        setVisible(false)
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseExited]) { event in
+            MainActor.assumeIsolated { ProjectorWindowButtons.shared.track(event) }
+            return event
+        }
+    }
+
+    private func track(_ event: NSEvent) {
+        guard let w = window, event.window === w else { return }
+        if w.styleMask.contains(.fullScreen) { setVisible(true); return }
+        let fromTop = w.frame.height - event.locationInWindow.y
+        setVisible(event.type == .mouseMoved && fromTop < 44)
+    }
+
+    private func setVisible(_ visible: Bool) {
+        guard let w = window else { return }
+        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = w.standardWindowButton(b), button.isHidden == visible else { continue }
+            button.isHidden = !visible
+        }
+    }
+}
+
 /// The projector window shows nothing but the class view: no title bar or window
 /// buttons. With a second display connected it moves there and goes full screen.
 private struct ProjectorWindowSetup: NSViewRepresentable {
@@ -153,14 +190,11 @@ private struct ProjectorWindowSetup: NSViewRepresentable {
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.styleMask.insert(.fullSizeContentView)
-        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { w.standardWindowButton(b)?.isHidden = true }
+        ProjectorWindowButtons.shared.attach(w)
         w.backgroundColor = .white
         w.collectionBehavior.insert(.fullScreenPrimary)
-        // The teacher's screen is the one with the main window; the projector is any other.
-        let teacherScreen = NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }?.screen ?? NSScreen.main
-        guard NSScreen.screens.count > 1, let projector = NSScreen.screens.first(where: { $0 != teacherScreen }) else { return }
-        w.setFrame(projector.frame, display: true)
-        if !w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }
+        // Where it was asked to go (Show on …), or full screen on the other display if there is one.
+        ProjectorPlacement.shared.windowAppeared(w)
     }
 }
 #endif

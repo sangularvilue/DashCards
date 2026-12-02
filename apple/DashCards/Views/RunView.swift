@@ -182,10 +182,7 @@ struct ProjectorHint: View {
 
     var body: some View {
         #if os(macOS)
-        HStack {
-            Text("Open the projector window, drag it to the projector, and make it full screen.")
-            Button("Open projector window") { openWindow(id: "projector") }
-        }
+        ProjectorControls()
         #else
         if display.connected {
             Label("Projector connected. It shows the class view.", systemImage: "tv")
