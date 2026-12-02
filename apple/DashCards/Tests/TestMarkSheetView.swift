@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import CoreGraphics
 import ImageIO
 import PDFKit
@@ -138,8 +139,8 @@ struct TestMarkSheetView: View {
                     }
                     .buttonStyle(SecondaryButtonStyle())
                     .keyboardShortcut("p", modifiers: .command)
-                    ShareLink(item: url) { Label("Share PDF", systemImage: "square.and.arrow.up") }
-                        .buttonStyle(SecondaryButtonStyle())
+                    ExportButton("Save PDF", systemImage: "square.and.arrow.down", type: .pdf,
+                                 fileName: url.deletingPathExtension().lastPathComponent) { url }
                 }
                 Button("Done") { dismiss() }
                     .buttonStyle(SecondaryButtonStyle())

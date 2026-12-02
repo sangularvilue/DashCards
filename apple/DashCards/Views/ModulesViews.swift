@@ -286,7 +286,8 @@ struct ShareModuleSheet: View {
                 }
                 if let file {
                     Section {
-                        ShareLink(item: file) { Label("Save or share the module file", systemImage: "square.and.arrow.up") }
+                        ExportButton("Save the module file", systemImage: "square.and.arrow.down", type: .json,
+                                     fileName: file.deletingPathExtension().lastPathComponent) { file }
                         Link(destination: URL(string: "https://github.com/sangularvilue/DashCards/issues/new?title=Community+module:+\(title.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")")!) {
                             Label("Submit it to the community (GitHub)", systemImage: "person.3")
                         }

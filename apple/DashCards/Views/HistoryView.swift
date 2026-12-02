@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import SwiftUI
 import DashCardsCore
 
@@ -84,7 +85,8 @@ struct HistoryView: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     if let cls, let url = csvURL(cls) {
-                        ShareLink(item: url) { Label("Export CSV", systemImage: "square.and.arrow.up") }
+                        ExportButton("Export CSV", systemImage: "tablecells", type: .commaSeparatedText,
+                                     fileName: url.deletingPathExtension().lastPathComponent) { url }
                     }
                 }
             }

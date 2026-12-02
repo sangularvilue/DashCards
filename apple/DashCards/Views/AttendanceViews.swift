@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import SwiftUI
 import DashCardsCore
 
@@ -35,7 +36,10 @@ struct AttendanceHistoryView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 if !records.isEmpty, let url = csvFile(lib) {
-                    ToolbarItem(placement: .primaryAction) { ShareLink(item: url) { Label("Export CSV", systemImage: "square.and.arrow.up") } }
+                    ToolbarItem(placement: .primaryAction) {
+                        ExportButton("Export CSV", systemImage: "tablecells", type: .commaSeparatedText,
+                                     fileName: url.deletingPathExtension().lastPathComponent) { url }
+                    }
                 }
             }
         }

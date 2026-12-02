@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import SwiftUI
 import DashCardsCore
 
@@ -103,14 +104,38 @@ struct PrintCardsMenu: View {
     let title: String
 
     var body: some View {
+        // A click prints one student per page; the menu has the smaller size and Save PDF.
         Menu {
-            if let url = try? CardPDF.make(for: roster, size: .large, title: title) {
-                ShareLink(item: url) { Label("One student per page (8 in)", systemImage: "doc") }
+            Section("One student per page (8 in)") {
+                Button("Print…", systemImage: "printer") { printCards(.large) }
+                saveButton(.large)
             }
-            if let url = try? CardPDF.make(for: roster, size: .standard, title: "\(title) small") {
-                ShareLink(item: url) { Label("Two per page (5.25 in)", systemImage: "doc.on.doc") }
+            Section("Two per page (5.25 in)") {
+                Button("Print…", systemImage: "printer") { printCards(.standard) }
+                saveButton(.standard)
             }
-        } label: { Label("Print cards", systemImage: "printer") }
+        } label: { Label("Print cards", systemImage: "printer") } primaryAction: { printCards(.large) }
+        .disabled(roster.isEmpty)
+    }
+
+    private func file(_ size: CardPDF.Size) -> URL? {
+        try? CardPDF.make(for: roster, size: size, title: size == .large ? title : "\(title) small")
+    }
+
+    private func printCards(_ size: CardPDF.Size) {
+        guard let url = file(size) else { return }
+        TestMarkSheetPDF.print(url, jobName: "\(title) cards", actualSize: true)
+    }
+
+    @ViewBuilder private func saveButton(_ size: CardPDF.Size) -> some View {
+        #if os(macOS)
+        Button("Save PDF…", systemImage: "square.and.arrow.down") {
+            guard let url = file(size) else { return }
+            Task { try? await ExportButton.saveWithPanel(url, fileName: "\(title) cards\(size == .large ? "" : " small")", type: .pdf) }
+        }
+        #else
+        if let url = file(size) { ShareLink(item: url) { Label("Save or share the PDF", systemImage: "square.and.arrow.up") } }
+        #endif
     }
 }
 

@@ -104,21 +104,7 @@ struct ExportButton: View {
     @MainActor private func save() async {
         guard let url = await file() else { return }
         #if os(macOS)
-        let panel = NSSavePanel()
-        panel.directoryURL = ExportButton.downloads
-        panel.nameFieldStringValue = type == .folder ? fileName : "\(fileName).\(ext)"
-        panel.allowedContentTypes = [type]
-        panel.canCreateDirectories = true
-        panel.isExtensionHidden = false
-        let response: NSApplication.ModalResponse
-        if let window = NSApp.keyWindow { response = await panel.beginSheetModal(for: window) } else { response = panel.runModal() }
-        guard response == .OK, let dest = panel.url else { return }
-        do {
-            if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
-            try FileManager.default.copyItem(at: url, to: dest)
-        } catch {
-            self.error = error.localizedDescription
-        }
+        do { try await Self.saveWithPanel(url, fileName: fileName, type: type) } catch { self.error = error.localizedDescription }
         #else
         document = ExportedFileDocument(url: url)
         exporting = true
@@ -131,6 +117,22 @@ struct ExportButton: View {
     }
 
     #if os(macOS)
+    /// Asks where to save a file that's already made (starting in Downloads) and copies it there.
+    @MainActor static func saveWithPanel(_ url: URL, fileName: String, type: UTType) async throws {
+        let ext = type == .folder ? "" : type.preferredFilenameExtension ?? ""
+        let panel = NSSavePanel()
+        panel.directoryURL = downloads
+        panel.nameFieldStringValue = type == .folder ? safeName(fileName) : "\(safeName(fileName)).\(ext)"
+        panel.allowedContentTypes = [type]
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        let response: NSApplication.ModalResponse
+        if let window = NSApp.keyWindow { response = await panel.beginSheetModal(for: window) } else { response = panel.runModal() }
+        guard response == .OK, let dest = panel.url else { return }
+        if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
+        try FileManager.default.copyItem(at: url, to: dest)
+    }
+
     /// The user's real Downloads folder (inside the sandbox the container's Downloads points there too).
     static var downloads: URL? {
         if let pw = getpwuid(getuid()), let home = pw.pointee.pw_dir {
