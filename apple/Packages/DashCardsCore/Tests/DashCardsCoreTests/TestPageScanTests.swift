@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreImage
+import CoreText
 import XCTest
 @testable import DashCardsCore
 
@@ -132,8 +133,8 @@ final class TestPageScanTests: XCTestCase {
         for w in written {
             let jpeg = try XCTUnwrap(r.images[w.itemId])
             let img = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
-            XCTAssertEqual(CGFloat(img.width), (w.answerRect!.width + 16) * PaperPageReader.scale, accuracy: 2)
-            XCTAssertEqual(CGFloat(img.height), (w.answerRect!.height + 16) * PaperPageReader.scale, accuracy: 2)
+            XCTAssertEqual(CGFloat(img.width), (w.answerRect!.width + 16) * r.imageScale, accuracy: 2)
+            XCTAssertEqual(CGFloat(img.height), (w.answerRect!.height + 16) * r.imageScale, accuracy: 2)
         }
     }
 
@@ -237,7 +238,7 @@ final class TestPageScanTests: XCTestCase {
             let region = try XCTUnwrap(layout.page(1)?.region(for: id(i)))
             let jpeg = try XCTUnwrap(full.images[id(i)], "question \(i + 1)")
             let img = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
-            XCTAssertEqual(CGFloat(img.width), (region.frame.width + 16) * PaperPageReader.scale, accuracy: 2)
+            XCTAssertEqual(CGFloat(img.width), (region.frame.width + 16) * full.imageScale, accuracy: 2)
         }
         XCTAssertNil(full.images[id(2)])
     }
@@ -298,5 +299,62 @@ final class TestPageScanTests: XCTestCase {
         }
         let a = try XCTUnwrap(PageTransform(from: Array(src.prefix(3)), to: Array(dst.prefix(3))))
         for (s, d) in zip(src.prefix(3), dst.prefix(3)) { XCTAssertEqual(a.apply(s).x, d.x, accuracy: 0.001) }
+    }
+
+    /// A camera still (12 MP, page filling most of it, with sensor noise) of pages whose answer boxes are
+    /// written full: the written answers come out at 216 dpi, small enough to sync over Bluetooth.
+    /// Measured (KB, fill-in / short answer / full essay box): 144 dpi at quality 0.75 was 17 / 90 / 262 with
+    /// noise and 13 / 47 / 164 without; 216 dpi, paper whitened, quality 0.6 is 15 / 60 / 201 and 16 / 56 / 189.
+    func testWrittenAnswersFromACameraStill() throws {
+        let size = CGSize(width: 3024, height: 4032)
+        let corners = [CGPoint(x: 260, y: 230), CGPoint(x: 2800, y: 290), CGPoint(x: 200, y: 3640), CGPoint(x: 2860, y: 3700)]
+        for pageNo in 1...layout.pageCount {
+            let page = layout.page(pageNo)!
+            let printed = try XCTUnwrap(TestPageArt.render(page: page, of: layout, testNumber: 4, card: 17, period: 3,
+                                                           studentName: "Ada Lovelace", className: "3rd Period", scale: 5) { ctx in
+                let font = CTFontCreateWithName("Noteworthy-Light" as CFString, 13, nil)
+                for r in page.regions where r.answerRect != nil {
+                    let box = r.answerRect!
+                    var y = box.minY + 16, line = 0
+                    while y < box.maxY - 4 {
+                        let text = line % 2 == 0 ? "Because the senate lost control of the army and Caesar crossed" : "the Rubicon, then Augustus kept the old titles but held power."
+                        let s = NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font,
+                                                                              NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0.15, alpha: 1)])
+                        ctx.saveGState()
+                        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+                        ctx.textPosition = CGPoint(x: box.minX + 8, y: y)
+                        CTLineDraw(CTLineCreateWithAttributedString(s), ctx)
+                        ctx.restoreGState()
+                        y += 22; line += 1
+                    }
+                }
+            })
+            let clean = photograph(printed, corners: corners, size: size)
+            let noisy = CIFilter(name: "CIRandomGenerator")!.outputImage!.cropped(to: CGRect(origin: .zero, size: size))
+                .applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0.04, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0.04, y: 0, z: 0, w: 0),
+                                                              "inputBVector": CIVector(x: 0.04, y: 0, z: 0, w: 0), "inputBiasVector": CIVector(x: -0.02, y: -0.02, z: -0.02, w: 0)])
+                .applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: CIImage(cgImage: clean)])
+            let photo = try XCTUnwrap(CIContext().createCGImage(noisy, from: CGRect(origin: .zero, size: size)))
+            let r = try PaperPageReader.read(photo, layout: { _ in self.layout }, withImages: true).get()
+            XCTAssertEqual(r.imageScale, PaperPageReader.maxImageScale)
+            for region in page.regions where region.answerRect != nil {
+                let jpeg = try XCTUnwrap(r.images[region.itemId])
+                let img = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+                XCTAssertEqual(CGFloat(img.width), (region.answerRect!.width + 16) * 3, accuracy: 2)
+                XCTAssertLessThan(jpeg.count, 250_000, "page \(pageNo) \(region.kind): \(jpeg.count / 1024) KB")
+                print("CUTOUT page \(pageNo) \(region.kind): \(img.width)x\(img.height) px, \(jpeg.count / 1024) KB")
+            }
+        }
+    }
+
+    func testImageScaleFollowsThePhoto() throws {
+        let s = TestLayout.pageSize
+        let page = [CGPoint(x: 0, y: 0), CGPoint(x: s.width, y: 0), CGPoint(x: 0, y: s.height), CGPoint(x: s.width, y: s.height)]
+        func scale(_ k: CGFloat) -> CGFloat {
+            PaperPageReader.imageScale(for: PageTransform(from: page, to: page.map { CGPoint(x: $0.x * k + 40, y: $0.y * k + 30) })!)
+        }
+        XCTAssertEqual(scale(1.5), 2)   // a small frame: no smaller than the bubbles' page
+        XCTAssertEqual(scale(2.6), 2.5) // in quarters
+        XCTAssertEqual(scale(4.4), 3)   // a still: capped at 216 dpi
     }
 }

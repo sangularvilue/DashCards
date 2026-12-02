@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreImage
+import ImageIO
 import Observation
 import Vision
 import DashCardsCore
@@ -61,6 +62,21 @@ final class CameraScanner {
 
     /// Session presets to try first, best first (e.g. 4K for reading paper tests). Set before `start`.
     var preferredPresets: [AVCaptureSession.Preset] = []
+
+    /// Also take full-resolution still photos (`capturePhoto`), for reading paper tests. Set before `start`.
+    /// The camera then runs in the mode with the biggest stills that still streams 1080p or better video.
+    var capturesStills = false
+    /// Size of the stills `capturePhoto` takes; nil when this camera takes none.
+    private(set) var photoSize: PixelSize?
+    /// Size of the live video frames.
+    private(set) var videoSize: PixelSize?
+    /// The camera's stills have more detail than its video frames (so taking one is worth the moment it takes).
+    var takesBiggerStills: Bool {
+        guard let photoSize, let videoSize else { return false }
+        return photoSize.pixels > videoSize.pixels
+    }
+    private var photoOutput: AVCapturePhotoOutput?
+    private var photoInFlight: PhotoCatcher?
 
     /// Turn the card reader off (for paper tests, which read whole frames instead).
     func setReadsCards(_ on: Bool) { worker.setReadsCards(on) }
@@ -129,6 +145,18 @@ final class CameraScanner {
         session.addOutput(output)
         currentCamera = device
         errorMessage = nil
+        photoOutput = nil
+        photoSize = nil
+        if capturesStills { addStills(device) }
+        let dims = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+        videoSize = PixelSize(width: Int(dims.width), height: Int(dims.height))
+        #if os(iOS)
+        // Pages are held close: keep the focus searching near the camera while scanning them.
+        if device.isAutoFocusRangeRestrictionSupported, (try? device.lockForConfiguration()) != nil {
+            device.autoFocusRangeRestriction = capturesStills ? .near : .none
+            device.unlockForConfiguration()
+        }
+        #endif
         #if os(iOS)
         // Keep frames upright however the device is held: the answer depends on
         // which edge of the card points up.
@@ -137,7 +165,8 @@ final class CameraScanner {
         rotation = coordinator
         let apply = { [weak self, weak output] in
             guard let self, let output else { return }
-            if let conn = output.connection(with: .video), conn.isVideoRotationAngleSupported(coordinator.videoRotationAngleForHorizonLevelCapture) {
+            for conn in [output.connection(with: .video), self.photoOutput?.connection(with: .video)].compactMap({ $0 })
+            where conn.isVideoRotationAngleSupported(coordinator.videoRotationAngleForHorizonLevelCapture) {
                 conn.videoRotationAngle = coordinator.videoRotationAngleForHorizonLevelCapture
             }
             if let conn = self.previewLayer.connection, conn.isVideoRotationAngleSupported(coordinator.videoRotationAngleForHorizonLevelPreview) {
@@ -150,6 +179,57 @@ final class CameraScanner {
             coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { _, _ in Task { @MainActor in apply() } },
         ]
         #endif
+    }
+
+    /// Adds a photo output and switches the camera to the mode with the biggest useful stills
+    /// (CameraChoice): on a recent iPhone 24 MP (or 12 MP) stills beside 1440p–4K video; on a Mac,
+    /// the biggest the camera has (a Continuity Camera iPhone takes 12 MP and more).
+    private func addStills(_ device: AVCaptureDevice) {
+        let photo = AVCapturePhotoOutput()
+        guard session.canAddOutput(photo) else { return }
+        session.addOutput(photo)
+        let formats = device.formats
+        let options = formats.map { f -> CameraChoice.Format in
+            let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            return CameraChoice.Format(video: PixelSize(width: Int(d.width), height: Int(d.height)),
+                                       maxFrameRate: f.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0,
+                                       photoSizes: f.supportedMaxPhotoDimensions.map { PixelSize(width: Int($0.width), height: Int($0.height)) })
+        }
+        if let best = CameraChoice.bestFormatForStills(options), (try? device.lockForConfiguration()) != nil {
+            device.activeFormat = formats[best]
+            device.unlockForConfiguration()
+        }
+        // The still size must be one the camera's current mode lists.
+        let sizes = device.activeFormat.supportedMaxPhotoDimensions
+        if let size = CameraChoice.largestPhoto(sizes.map { PixelSize(width: Int($0.width), height: Int($0.height)) }),
+           let dims = sizes.first(where: { Int($0.width) == size.width && Int($0.height) == size.height }) {
+            photo.maxPhotoDimensions = dims
+            photoSize = size
+        }
+        photo.maxPhotoQualityPrioritization = .quality
+        photoOutput = photo
+    }
+
+    /// Takes a still at full resolution (no flash) and returns it upright, or nil if the camera
+    /// takes none or it fails. It stays on this device, like the video frames.
+    func capturePhoto() async -> CGImage? {
+        guard let output = photoOutput, isRunning, output.connection(with: .video)?.isActive == true else { return nil }
+        let settings = AVCapturePhotoSettings()
+        settings.maxPhotoDimensions = output.maxPhotoDimensions
+        // Balanced: sharp and clean, without the second-long wait of the best quality.
+        settings.photoQualityPrioritization = output.maxPhotoQualityPrioritization.rawValue >= AVCapturePhotoOutput.QualityPrioritization.balanced.rawValue
+            ? .balanced : output.maxPhotoQualityPrioritization
+        if output.supportedFlashModes.contains(.off) { settings.flashMode = .off }
+        let catcher = PhotoCatcher()
+        // The photo output doesn't keep its delegate alive; this does, until the still is in.
+        photoInFlight = catcher
+        defer { photoInFlight = nil }
+        return await withCheckedContinuation { (c: CheckedContinuation<CGImage?, Never>) in
+            catcher.finish = { c.resume(returning: $0) }
+            output.capturePhoto(with: settings, delegate: catcher)
+            // Never wait on a camera that doesn't answer: the video frame is read instead.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) { catcher.done(nil) }
+        }
     }
 
     static func availableCameras() -> [AVCaptureDevice] {
@@ -170,6 +250,39 @@ final class CameraScanner {
     }
 }
 
+/// Receives one still and decodes it upright (the photo's orientation applied to its pixels).
+private final class PhotoCatcher: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
+    var finish: ((CGImage?) -> Void)?
+    private let lock = NSLock()
+
+    /// Hands back the result once (the photo, or nil on an error or timeout, whichever comes first).
+    func done(_ image: CGImage?) {
+        lock.lock()
+        let f = finish
+        finish = nil
+        lock.unlock()
+        f?(image)
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        guard error == nil, let data = photo.fileDataRepresentation(),
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return done(nil) }
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let long = max(props?[kCGImagePropertyPixelWidth] as? Int ?? 0, props?[kCGImagePropertyPixelHeight] as? Int ?? 0)
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(long, 1),
+        ]
+        done(CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary))
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
+        if error != nil { done(nil) }
+    }
+}
+
 /// Receives camera frames on a background queue and runs the reader.
 final class FrameWorker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     var deliver: (([Detection], CGSize, Double, Double) -> Void)?
@@ -182,7 +295,14 @@ final class FrameWorker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
     private var frameCount = 0
     private var lastDone = 0.0
     private var fps = 0.0
-    /// Longest side the reader works on; bigger frames are thinned out to this.
+    /// Longest side the card reader works on; bigger frames are thinned out to this. Cards are read
+    /// at 1080p (iOS asks for 1080p video): measured on synthetic classrooms (36 cards, clutter; core
+    /// CardReadingResolutionBench, release build, M5 Pro), the reader takes per frame
+    ///   1920x1080 34–68 ms · 2560x1440 49–99 ms · 3200x1800 67–124 ms · 3840x2160 93–157 ms,
+    /// about in proportion to the pixels. 1080p reads every card whose code is 14 px or more across
+    /// (cards at the back of a room are 20–30 px); 1440p and 4K only add codes of about 12 px, smaller
+    /// than any real back row. A15+ iPhones and M-series iPads are in the same ballpark (a phone a little slower), so a bigger frame would
+    /// cost each student's read 40–130% more time for no card that's actually in a classroom.
     private let maxSide = 1920
 
     func setAllowed(_ a: Set<Int>?) { lock.lock(); allowed = a; lock.unlock() }

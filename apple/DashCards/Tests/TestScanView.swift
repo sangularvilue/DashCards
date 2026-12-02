@@ -346,6 +346,8 @@ struct TestScanView: View {
     private func run(courseId: UUID) async {
         _ = TestPDF.registerFonts
         scanner.preferredPresets = [.hd4K3840x2160, .hd1920x1080]
+        // Video finds a steady page; a full-resolution still is then taken of it for the written answers.
+        scanner.capturesStills = true
         scanner.setReadsCards(false)
         scanner.setKeepsLatestFrame(true)
         let chosen = cameraId.flatMap { id in CameraScanner.availableCameras().first { $0.uniqueID == id } }
@@ -402,9 +404,17 @@ struct TestScanView: View {
             status = .reading
             return
         }
-        // Two matching reads in a row: keep it. Cut out the written answers from this frame.
+        // Two matching reads in a row: keep it. Cut out the written answers from a full-resolution
+        // still of the page; if there's none, or it doesn't read as the same page (it was turned),
+        // from this video frame.
         pending = nil
-        let full = await Task.detached(priority: .userInitiated) { TestPageReader.read(frame, courseId: courseId, library: lib, withImages: true) }.value
+        let still = scanner.takesBiggerStills ? await scanner.capturePhoto() : nil
+        let full = await Task.detached(priority: .userInitiated) { () -> Result<TestPageRead, TestPageReadFailure> in
+            if let still, case .success(let r) = TestPageReader.read(still, courseId: courseId, library: lib, withImages: true), r.sameReading(as: read) {
+                return .success(r)
+            }
+            return TestPageReader.read(frame, courseId: courseId, library: lib, withImages: true)
+        }.value
         guard case .success(var final) = full, final.sameReading(as: read) else { return }
         final.choices = read.choices
         guard let entry = TestPageReader.recordAndDescribe(final, owner: owner, store: store) else { return }
