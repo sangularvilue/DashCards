@@ -83,33 +83,119 @@ struct DashCardsApp: App {
 #if os(iOS)
 /// When a projector or TV is connected (HDMI adapter, or AirPlay screen mirroring),
 /// show the projector view there as a separate screen instead of mirroring.
+///
+/// iOS gives an app its own content on a connected display only through a scene with the
+/// role `windowExternalDisplayNonInteractive`, and only once the app puts a window in that
+/// scene; until then iOS mirrors the iPad. Three routes lead to `ProjectorScreens.attach`, so
+/// the window appears however iOS and SwiftUI hand the scene over:
+/// 1. Info.plist's UIApplicationSceneManifest names `DashCardsProjectorSceneDelegate` for that
+///    role (project.yml). Builds up to 1.0 (31) had no scene manifest at all.
+/// 2. This app delegate returns the same delegate class when UIKit asks for a configuration.
+/// 3. `UIScene.willConnectNotification`, plus a sweep of the scenes already connected at
+///    launch (Screen Mirroring was on before DashCards opened).
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        MainActor.assumeIsolated { ProjectorScreens.shared.start() }
+        return true
+    }
+
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        let config = UISceneConfiguration(name: nil, sessionRole: session.role)
         if session.role == .windowExternalDisplayNonInteractive {
+            let config = UISceneConfiguration(name: ProjectorScreens.configurationName, sessionRole: session.role)
             config.delegateClass = ProjectorSceneDelegate.self
+            return config
         }
-        return config
+        return UISceneConfiguration(name: nil, sessionRole: session.role)
     }
 }
 
+/// The scene delegate for the class view on a TV or projector. Its Objective-C name is fixed
+/// because Info.plist refers to it by name.
+@objc(DashCardsProjectorSceneDelegate)
 final class ProjectorSceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let ws = scene as? UIWindowScene else { return }
-        let w = UIWindow(windowScene: ws)
-        w.rootViewController = UIHostingController(rootView: ProjectorView())
-        w.isHidden = false
-        window = w
-        Task { @MainActor in ExternalDisplay.shared.connected = true }
+        window = MainActor.assumeIsolated { ProjectorScreens.shared.attach(ws) }
     }
     func sceneDidDisconnect(_ scene: UIScene) {
+        MainActor.assumeIsolated { ProjectorScreens.shared.detach(scene) }
         window = nil
-        Task { @MainActor in ExternalDisplay.shared.connected = false }
+    }
+}
+
+/// The class-view windows on connected displays, one per external-display scene.
+@MainActor
+final class ProjectorScreens {
+    static let shared = ProjectorScreens()
+    static let configurationName = "Projector"
+    private var windows = [ObjectIdentifier: UIWindow]()
+    private var started = false
+
+    func start() {
+        guard !started else { return }
+        started = true
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { note in
+            guard let ws = note.object as? UIWindowScene else { return }
+            MainActor.assumeIsolated { _ = ProjectorScreens.shared.attach(ws) }
+        }
+        nc.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { note in
+            guard let scene = note.object as? UIScene else { return }
+            MainActor.assumeIsolated { ProjectorScreens.shared.detach(scene) }
+        }
+        sweep()
+        // Scenes can finish connecting just after the app delegate returns.
+        DispatchQueue.main.async { MainActor.assumeIsolated { ProjectorScreens.shared.sweep() } }
+    }
+
+    /// Puts the class view on every external display already connected.
+    func sweep() {
+        for case let ws as UIWindowScene in UIApplication.shared.connectedScenes { attach(ws) }
+    }
+
+    /// Shows the class view full screen in an external-display scene. Ignores the teacher's
+    /// own scenes, and reuses the window if this scene already has one.
+    @discardableResult
+    func attach(_ scene: UIWindowScene) -> UIWindow? {
+        guard scene.session.role == .windowExternalDisplayNonInteractive else { return nil }
+        let key = ObjectIdentifier(scene)
+        if let w = windows[key] { return w }
+        let w = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: ExternalProjectorRoot())
+        host.view.backgroundColor = .white
+        w.rootViewController = host
+        w.backgroundColor = .white
+        w.isHidden = false
+        windows[key] = w
+        ExternalDisplay.shared.connected = true
+        return w
+    }
+
+    func detach(_ scene: UIScene) {
+        guard let w = windows.removeValue(forKey: ObjectIdentifier(scene)) else { return }
+        w.isHidden = true
+        w.rootViewController = nil
+        ExternalDisplay.shared.connected = !windows.isEmpty
+    }
+}
+
+/// The projector view on a TV. TVs (AirPlay ones especially) can overscan and crop the
+/// edges, so on top of the screen's safe area the class view keeps a margin, in the colour
+/// of what is shown (white, or black behind slides).
+private struct ExternalProjectorRoot: View {
+    @State private var feed = ProjectorFeed.shared
+    var body: some View {
+        GeometryReader { geo in
+            ProjectorView()
+                .padding(min(geo.size.width, geo.size.height) * 0.04)
+        }
+        .background((feed.state.phase == .slide ? Color.black : Color.white).ignoresSafeArea())
     }
 }
 #endif
 
+/// Whether the class view is showing on a connected TV or projector (iPad and iPhone).
 @MainActor @Observable
 final class ExternalDisplay {
     static let shared = ExternalDisplay()

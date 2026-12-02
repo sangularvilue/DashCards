@@ -113,6 +113,34 @@ public enum GameScoring {
         }
         return out
     }
+
+    /// The teams ranked by score after these questions, with what each won on the last
+    /// question and the places it moved since the one before. Labelled with the teams' own
+    /// names (house names in a house game).
+    public static func teamStandings(_ asked: [AskedQuestion], game: TeamGame, speedBonus: Bool) -> [TeamStanding] {
+        let now = teamScores(asked, game: game, speedBonus: speedBonus)
+        let before = teamScores(asked.prefix(max(0, asked.count - 1)), game: game, speedBonus: speedBonus)
+        func ranking(_ sc: [UUID: Int]) -> [UUID] {
+            game.teams.sorted { (sc[$0.id] ?? 0, $1.name) > (sc[$1.id] ?? 0, $0.name) }.map(\.id)
+        }
+        let rankNow = ranking(now), rankBefore = ranking(before)
+        return rankNow.enumerated().compactMap { i, id in
+            guard let t = game.teams.first(where: { $0.id == id }) else { return nil }
+            let was = rankBefore.firstIndex(of: id) ?? i
+            return TeamStanding(team: t, score: now[id] ?? 0, gained: (now[id] ?? 0) - (before[id] ?? 0),
+                                move: asked.count > 1 ? was - i : 0)
+        }
+    }
+}
+
+/// One row of a team game's scoreboard.
+public struct TeamStanding: Hashable, Sendable {
+    public var team: Team
+    public var score: Int
+    /// Points (or rounds) won on the last question.
+    public var gained: Int
+    /// Places moved up (+) or down (−) since the question before.
+    public var move: Int
 }
 
 extension Library {
@@ -192,10 +220,35 @@ extension Library {
             teams = houses
             let ids = Set(teams.map(\.id))
             for e in roster { if let h = student(e.studentId)?.houseId, ids.contains(h) { teamOf[e.id] = h } }
+            // Houses need at least two of them in this class. Anyone without a house still
+            // plays, for "No house", rather than silently scoring for nobody.
+            guard Set(teamOf.values).count >= 2 else { return nil }
+            if teamOf.count < roster.count {
+                let none = Team(id: Self.noHouseTeamId, name: Self.noHouseName)
+                teams.append(none)
+                for e in roster where teamOf[e.id] == nil { teamOf[e.id] = none.id }
+            }
         }
         let used = Set(teamOf.values)
         guard used.count >= 2 else { return nil }
         return TeamGame(rule: rule, teams: teams.filter { used.contains($0.id) }, teamOf: teamOf)
+    }
+
+    /// The team students without a house play for in a house game.
+    public static let noHouseTeamId = UUID(uuidString: "D45C0000-0000-4000-8000-000000000000")!
+    public static let noHouseName = "No house"
+
+    /// Where a team game's teams come from when the teacher hasn't chosen: the houses if this
+    /// class's students are in at least two, else the class's saved teams, else random ones.
+    public func preferredTeamSource(for classId: UUID) -> TeamSource {
+        for s in [TeamSource.houses, .classTeams] where teamGame(for: classId, rule: .average, source: s) != nil { return s }
+        return .random
+    }
+
+    /// This class's students without a house.
+    public func studentsWithoutHouse(in classId: UUID) -> [Enrollment] {
+        let ids = Set(houses.map(\.id))
+        return roster(classId).filter { e in student(e.studentId)?.houseId.map(ids.contains) != true }
     }
 
     // MARK: Houses

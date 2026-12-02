@@ -41,7 +41,7 @@ struct SessionSetupView: View {
                      speedBonus: game && timer > 0 && d.bool(forKey: "run.speed"),
                      scanMode: ScanMode(rawValue: d.string(forKey: "run.mode") ?? "") ?? .sweep,
                      teamRule: game ? TeamRule(rawValue: d.string(forKey: "run.teamRule") ?? "") : nil,
-                     teamSource: TeamSource(rawValue: d.string(forKey: "run.teamSource") ?? "") ?? .random,
+                     teamSource: TeamSource(rawValue: d.string(forKey: "run.teamSource") ?? "") ?? lib.preferredTeamSource(for: cls.id),
                      teamCount: max(2, d.object(forKey: "run.teamCount") as? Int ?? 2),
                      showWaiting: d.bool(forKey: "run.showWaiting"),
                      shuffleAnswers: d.bool(forKey: "run.shuffle"))
@@ -187,9 +187,9 @@ struct ProjectorHint: View {
         ProjectorControls()
         #else
         if display.connected {
-            Label("Projector connected. It shows the class view.", systemImage: "tv")
+            Label("TV or projector connected. It shows the class view; your controls stay here.", systemImage: "tv")
         } else {
-            Text("To show questions on the projector, connect it with an HDMI adapter, or use Screen Mirroring to an Apple TV. DashCards shows the class view there and keeps your controls on this screen.")
+            Label("To show questions on a TV, turn on Screen Mirroring in Control Center (or plug in an HDMI adapter). DashCards shows the class view there and keeps your controls here.", systemImage: "tv.slash")
         }
         #endif
     }

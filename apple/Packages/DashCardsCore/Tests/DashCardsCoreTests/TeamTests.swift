@@ -82,4 +82,42 @@ final class HouseTests: XCTestCase {
         XCTAssertEqual(mac.houses.map(\.name), ["Red", "Blue"])
         XCTAssertEqual(mac.students.first { $0.id == lib.students[0].id }?.houseId, red)
     }
+
+    /// A teacher played "by house" and the scoreboard said "Team 1" and "Team 2".
+    func testHouseGameScoreboardShowsHouseNames() throws {
+        var lib = Library.sample()
+        let cls = lib.classes[0].id
+        // Before houses exist, an unchosen source falls back to random teams named "Team n".
+        XCTAssertEqual(lib.preferredTeamSource(for: cls), .random)
+        lib.addHouse(named: "Gryffindor")
+        lib.addHouse(named: "Slytherin")
+        let g = lib.houses[0].id, s = lib.houses[1].id
+        let roster = lib.roster(cls)
+        XCTAssertGreaterThanOrEqual(roster.count, 3)
+        // Everyone but the last student gets a house.
+        for (i, e) in roster.dropLast().enumerated() { lib.setHouse(i % 2 == 0 ? g : s, for: e.studentId) }
+        let houseless = try XCTUnwrap(roster.last)
+        XCTAssertEqual(lib.preferredTeamSource(for: cls), .houses)
+        XCTAssertEqual(lib.studentsWithoutHouse(in: cls).map(\.id), [houseless.id])
+
+        let game = try XCTUnwrap(lib.teamGame(for: cls, rule: .total, source: .houses))
+        XCTAssertEqual(Set(game.teams.map(\.name)), ["Gryffindor", "Slytherin", Library.noHouseName])
+        XCTAssertEqual(game.teamOf.count, roster.count, "everyone plays, houseless students for No house")
+        XCTAssertEqual(game.teamOf[houseless.id], Library.noHouseTeamId)
+
+        // Gryffindor's first member answers right: Gryffindor leads, every row named after its house.
+        let first = roster[0]
+        let asked = [AskedQuestion(question: Question(text: "Q", options: ["a", "b"], correct: 0), openedAt: Date(), lockedAt: Date(),
+                                   timerSec: 0, rosterIds: roster.map(\.id),
+                                   responses: [StudentResponse(enrollmentId: first.id, answer: 0, rtMs: 1000, changes: 0)])]
+        let board = GameScoring.teamStandings(asked, game: game, speedBonus: false)
+        XCTAssertEqual(board.first?.team.name, "Gryffindor")
+        XCTAssertEqual(board.first?.score, 1000)
+        XCTAssertFalse(board.contains { $0.team.name.hasPrefix("Team ") })
+        XCTAssertEqual(board.map(\.team.name).sorted(), ["Gryffindor", Library.noHouseName, "Slytherin"].sorted())
+
+        // With every student in a house, there's no "No house" row.
+        lib.setHouse(s, for: houseless.studentId)
+        XCTAssertEqual(lib.teamGame(for: cls, rule: .total, source: .houses)?.teams.map(\.name).sorted(), ["Gryffindor", "Slytherin"])
+    }
 }

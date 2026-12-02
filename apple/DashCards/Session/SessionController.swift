@@ -338,17 +338,8 @@ final class SessionController {
     }
 
     private func teamLeaderboard(_ game: TeamGame) -> [LeaderRow] {
-        let now = GameScoring.teamScores(session.asked, game: game, speedBonus: config.speedBonus)
-        let before = GameScoring.teamScores(session.asked.prefix(max(0, session.asked.count - 1)), game: game, speedBonus: config.speedBonus)
-        func ranking(_ sc: [UUID: Int]) -> [UUID] {
-            game.teams.sorted { (sc[$0.id] ?? 0, $1.name) > (sc[$1.id] ?? 0, $0.name) }.map(\.id)
-        }
-        let rankNow = ranking(now), rankBefore = ranking(before)
-        return rankNow.enumerated().compactMap { i, id in
-            guard let t = game.teams.first(where: { $0.id == id }) else { return nil }
-            let was = rankBefore.firstIndex(of: id) ?? i
-            return LeaderRow(name: t.name, score: now[id] ?? 0, gained: (now[id] ?? 0) - (before[id] ?? 0),
-                             move: session.asked.count > 1 ? was - i : 0, isNew: false)
+        GameScoring.teamStandings(session.asked, game: game, speedBonus: config.speedBonus).map {
+            LeaderRow(name: $0.team.name, score: $0.score, gained: $0.gained, move: $0.move, isNew: false)
         }
     }
 

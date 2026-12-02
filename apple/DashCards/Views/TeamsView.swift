@@ -83,14 +83,15 @@ struct TeamGameOptions: View {
     @Environment(LibraryStore.self) private var store
     let classId: UUID?
     @AppStorage("run.teamRule") private var teamRule = ""
-    @AppStorage("run.teamSource") private var source = TeamSource.random.rawValue
+    /// Empty until the teacher picks: then houses if the class has them (see `preferredTeamSource`).
+    @AppStorage("run.teamSource") private var source = ""
     @AppStorage("run.teamCount") private var count = 2
     @State private var editingClassTeams = false
     @State private var editingHouses = false
 
     var body: some View {
         let lib = store.library
-        let src = TeamSource(rawValue: source) ?? .random
+        let src = TeamSource(rawValue: source) ?? classId.map(lib.preferredTeamSource) ?? .random
         let available: (TeamSource) -> Bool = { s in
             classId.flatMap { lib.teamGame(for: $0, rule: .average, source: s, randomCount: 2) } != nil
         }
@@ -104,7 +105,7 @@ struct TeamGameOptions: View {
             }
             if let rule = TeamRule(rawValue: teamRule) {
                 row("Teams") {
-                    Picker("Teams", selection: $source) {
+                    Picker("Teams", selection: Binding(get: { src.rawValue }, set: { source = $0 })) {
                         ForEach(TeamSource.allCases, id: \.self) { s in
                             Text(s.name + (available(s) ? "" : " (none yet)")).tag(s.rawValue)
                         }
@@ -121,6 +122,17 @@ struct TeamGameOptions: View {
                 Text(rule.explanation + (available(src) ? "" : " " + missing(src)))
                     .font(.system(size: 12)).foregroundStyle(available(src) ? Theme.textFaint : Theme.wrong)
                     .fixedSize(horizontal: false, vertical: true)
+                if let classId, src != .random, let g = lib.teamGame(for: classId, rule: rule, source: src) {
+                    // The teams exactly as the scoreboard will name them.
+                    Text("Playing: " + g.teams.map { t in "\(t.name) (\(g.teamOf.values.filter { $0 == t.id }.count))" }.joined(separator: " · "))
+                        .font(.system(size: 12, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if src == .houses, case let n = lib.studentsWithoutHouse(in: classId).count, n > 0 {
+                        Text("\(n) student\(n == 1 ? " has" : "s have") no house, so they play together as \"\(Library.noHouseName)\". Give them houses with Houses…")
+                            .font(.system(size: 12)).foregroundStyle(Theme.wrong)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 HStack(spacing: 14) {
                     if let classId { Button("Class teams…") { editingClassTeams = true }
                         .sheet(isPresented: $editingClassTeams) { TeamsEditor(classId: classId) } }

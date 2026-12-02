@@ -48,7 +48,15 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: xyz.grannis.dashcards.pair
             CFBundleURLSchemes: [dashcards]
-        UIApplicationSupportsMultipleScenes: true
+        # A TV or projector (AirPlay Screen Mirroring, HDMI) shows the class view only if the app
+        # puts its own window in the external-display scene; without a scene manifest iOS mirrors.
+        # One teacher window: external-display scenes don't count as multiple scenes.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleExternalDisplayNonInteractive:
+              - UISceneConfigurationName: Projector
+                UISceneDelegateClassName: DashCardsProjectorSceneDelegate
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:

@@ -688,7 +688,7 @@ struct PresentLessonSheet: View {
     @AppStorage("run.showWaiting") private var showWaiting = false
     @AppStorage("run.shuffle") private var shuffleAnswers = false
     @AppStorage("run.teamRule") private var teamRule = ""
-    @AppStorage("run.teamSource") private var teamSource = TeamSource.random.rawValue
+    @AppStorage("run.teamSource") private var teamSource = ""
     @AppStorage("run.teamCount") private var teamCount = 2
 
     var body: some View {
@@ -747,7 +747,7 @@ struct PresentLessonSheet: View {
             timerSec: timerSec, game: game, speedBonus: game && timerSec > 0 && speedBonus,
             scanMode: ScanMode(rawValue: mode) ?? .sweep,
             teamRule: game ? TeamRule(rawValue: teamRule) : nil,
-            teamSource: TeamSource(rawValue: teamSource) ?? .random, teamCount: max(2, teamCount),
+            teamSource: TeamSource(rawValue: teamSource) ?? store.library.preferredTeamSource(for: cls.id), teamCount: max(2, teamCount),
             showWaiting: showWaiting, shuffleAnswers: shuffleAnswers)
         dismiss()
         runner.start(lesson: lesson, base: base)

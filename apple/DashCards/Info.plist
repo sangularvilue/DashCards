@@ -51,8 +51,23 @@
 	<string>5hp/HyRRCIX6NOOCNIIJI9TY666YoiVv6s4m/5oy9Vs=</string>
 	<key>SUScheduledCheckInterval</key>
 	<integer>3600</integer>
-	<key>UIApplicationSupportsMultipleScenes</key>
-	<true/>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Projector</string>
+					<key>UISceneDelegateClassName</key>
+					<string>DashCardsProjectorSceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
