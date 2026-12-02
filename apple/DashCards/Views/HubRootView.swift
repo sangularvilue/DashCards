@@ -14,6 +14,7 @@ struct HubRootView: View {
 
     enum SidebarItem: Hashable {
         case students, history, cards, modules
+        case course(UUID)
         case classGroup(UUID)
         case quizzes(UUID)
         case tests(UUID)
@@ -57,6 +58,8 @@ struct HubRootView: View {
         switch selection {
         case .classGroup(let id) where store.library.classGroup(id) != nil:
             ClassPage(classId: id)
+        case .course(let id) where store.library.course(id) != nil:
+            CourseOverview(courseId: id) { selection = $0 }
         case .quizzes(let id) where store.library.course(id) != nil:
             CourseQuizList(courseId: id)
         case .tests(let id) where store.library.course(id) != nil:
@@ -91,8 +94,7 @@ private struct HubSidebar: View {
     @Environment(LibraryStore.self) private var store
     @Binding var selection: HubRootView.SidebarItem?
     @State private var showNewCourse = false
-    @State private var addClassTo: UUID?
-    @State private var settingsFor: UUID?
+    @State private var action: CourseAction?
 
     var body: some View {
         let lib = store.library
@@ -112,7 +114,15 @@ private struct HubSidebar: View {
                             Text("\(lib.roster(cls.id).count)").monospacedDigit().foregroundStyle(.secondary)
                         }
                         .tag(HubRootView.SidebarItem.classGroup(cls.id))
+                        #if os(iOS)
+                        .contextMenu { ClassMenuItems(classId: cls.id, action: $action) }
+                        #endif
                     }
+                    Button { action = .addClass(course.id) } label: {
+                        Label { Text("Add a class") } icon: { Image(systemName: "plus").imageScale(.small) }
+                            .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                    }
+                    .buttonStyle(.plain)
                     HStack {
                         Text("Quizzes")
                         Spacer()
@@ -126,15 +136,21 @@ private struct HubSidebar: View {
                     }
                     .tag(HubRootView.SidebarItem.tests(course.id))
                 } header: {
-                    Text(course.name)
-                        .contextMenu {
-                            Button("Add a class…") { addClassTo = course.id }
-                            Button("Course settings…") { settingsFor = course.id }
-                        }
+                    CourseHeader(course: course, selected: selection == .course(course.id), action: $action) {
+                        selection = .course(course.id)
+                    }
                 }
             }
         }
         .listStyle(.sidebar)
+        #if os(macOS)
+        // Right-click a class for its menu; double-click it to rename.
+        .contextMenu(forSelectionType: HubRootView.SidebarItem.self) { items in
+            if items.count == 1, case .classGroup(let id)? = items.first { ClassMenuItems(classId: id, action: $action) }
+        } primaryAction: { items in
+            if items.count == 1, case .classGroup(let id)? = items.first { action = .renameClass(id) }
+        }
+        #endif
         .safeAreaInset(edge: .top) {
             Wordmark(size: 17).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 6)
         }
@@ -147,8 +163,59 @@ private struct HubSidebar: View {
             .padding(12)
         }
         .sheet(isPresented: $showNewCourse) { NewCourseSheet() }
-        .sheet(item: $addClassTo) { AddClassSheet(courseId: $0) }
-        .sheet(item: $settingsFor) { CourseSettingsSheet(courseId: $0) }
+        .courseActions($action)
+    }
+}
+
+/// A course's name above its classes: click it for the course overview, double-click (Mac) to rename.
+/// "+" adds a class and "⋯" has everything else; on the Mac they show while the pointer is over the header.
+struct CourseHeader: View {
+    let course: Course
+    var selected = false
+    @Binding var action: CourseAction?
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(course.name)
+                .foregroundStyle(selected ? Theme.accentText : Theme.textMuted)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                #if os(macOS)
+                .onTapGesture(count: 2) { action = .renameCourse(course.id) }
+                #endif
+                .onTapGesture { open() }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction(named: "Rename") { action = .renameCourse(course.id) }
+            Group {
+                Button { action = .addClass(course.id) } label: {
+                    Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).frame(width: 20, height: 18).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Add a class")
+                .accessibilityLabel("Add a class to \(course.name)")
+                Menu { CourseMenuItems(courseId: course.id, action: $action) } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 11, weight: .semibold)).frame(width: 20, height: 18).contentShape(Rectangle())
+                }
+                #if os(macOS)
+                .menuStyle(.borderlessButton)
+                #endif
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Rename, combine, settings")
+                .accessibilityLabel("\(course.name) options")
+            }
+            .foregroundStyle(Theme.textFaint)
+            #if os(macOS)
+            .opacity(hovering ? 1 : 0)
+            #endif
+        }
+        .contextMenu { CourseMenuItems(courseId: course.id, action: $action) }
+        #if os(macOS)
+        .onHover { hovering = $0 }
+        #endif
     }
 }
 
@@ -199,29 +266,43 @@ private struct PhoneStatusRow: View {
 }
 
 /// Rename or delete a course.
-private struct CourseSettingsSheet: View {
+struct CourseSettingsSheet: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let courseId: UUID
+    @State private var name: String?
     @State private var confirmDelete = false
 
     var body: some View {
         let course = store.library.course(courseId)
+        let field = Binding(get: { name ?? course?.name ?? "" }, set: { name = $0 })
+        let trimmed = field.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         NavigationStack {
             Form {
-                TextField("Course name", text: Binding(get: { course?.name ?? "" }, set: { v in store.update { l in
-                    if let i = l.courses.firstIndex(where: { $0.id == courseId }) { l.courses[i].name = v }
-                } }))
+                Section {
+                    TextField("Course name", text: field)
+                } footer: {
+                    Text("Classes in it: \(store.library.classes(in: courseId).map(\.name).joined(separator: ", ")). They share its quizzes and tests.")
+                }
                 Section {
                     Button("Delete course", role: .destructive) { confirmDelete = true }
                 } footer: {
-                    Text("Deletes its classes, quizzes and history.")
+                    Text("Deletes its classes, quizzes, tests and history.")
                 }
             }
             .formStyle(.grouped)
             .navigationTitle("Course settings")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .confirmationDialog("Delete \(course?.name ?? "this course"), its classes, quizzes and history?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        if let name, trimmed != course?.name { store.update { try $0.renameCourse(courseId, to: name) } }
+                        dismiss()
+                    }
+                    .disabled(trimmed.isEmpty)
+                }
+            }
+            .confirmationDialog("Delete \(course?.name ?? "this course"), its classes, quizzes, tests and history?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     dismiss()
                     store.update { $0.deleteCourse(courseId) }
@@ -229,7 +310,7 @@ private struct CourseSettingsSheet: View {
             }
         }
         #if os(macOS)
-        .frame(minWidth: 420, minHeight: 240)
+        .frame(minWidth: 420, minHeight: 260)
         #endif
     }
 }
@@ -242,14 +323,12 @@ private struct ClassPage: View {
     @State private var selected = Set<UUID>()
     @State private var editing: Enrollment?
     @State private var showAdd = false
-    @State private var confirmDelete = false
     @State private var showInspector = true
     @State private var showTeams = false
     @State private var checkingRoom = false
     @State private var takingAttendance = false
     @State private var showAttendance = false
-    @State private var renaming = false
-    @State private var newName = ""
+    @State private var action: CourseAction?
 
     var body: some View {
         let lib = store.library
@@ -318,18 +397,7 @@ private struct ClassPage: View {
             .sheet(isPresented: $takingAttendance) { RoomCheckView(classId: classId, mode: .attendance) }
             .sheet(isPresented: $showAttendance) { AttendanceHistoryView(classId: classId) }
             .sheet(item: $editing) { e in EditEnrollmentSheet(enrollment: e) }
-            .alert("Rename class", isPresented: $renaming) {
-                TextField("Class name", text: $newName)
-                Button("Rename") {
-                    let name = newName.trimmingCharacters(in: .whitespaces)
-                    guard !name.isEmpty else { return }
-                    store.update { l in if let i = l.classes.firstIndex(where: { $0.id == classId }) { l.classes[i].name = name } }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
-            .confirmationDialog("Delete this class and its history?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) { store.update { $0.deleteClass(classId) } }
-            }
+            .courseActions($action)
         }
     }
 
@@ -358,8 +426,9 @@ private struct ClassPage: View {
                 Button("Check the room…") { checkingRoom = true }.disabled(roster.isEmpty)
                 Button("Attendance history…") { showAttendance = true }
                 Divider()
-                Button("Rename class…") { newName = cls.name; renaming = true }
-                Button("Delete class…", role: .destructive) { confirmDelete = true }
+                Button("Rename class…") { action = .renameClass(classId) }
+                Button("Move to course…") { action = .moveClass(classId) }.disabled(store.library.courses.count < 2)
+                Button("Delete class…", role: .destructive) { action = .deleteClass(classId) }
             } label: { Image(systemName: "ellipsis.circle") }
                 #if os(macOS)
                 .menuStyle(.borderlessButton)

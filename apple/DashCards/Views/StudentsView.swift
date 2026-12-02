@@ -1,9 +1,11 @@
 import SwiftUI
 import DashCardsCore
 
-/// Every student across all classes. Tap one for their history; "Merge" to join two entries that are the same person.
+/// Every student across all classes, by class (each class's students by surname) or A to Z by surname.
+/// Tap one for their history; "Merge" to join two entries that are the same person.
 struct StudentsView: View {
     @Environment(LibraryStore.self) private var store
+    @AppStorage("students.order") private var order = Order.byClass
     @State private var search = ""
     @State private var selection = Set<UUID>()
     @State private var mergePair: [Student] = []
@@ -14,15 +16,15 @@ struct StudentsView: View {
         let lib = store.library
         let students = lib.students
             .filter { search.isEmpty || ([$0.name] + lib.enrollments(of: $0.id).map(\.name)).contains { $0.localizedCaseInsensitiveContains(search) } }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .sorted { NameOrder.precedes($0.name, $1.name) }
         NavigationStack {
             List {
+                ForEach(groups(students, lib), id: \.id) { group in
                 Section {
-                    ForEach(students) { s in
+                    ForEach(group.students) { s in
                         let label = VStack(alignment: .leading, spacing: 2) {
                             Text(s.name)
-                            let rows = lib.enrollments(of: s.id).compactMap { e in lib.classGroup(e.classId).map { "\(lib.displayName($0)) · #\(e.card)" + (e.name != s.name ? " as \(e.name)" : "") } }
-                            Text(rows.joined(separator: "\n")).font(.caption).foregroundStyle(.secondary)
+                            Text(classes(of: s, lib, in: group.classId)).font(.caption).foregroundStyle(.secondary)
                         }
                         if merging {
                             Button {
@@ -41,10 +43,19 @@ struct StudentsView: View {
                             NavigationLink(value: s.id) { label }
                         }
                     }
+                } header: {
+                    if let title = group.title {
+                        HStack {
+                            Text(title)
+                            Spacer()
+                            Text("\(group.students.count)").monospacedDigit()
+                        }
+                    }
                 } footer: {
-                    if merging {
+                    if merging && group.id == groups(students, lib).last?.id {
                         Text("Pick two entries that are the same person (for example Will Thomas in Latin II and William C. Thomas in Greek I). Each class keeps its own name and card.")
                     }
+                }
                 }
                 if !lib.merges.isEmpty {
                     Section("Recent merges") {
@@ -57,6 +68,21 @@ struct StudentsView: View {
                         }
                     }
                 }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack(spacing: 12) {
+                    Picker("Show", selection: $order) {
+                        ForEach(Order.allCases, id: \.self) { Text($0.title) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .help("By class: a section for each class, students by surname. A–Z: everyone by surname.")
+                    Spacer()
+                    Text("\(students.count) student\(students.count == 1 ? "" : "s"), by surname").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(.bar)
             }
             .searchable(text: $search, prompt: "Search students")
             .overlay { if lib.students.isEmpty { ContentUnavailableView("No students yet", systemImage: "person.2", description: Text("Add students to a class under Courses.")) } }
@@ -95,6 +121,59 @@ struct StudentsView: View {
                 Text("Their classes and history come together as one student. You can undo this.")
             }
         }
+    }
+
+    enum Order: String, CaseIterable {
+        case byClass, alphabetical
+        var title: String { self == .byClass ? "By class" : "A–Z" }
+    }
+
+    struct ClassSection {
+        var id: String
+        var title: String?
+        var students: [Student]
+        /// The class this section is, when it's one.
+        var classId: UUID?
+    }
+
+    /// Under a class's section: "Card 7 · also in PHIL 109 · B1". In the A–Z list: "PHIL 109 · A1, card 7", a line per class.
+    private func classes(of s: Student, _ lib: Library, in classId: UUID?) -> String {
+        let order = Dictionary(uniqueKeysWithValues: lib.courses.map { ($0.id, $0.createdAt) })
+        let all = lib.enrollments(of: s.id).compactMap { e in lib.classGroup(e.classId).map { (e: e, c: $0) } }
+            .sorted { a, b in
+                let x = order[a.c.courseId] ?? .distantPast, y = order[b.c.courseId] ?? .distantPast
+                return x != y ? x < y : a.c.name.localizedStandardCompare(b.c.name) == .orderedAscending
+            }
+        func label(_ e: Enrollment, _ c: ClassGroup) -> String {
+            "\(lib.course(c.courseId)?.name ?? "") · \(c.name)" + (e.name != s.name ? " as \(e.name)" : "")
+        }
+        if let classId, let here = all.first(where: { $0.c.id == classId }) {
+            let others = all.filter { $0.c.id != classId }
+            var text = "Card \(here.e.card)" + (here.e.name != s.name ? " · as \(here.e.name)" : "")
+            if !others.isEmpty { text += " · also in " + others.map { label($0.e, $0.c) }.joined(separator: ", ") }
+            return text
+        }
+        return all.map { label($0.e, $0.c) + ", card \($0.e.card)" }.joined(separator: "\n")
+    }
+
+    /// By class: a section per class (courses in the order they were made, classes by name), each by surname;
+    /// a student in two classes is in both. A–Z: one list by surname.
+    private func groups(_ students: [Student], _ lib: Library) -> [ClassSection] {
+        guard order == .byClass else { return [ClassSection(id: "all", title: nil, students: students)] }
+        var out = [ClassSection]()
+        var placed = Set<UUID>()
+        for course in lib.courses.sorted(by: { $0.createdAt < $1.createdAt }) {
+            for cls in lib.classes(in: course.id) {
+                let ids = Set(lib.roster(cls.id).map(\.studentId))
+                let mine = students.filter { ids.contains($0.id) }
+                guard !mine.isEmpty else { continue }
+                placed.formUnion(ids)
+                out.append(ClassSection(id: cls.id.uuidString, title: "\(course.name) · \(cls.name)", students: mine, classId: cls.id))
+            }
+        }
+        let rest = students.filter { !placed.contains($0.id) }
+        if !rest.isEmpty { out.append(ClassSection(id: "none", title: "Not in a class", students: rest)) }
+        return out
     }
 }
 

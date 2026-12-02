@@ -14,6 +14,8 @@ struct ClassDetailView: View {
     @State private var takingAttendance = false
     @State private var showAttendance = false
     @State private var scanningTests = false
+    @State private var draft: String?
+    @State private var action: CourseAction?
 
     var body: some View {
         let lib = store.library
@@ -21,9 +23,11 @@ struct ClassDetailView: View {
             let roster = lib.roster(classId)
             List {
                 Section {
-                    TextField("Class name", text: Binding(get: { cls.name }, set: { v in store.update { l in
-                        if let i = l.classes.firstIndex(where: { $0.id == classId }) { l.classes[i].name = v }
-                    } }))
+                    TextField("Class name", text: Binding(get: { draft ?? cls.name }, set: { draft = $0 }))
+                        .onSubmit(saveName)
+                        .onDisappear(perform: saveName)
+                } footer: {
+                    Text("In \(lib.course(cls.courseId)?.name ?? "its course"), which shares its quizzes and tests with its other classes.")
                 }
                 Section {
                     ForEach(roster) { e in
@@ -68,6 +72,9 @@ struct ClassDetailView: View {
                     }
                 }
                 Section {
+                    if lib.courses.count > 1 {
+                        Button { action = .moveClass(classId) } label: { Label("Move to another course…", systemImage: "arrow.right.square") }
+                    }
                     Button("Delete class", role: .destructive) { confirmDelete = true }
                 }
             }
@@ -84,6 +91,7 @@ struct ClassDetailView: View {
             .sheet(isPresented: $showAttendance) { AttendanceHistoryView(classId: classId) }
             .sheet(isPresented: $scanningTests) { TestScanView(courseId: cls.courseId, classId: classId) }
             .sheet(item: $editing) { e in EditEnrollmentSheet(enrollment: e) }
+            .courseActions($action)
             .confirmationDialog("Delete this class and its history?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     dismiss()
@@ -95,6 +103,13 @@ struct ClassDetailView: View {
 
     private func printMenu(roster: [Enrollment], title: String) -> some View {
         PrintCardsMenu(roster: roster, title: title)
+    }
+
+    /// Saves the name typed, unless it's empty (then the old name stays).
+    private func saveName() {
+        guard let draft else { return }
+        if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { store.update { try $0.renameClass(classId, to: draft) } }
+        self.draft = nil
     }
 }
 

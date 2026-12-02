@@ -189,12 +189,16 @@ public enum LibraryError: LocalizedError, Equatable {
     case sameClass(className: String)
     case cardsFull
     case unknown
+    case emptyName
+    case sameCourse
 
     public var errorDescription: String? {
         switch self {
         case .sameClass(let c): "Both students are in \(c). Remove one of them from that class first, then merge."
         case .cardsFull: "This class already uses all \(CodeFamily.standard.cardCount) cards."
         case .unknown: "Something went wrong."
+        case .emptyName: "A name can't be empty."
+        case .sameCourse: "That's already its course."
         }
     }
 }
@@ -275,6 +279,10 @@ public struct Library: Codable, Sendable {
         classes.removeAll { classIds.contains($0.id) }
         enrollments.removeAll { classIds.contains($0.classId) }
         sessions.removeAll { classIds.contains($0.classId) }
+        attendance.removeAll { classIds.contains($0.classId) }
+        let testIds = Set(tests.filter { $0.courseId == id }.map(\.id))
+        submissions.removeAll { testIds.contains($0.testId) || classIds.contains($0.classId) }
+        tests.removeAll { testIds.contains($0.id) }
         questionSets.removeAll { $0.courseId == id }
         courses.removeAll { $0.id == id }
         removeOrphanStudents()
@@ -284,6 +292,8 @@ public struct Library: Codable, Sendable {
         classes.removeAll { $0.id == id }
         enrollments.removeAll { $0.classId == id }
         sessions.removeAll { $0.classId == id }
+        attendance.removeAll { $0.classId == id }
+        submissions.removeAll { $0.classId == id }
         removeOrphanStudents()
     }
 

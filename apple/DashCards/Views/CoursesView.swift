@@ -13,6 +13,7 @@ struct CoursesView: View {
     @State private var showNew = false
     @State private var path = NavigationPath()
     @State private var newQuizFor: UUID?
+    @State private var action: CourseAction?
 
     var body: some View {
         let lib = store.library
@@ -24,6 +25,10 @@ struct CoursesView: View {
                             NavigationLink(value: Route.classGroup(cls.id)) {
                                 LabeledContent(cls.name, value: "\(lib.roster(cls.id).count) students")
                             }
+                            .contextMenu { ClassMenuItems(classId: cls.id, action: $action) }
+                        }
+                        Button { action = .addClass(course.id) } label: {
+                            Label("Add a class", systemImage: "plus").font(.subheadline).foregroundStyle(Theme.textFaint)
                         }
                         ForEach(lib.questionSets(in: course.id)) { set in
                             NavigationLink(value: Route.questionSet(set.id)) {
@@ -48,7 +53,14 @@ struct CoursesView: View {
                             Label("Course settings and classes", systemImage: "gearshape")
                         }
                     } header: {
-                        Text(course.name).font(.headline)
+                        HStack {
+                            Text(course.name).font(.headline)
+                            Spacer()
+                            Menu { CourseMenuItems(courseId: course.id, action: $action) } label: {
+                                Image(systemName: "ellipsis.circle").font(.body)
+                            }
+                            .accessibilityLabel("\(course.name) options")
+                        }
                     }
                 }
             }
@@ -82,51 +94,11 @@ struct CoursesView: View {
                 }
             }
             .sheet(isPresented: $showNew) { NewCourseSheet() }
+            .courseActions($action)
             .sheet(item: $newQuizFor) { courseId in
                 NewQuizSheet(courseId: courseId) { id, _ in path.append(Route.questionSet(id)) }
             }
         }
-    }
-}
-
-struct NewCourseSheet: View {
-    @Environment(LibraryStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var className = ""
-    @State private var names = ""
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Course name, e.g. Latin II", text: $name)
-                    TextField("First class, e.g. 3rd Period", text: $className)
-                }
-                Section {
-                    TextEditor(text: $names).frame(minHeight: 160).font(.body.monospaced())
-                } header: {
-                    Text("Students in this class (optional)")
-                } footer: {
-                    Text("Paste one name per line. Each student gets the next card number. You can add more classes of this course later.")
-                }
-            }
-            .formStyle(.grouped)
-            .navigationTitle("New course")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        store.update { $0.addCourse(name: name, firstClassName: className.isEmpty ? "Class 1" : className, pastedNames: names) }
-                        dismiss()
-                    }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-        }
-        #if os(macOS)
-        .frame(minWidth: 460, minHeight: 480)
-        #endif
     }
 }
 
@@ -140,24 +112,30 @@ struct CourseDetailView: View {
     @State private var showNewQuiz = false
     @State private var sharing = false
     @State private var openTest: UUID?
+    @State private var draft: String?
+    @State private var action: CourseAction?
 
     var body: some View {
         let lib = store.library
         if let course = lib.course(courseId) {
             Form {
                 Section("Course") {
-                    TextField("Name", text: Binding(get: { course.name }, set: { v in store.update { lib in
-                        if let i = lib.courses.firstIndex(where: { $0.id == courseId }) { lib.courses[i].name = v }
-                    } }))
+                    TextField("Name", text: Binding(get: { draft ?? course.name }, set: { draft = $0 }))
+                        .onSubmit(saveName)
+                        .onDisappear(perform: saveName)
                 }
                 Section {
                     ForEach(lib.classes(in: courseId)) { cls in
                         NavigationLink(value: Route.classGroup(cls.id)) {
                             LabeledContent(cls.name, value: "\(lib.roster(cls.id).count) students")
                         }
+                        .contextMenu { ClassMenuItems(classId: cls.id, action: $action) }
                     }
                     Button { showAddClass = true } label: { Label("Add a class", systemImage: "plus") }
-                } header: { Text("Classes") } footer: { Text("Each period or section of this course is a class with its own roster and cards.") }
+                    if lib.courses.count > 1 {
+                        Button { action = .combine(courseId) } label: { Label("Combine with another course…", systemImage: "arrow.triangle.merge") }
+                    }
+                } header: { Text("Classes") } footer: { Text("Each period or section of this course is a class with its own roster and cards. Its classes share the quizzes and tests below.") }
                 Section {
                     ForEach(lib.questionSets(in: courseId)) { set in
                         NavigationLink(value: Route.questionSet(set.id)) {
@@ -180,17 +158,25 @@ struct CourseDetailView: View {
             .formStyle(.grouped)
             .navigationTitle(course.name)
             .sheet(isPresented: $showAddClass) { AddClassSheet(courseId: courseId) }
+            .courseActions($action)
             .navigationDestination(item: $openSet) { QuestionSetEditor(setId: $0) }
             .navigationDestination(item: $openTest) { TestPage(testId: $0) }
             .sheet(isPresented: $showNewQuiz) { NewQuizSheet(courseId: courseId) { id, _ in openSet = id } }
             .sheet(isPresented: $sharing) { ShareModuleSheet(courseId: courseId) }
-            .confirmationDialog("Delete \(course.name), its classes, questions and history?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            .confirmationDialog("Delete \(course.name), its classes, quizzes, tests and history?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     dismiss()
                     store.update { $0.deleteCourse(courseId) }
                 }
             }
         }
+    }
+
+    /// Saves the name typed, unless it's empty (then the old name stays).
+    private func saveName() {
+        guard let draft else { return }
+        if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { store.update { try $0.renameCourse(courseId, to: draft) } }
+        self.draft = nil
     }
 }
 

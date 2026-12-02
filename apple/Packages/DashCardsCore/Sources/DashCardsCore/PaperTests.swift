@@ -95,6 +95,9 @@ public struct PaperTest: Codable, Hashable, Identifiable, Sendable {
     public var createdAt = Date()
     /// The test's number in its course (printed as a code on every page). Given out by `Library.testNumber(of:)`.
     public var number: Int?
+    /// Numbers this test was printed with before (it took over a duplicate's copies when two courses were combined).
+    /// Old copies carrying one of these still scan, unless another test in the course now has that number.
+    public var formerNumbers: [Int]?
     /// How the class copies were last printed; the scanner lays pages out the same way.
     public var printSettings: TestPrintSettings?
     /// Curves applied with the Curv-o-matic, by class (see TestCurve in GradeCurve.swift).
@@ -152,7 +155,8 @@ extension Library {
     public mutating func testNumber(of testId: UUID) -> Int? {
         guard let i = tests.firstIndex(where: { $0.id == testId }) else { return nil }
         if let n = tests[i].number { return n }
-        let used = Set(tests.filter { $0.courseId == tests[i].courseId }.compactMap(\.number))
+        let course = tests.filter { $0.courseId == tests[i].courseId }
+        let used = Set(course.compactMap(\.number) + course.flatMap { $0.formerNumbers ?? [] })
         let n = (1...).first { !used.contains($0) }!
         tests[i].number = n
         return n
@@ -178,7 +182,11 @@ extension Library {
     }
 
     /// The test with this number in a course, and the class with this period.
-    public func test(number: Int, in courseId: UUID) -> PaperTest? { tests.first { $0.courseId == courseId && $0.number == number } }
+    /// Falls back to a test that used to have the number (see `PaperTest.formerNumbers`).
+    public func test(number: Int, in courseId: UUID) -> PaperTest? {
+        tests.first { $0.courseId == courseId && $0.number == number }
+            ?? tests.first { $0.courseId == courseId && ($0.formerNumbers ?? []).contains(number) }
+    }
     public func classGroup(period: Int, in courseId: UUID) -> ClassGroup? { classes.first { $0.courseId == courseId && $0.period == period } }
 
     /// A student's print style (standard if none set).
