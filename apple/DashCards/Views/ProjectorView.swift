@@ -172,7 +172,10 @@ struct ProjectorView: View {
             // A long "still to answer" list makes room by shrinking the question and options a little.
             let waiting = st.phase == .open ? st.waiting : nil
             let n = waiting?.count ?? 0
-            let k: CGFloat = n > 24 ? 0.66 : n > 12 ? 0.78 : n > 6 ? 0.9 : 1
+            // Short questions with nothing else on screen grow to fill it: as big as the room allows.
+            let qLen = st.question?.count ?? 0, longest = st.options.map(\.count).max() ?? 0
+            let grow: CGFloat = n > 0 || st.callOn != nil ? 1 : (qLen < 50 && longest < 22 ? 1.3 : qLen < 90 && longest < 34 ? 1.15 : 1)
+            let k: CGFloat = (n > 24 ? 0.66 : n > 12 ? 0.78 : n > 6 ? 0.9 : 1) * grow
             VStack(alignment: .leading, spacing: h * 0.05 * k) {
                 // Long questions step down a size so the options and the answered count still fit.
                 let len = st.question?.count ?? 0

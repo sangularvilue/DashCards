@@ -453,6 +453,10 @@ final class SessionController {
         if phase == .reveal { st.correct = question?.correct.flatMap { displayOrder.firstIndex(of: $0) } }
         if phase == .scoreboard || (phase == .done && config.game) { st.leaderboard = leaderboard() }
         if let labels = config.questionLabels, labels.indices.contains(index) { st.label = labels[index] }
+        // Tell the class a quick check won't count, so nobody worries about a wrong answer.
+        if [.open, .results, .reveal].contains(phase), let q = question, q.isUngradedCheck {
+            st.label = (st.label ?? "Question \(index + 1) of \(total)") + " · Quick check, doesn't count"
+        }
         if callOnOnProjector, canCallOn, let c = callOn { st.callOn = c.name }
         if !parked, ProjectorFeed.shared.state != st { ProjectorFeed.shared.state = st }
         onPublish?()
