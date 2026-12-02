@@ -108,11 +108,7 @@ private struct HubSidebar: View {
             ForEach(lib.courses.sorted { $0.createdAt < $1.createdAt }) { course in
                 Section {
                     ForEach(lib.classes(in: course.id)) { cls in
-                        HStack {
-                            Text(cls.name)
-                            Spacer()
-                            Text("\(lib.roster(cls.id).count)").monospacedDigit().foregroundStyle(.secondary)
-                        }
+                        ClassRow(cls: cls, count: lib.roster(cls.id).count, action: $action)
                         .tag(HubRootView.SidebarItem.classGroup(cls.id))
                         #if os(iOS)
                         .contextMenu { ClassMenuItems(classId: cls.id, action: $action) }
@@ -169,6 +165,40 @@ private struct HubSidebar: View {
 
 /// A course's name above its classes: click it for the course overview, double-click (Mac) to rename.
 /// "+" adds a class and "⋯" has everything else; on the Mac they show while the pointer is over the header.
+/// A class in the sidebar: its name and student count, with the same ⋯ menu as a course
+/// (shown on hover on the Mac, always on iPad).
+struct ClassRow: View {
+    let cls: ClassGroup
+    let count: Int
+    @Binding var action: CourseAction?
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(cls.name).lineLimit(1)
+            Spacer(minLength: 4)
+            Text("\(count)").monospacedDigit().foregroundStyle(.secondary)
+            Menu { ClassMenuItems(classId: cls.id, action: $action) } label: {
+                Image(systemName: "ellipsis").font(.system(size: 11, weight: .semibold)).frame(width: 20, height: 18).contentShape(Rectangle())
+            }
+            #if os(macOS)
+            .menuStyle(.borderlessButton)
+            #endif
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .foregroundStyle(Theme.textFaint)
+            .help("Rename, move, delete")
+            .accessibilityLabel("\(cls.name) options")
+            #if os(macOS)
+            .opacity(hovering ? 1 : 0)
+            #endif
+        }
+        #if os(macOS)
+        .onHover { hovering = $0 }
+        #endif
+    }
+}
+
 struct CourseHeader: View {
     let course: Course
     var selected = false
