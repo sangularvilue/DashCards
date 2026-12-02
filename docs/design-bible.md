@@ -361,6 +361,14 @@ The same sweep takes the register ("Take attendance" on the class page):
     first, so grading never waits on it.
   - Essays show the rubric, by criterion and level, with the model answer
     beside them.
+  - Written answers are marked up like a shared document. Select words
+    and a round "Add comment" button appears in the margin, level with
+    them (⌥⌘M). Comments sit in the margin beside their words, which are
+    highlighted soft yellow (stronger when active). Three modes above the
+    text: Fix text (silent fixes of misreads), Suggest (the default:
+    typing strikes words in orange and adds new ones underlined in teal,
+    each with a margin card like "Replace “cant” with “can't”") and View.
+    Esc or Return hands the keys back to scoring; ⌘Z undoes.
   - A reusable comment bank, and flags for a second look.
 - **Curves:** the Curv-o-matic curves the whole course or one class. A
   class's own curve comes before the course's; a new course-wide curve

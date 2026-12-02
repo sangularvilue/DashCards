@@ -260,7 +260,8 @@ public struct AnswerNote: Codable, Hashable, Identifiable, Sendable {
 extension AnswerNote {
     /// Notes moved to follow an edit of the transcript from `old` to `new`. The edit is taken as one
     /// changed stretch (between the common start and end): notes before it stay, notes after it
-    /// shift, notes touching it stretch or shrink with it, and a note left with no words is dropped.
+    /// shift, notes touching it stretch or shrink with it, and a note left with no words is dropped
+    /// (an insertion, which never had words, keeps its place).
     public static func adjusted(_ notes: [AnswerNote], from old: String, to new: String) -> [AnswerNote] {
         let a = Array(old.utf16), b = Array(new.utf16)
         var prefix = 0
@@ -281,7 +282,8 @@ extension AnswerNote {
                 e = end > oldEnd ? end + delta : min(end, newEnd)
             }
             s = max(0, min(s, b.count)); e = max(s, min(e, b.count))
-            guard e > s else { return nil }
+            // A note left with no words is dropped, but an insertion (a correction with no words) moves with its place.
+            guard e > s || n.length == 0 else { return nil }
             n.location = s
             n.length = e - s
             return n
