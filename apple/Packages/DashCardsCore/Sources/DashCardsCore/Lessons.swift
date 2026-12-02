@@ -375,27 +375,22 @@ extension Lesson {
         return copies.map(\.id)
     }
 
-    /// Replaces a quiz block with its questions spread evenly through the slides that follow it,
-    /// in their quiz order: with 3 questions and 9 slides after the block, one goes after
-    /// roughly every third slide. With no slides after it, they stay where the block was.
-    @discardableResult
-    public mutating func spreadQuiz(_ blockId: UUID, questions: [Question]) -> [UUID] {
-        guard let i = items.firstIndex(where: { $0.id == blockId }) else { return [] }
-        let copies = questions.map { q -> Question in var c = q; c.id = UUID(); return c }
-        items.remove(at: i)
-        let slidesAfter = items.indices.filter { $0 >= i && items[$0].slide != nil }
-        guard !slidesAfter.isEmpty else {
-            items.insert(contentsOf: copies.map(LessonItem.question), at: i)
-            return copies.map(\.id)
-        }
-        let k = copies.count, m = slidesAfter.count
-        // Question j goes after slide number g (1-based among the slides after the block).
-        let gaps = (0..<k).map { j in min(m, max(1, Int((Double(j + 1) * Double(m) / Double(k + 1)).rounded()))) }
-        // Insert from the last question back, so earlier positions stay valid and quiz order is kept.
-        for j in stride(from: k - 1, through: 0, by: -1) {
-            let after = slidesAfter[gaps[j] - 1]
-            items.insert(.question(copies[j]), at: after + 1)
-        }
-        return copies.map(\.id)
+    /// Moves an item to just after a slide, after any questions already placed after that slide
+    /// (so questions placed one by one after the same slide keep the order they were placed in).
+    public mutating func move(_ id: UUID, afterSlide slideId: UUID) {
+        guard let from = items.firstIndex(where: { $0.id == id }), id != slideId else { return }
+        let item = items.remove(at: from)
+        guard let s = items.firstIndex(where: { $0.id == slideId }) else { items.insert(item, at: from); return }
+        var at = s + 1
+        while at < items.count, items[at].slide == nil { at += 1 }
+        items.insert(item, at: at)
+    }
+
+    /// Moves an item one place earlier or later.
+    public mutating func nudge(_ id: UUID, by step: Int) {
+        guard let from = items.firstIndex(where: { $0.id == id }) else { return }
+        let to = min(max(0, from + step), items.count - 1)
+        guard to != from else { return }
+        items.swapAt(from, to)
     }
 }

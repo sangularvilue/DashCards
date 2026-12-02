@@ -54,8 +54,15 @@ struct LessonTimeline<InsertMenu: View>: View {
         .focusable()
         .focused(focus, equals: .timeline)
         .focusEffectDisabled()
-        .onKeyPress(.leftArrow) { step(-1); return .handled }
-        .onKeyPress(.rightArrow) { step(1); return .handled }
+        .onKeyPress(keys: [.leftArrow], phases: .down) { press in
+            // ⌥← moves the selected item one place left; ← just moves the selection.
+            if press.modifiers.contains(.option), let s = selection { edits.change("Move") { $0.nudge(s, by: -1) }; return .handled }
+            step(-1); return .handled
+        }
+        .onKeyPress(keys: [.rightArrow], phases: .down) { press in
+            if press.modifiers.contains(.option), let s = selection { edits.change("Move") { $0.nudge(s, by: 1) }; return .handled }
+            step(1); return .handled
+        }
         .onKeyPress(.delete) { deleteSelected(); return .handled }
         .onKeyPress(.deleteForward) { deleteSelected(); return .handled }
         .onDrop(of: [.text], isTargeted: nil) { _ in finishDrag(); return true }

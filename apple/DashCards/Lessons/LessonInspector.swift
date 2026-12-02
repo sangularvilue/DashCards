@@ -12,6 +12,8 @@ struct LessonInspector: View {
     let onDuplicate: (UUID) -> Void
     let onReplacePicture: (UUID) -> Void
     let onEditQuiz: (UUID) -> Void
+    /// Select an item in the timeline (after breaking up a quiz, its first question).
+    var onSelect: (UUID) -> Void = { _ in }
     @State private var sent: String?
 
     var body: some View {
@@ -43,8 +45,36 @@ struct LessonInspector: View {
 
     // MARK: Question
 
+    /// "Place after slide ▾": every slide by number and title; picking one moves the question right after it.
+    private func placeAfterSlide(_ id: UUID) -> some View {
+        let slides = lesson.items.enumerated().compactMap { i, item -> (n: Int, item: LessonItem)? in item.slide == nil ? nil : (i, item) }
+        let current: UUID? = {
+            guard let i = lesson.items.firstIndex(where: { $0.id == id }) else { return nil }
+            return lesson.items[..<i].last(where: { $0.slide != nil })?.id
+        }()
+        let label: (Int, LessonSlide) -> String = { k, s in "\(k + 1) · \(s.title ?? s.text?.components(separatedBy: "\n").first ?? "Slide")" }
+        return VStack(alignment: .leading, spacing: 6) {
+            SectionLabel("Place after slide")
+            Menu {
+                ForEach(Array(slides.enumerated()), id: \.element.item.id) { k, entry in
+                    Button {
+                        edits.change("Move Question") { $0.move(id, afterSlide: entry.item.id) }
+                    } label: {
+                        if entry.item.id == current { Label(label(k, entry.item.slide!), systemImage: "checkmark") } else { Text(label(k, entry.item.slide!)) }
+                    }
+                }
+            } label: {
+                let k = slides.firstIndex { $0.item.id == current }
+                Text(k.map { label($0, slides[$0].item.slide!) } ?? "Before the first slide").lineLimit(1)
+            }
+            .disabled(slides.isEmpty)
+            Text("⌥← and ⌥→ nudge it one place in the timeline.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+        }
+    }
+
     private func question(_ q: Question) -> some View {
         VStack(alignment: .leading, spacing: 14) {
+            placeAfterSlide(q.id)
             SectionLabel(q.lessonKind)
             Text(q.correct == nil ? "The class sees how everyone answered. No right answer is revealed."
                  : q.isUngradedCheck ? "The class sees the results, then the right answer. Nobody's score moves."
@@ -199,15 +229,12 @@ struct LessonInspector: View {
                 SectionLabel("Break it up")
                 Button("Break into questions") {
                     let qs = set.questions
-                    edits.change("Break Up Quiz") { $0.breakUpQuiz(blockId, questions: qs) }
+                    var first: UUID?
+                    edits.change("Break Up Quiz") { first = $0.breakUpQuiz(blockId, questions: qs).first }
+                    if let first { onSelect(first) }
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                Button("Spread through the slides") {
-                    let qs = set.questions
-                    edits.change("Spread Quiz Through Slides") { $0.spreadQuiz(blockId, questions: qs) }
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                Text("Turns the block into separate questions you can drag anywhere. Spread puts them evenly between the slides that follow, in order. The course quiz itself stays as it is.")
+                Text("Turns the block into separate questions, so you can put each one after the slide it goes with: use “Place after slide” on each question, or drag it in the timeline. The course quiz itself stays as it is.")
                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("This quiz was deleted, so this block is skipped when you present.").foregroundStyle(Theme.wrong)

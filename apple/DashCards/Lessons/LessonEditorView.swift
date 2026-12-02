@@ -492,7 +492,8 @@ struct LessonEditorView: View {
         LessonInspector(lesson: lesson, item: selected(lesson), edits: edits,
                         onDelete: delete, onDuplicate: duplicate,
                         onReplacePicture: { picking = .replace($0) },
-                        onEditQuiz: { editingQuiz = $0 })
+                        onEditQuiz: { editingQuiz = $0 },
+                        onSelect: { selection = $0 })
     }
 
     private func timeline(_ lesson: Lesson, compact: Bool) -> some View {

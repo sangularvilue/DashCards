@@ -438,29 +438,23 @@ final class BreakUpQuizTests: XCTestCase {
         XCTAssertTrue(Set(ids).isDisjoint(with: qs.map(\.id))) // fresh ids
     }
 
-    func testSpreadEvenlyThroughFollowingSlides() {
-        var (l, block) = lesson(slides: 9, quizAt: 0)
-        l.spreadQuiz(block, questions: qs)
-        // 3 questions over 9 slides: after slides ~2, ~4/5, ~7, in quiz order.
-        let s = shape(l)
-        XCTAssertEqual(s.filter { $0.hasPrefix("Q") }, ["Q1", "Q2", "Q3"])
-        XCTAssertEqual(s.count, 12)
-        XCTAssertLessThan(s.firstIndex(of: "Q1")!, s.firstIndex(of: "Q2")!)
-        XCTAssertNotEqual(s.first, "Q1") // a question never comes before the first slide after the block
-        XCTAssertEqual(s.last, "S9")
+    func testMoveAfterSlideKeepsPlacementOrder() {
+        var (l, block) = lesson(slides: 4, quizAt: 0)
+        let ids = l.breakUpQuiz(block, questions: qs)
+        let slide3 = l.items.first { $0.slide?.title == "S3" }!.id
+        let slide1 = l.items.first { $0.slide?.title == "S1" }!.id
+        l.move(ids[0], afterSlide: slide3)
+        l.move(ids[1], afterSlide: slide3)
+        l.move(ids[2], afterSlide: slide1)
+        XCTAssertEqual(shape(l), ["S1", "Q3", "S2", "S3", "Q1", "Q2", "S4"])
     }
 
-    func testSpreadOnlyUsesSlidesAfterTheBlock() {
-        var (l, block) = lesson(slides: 4, quizAt: 2)
-        l.spreadQuiz(block, questions: Array(qs.prefix(2)))
-        let s = shape(l)
-        XCTAssertEqual(Array(s.prefix(2)), ["S1", "S2"])
-        XCTAssertEqual(s.filter { $0.hasPrefix("Q") }, ["Q1", "Q2"])
-    }
-
-    func testSpreadWithNoSlidesAfterStaysInPlace() {
-        var (l, block) = lesson(slides: 3, quizAt: 3)
-        l.spreadQuiz(block, questions: qs)
-        XCTAssertEqual(shape(l), ["S1", "S2", "S3", "Q1", "Q2", "Q3"])
+    func testNudge() {
+        var (l, block) = lesson(slides: 2, quizAt: 2)
+        let ids = l.breakUpQuiz(block, questions: Array(qs.prefix(1)))
+        l.nudge(ids[0], by: -1)
+        XCTAssertEqual(shape(l), ["S1", "Q1", "S2"])
+        l.nudge(ids[0], by: -5)
+        XCTAssertEqual(shape(l), ["Q1", "S1", "S2"])
     }
 }
