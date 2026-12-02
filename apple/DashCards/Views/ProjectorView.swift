@@ -312,6 +312,29 @@ struct ProjectorView: View {
 
     @ViewBuilder
     private func footer(_ st: ProjectorState, h: CGFloat) -> some View {
+        if let name = st.callOn, st.phase == .results || st.phase == .reveal {
+            HStack(alignment: .center, spacing: h * 0.03) {
+                footerLine(st, h: h)
+                Spacer(minLength: h * 0.03)
+                // The teacher chose to show who's explaining: a name, never their answer.
+                HStack(spacing: h * 0.02) {
+                    Image(systemName: "person.wave.2").font(.system(size: h * 0.04, weight: .semibold)).foregroundStyle(Theme.accentText)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("EXPLAIN YOUR THINKING").font(.system(size: h * 0.022, weight: .semibold)).tracking(h * 0.001).foregroundStyle(muted)
+                        Text(name).font(.system(size: h * 0.055, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
+                    }
+                }
+                .padding(.horizontal, h * 0.03).padding(.vertical, h * 0.015)
+                .background(RoundedRectangle(cornerRadius: h * 0.02, style: .continuous).fill(Color.white))
+                .overlay(RoundedRectangle(cornerRadius: h * 0.02, style: .continuous).strokeBorder(Theme.accentLine, lineWidth: max(1, h * 0.003)))
+            }
+        } else {
+            footerLine(st, h: h)
+        }
+    }
+
+    @ViewBuilder
+    private func footerLine(_ st: ProjectorState, h: CGFloat) -> some View {
         if st.phase == .open && st.game {
             // The countdown bar is already at the top; keep this one plain so they don't look alike.
             Text("\(st.answered) of \(st.expected) answered").font(Theme.display(h * 0.045)).monospacedDigit()

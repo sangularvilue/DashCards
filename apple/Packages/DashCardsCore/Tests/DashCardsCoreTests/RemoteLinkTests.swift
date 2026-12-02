@@ -53,6 +53,35 @@ final class RemoteLinkTests: XCTestCase {
         XCTAssertNil(HostStatus(Data([1, 0, 0])))
     }
 
+    func testTeacherViewInHostStatus() {
+        var s = HostStatus(accepted: true, roster: Array(1...30), answered: 27, expected: 30,
+                           button: "Reveal answer", caption: "Question 2 of 8", inSession: true, canGoBack: true)
+        let old = s.encoded()
+        s.teacher = TeacherView(phase: .revealed, number: 2, total: 8, letters: [0, 1, 2, 3], counts: [3, 17, 5, 2], key: 1,
+                                canCallOn: true, callOn: "Zoë", callOnAnswer: 2, callOnNote: "Common wrong answer")
+        let new = s.encoded()
+        XCTAssertEqual(HostStatus(new), s)
+        // Older phones read everything they know and skip the rest.
+        var asOld = s
+        asOld.teacher = nil
+        XCTAssertEqual(HostStatus(new.prefix(old.count)), asOld)
+        // Older hosts send no teacher view.
+        XCTAssertNil(HostStatus(old)?.teacher)
+        // Before the lock: no counts, no key, nobody to call on.
+        var open = s
+        open.teacher = TeacherView(phase: .open, number: 3, total: 8, letters: [0, 2])
+        XCTAssertEqual(HostStatus(open.encoded()), open)
+        // A slide in a lesson: no question at all.
+        open.teacher = TeacherView(phase: .slide)
+        XCTAssertEqual(HostStatus(open.encoded()), open)
+        // Long names are cut, never into half a letter.
+        s.teacher?.callOn = String(repeating: "é", count: 50)
+        XCTAssertEqual(HostStatus(s.encoded())?.teacher?.callOn, String(repeating: "é", count: 30))
+        // Small enough for a couple of Bluetooth packets.
+        XCTAssertLessThan(new.count, 120)
+        XCTAssertEqual(CameraMessage(CameraMessage.control(.callOn).encoded()), .control(.callOn))
+    }
+
     func testPacketsFitTinyLinks() {
         let code = PairingCode.random()
         let msg = code.seal(HostStatus(accepted: true, roster: Array(1...30)).encoded())

@@ -80,13 +80,43 @@ final class SessionRunner {
                 caption = "\(l.lesson.name) · \(l.position + 1) of \(l.steps.count)"
             }
             remoteHost.update(roster: c.rosterCards, active: c.phase == .open && !c.parked, counted: c.countedCards,
-                              button: l.advanceLabel, caption: caption, inSession: true, canGoBack: true)
+                              button: l.advanceLabel, caption: caption, inSession: true, canGoBack: true,
+                              answered: l.isAsking ? c.answers().count : 0, teacher: Self.teacherView(c, onSlide: !l.isAsking))
         } else {
             remoteHost.update(roster: c.rosterCards, active: c.phase == .open, counted: c.countedCards,
                               button: c.advanceLabel,
                               caption: c.phase == .ready ? c.config.title : "Question \(c.index + 1) of \(c.total)" + timeUp,
-                              inSession: true)
+                              inSession: true, answered: c.answers().count, teacher: Self.teacherView(c, onSlide: false))
         }
+    }
+
+    /// The phone's compact teacher view: where the question is, the counts after the lock,
+    /// the answer once revealed, and whoever is being called on.
+    static func teacherView(_ c: SessionController, onSlide: Bool) -> TeacherView {
+        guard !onSlide, let q = c.question else { return TeacherView(phase: .slide) }
+        let phase: TeacherView.Phase
+        switch c.phase {
+        case .ready: return TeacherView(phase: .ready, total: c.total)
+        case .open: phase = .open
+        case .results: phase = .locked
+        case .reveal: phase = .revealed
+        case .scoreboard, .done: phase = .scores
+        }
+        // Letters in the order shown, as card edges (A = 0 … D = 3).
+        let letters = c.displayOrder.map { opt in ["A", "B", "C", "D"].firstIndex(of: c.letter(opt)) ?? 0 }
+        let all = c.counts()
+        var v = TeacherView(phase: phase, number: c.index + 1, total: c.total, letters: letters,
+                            counts: phase == .open ? [] : c.displayOrder.map { all[$0] },
+                            key: phase == .revealed || phase == .scores ? q.correct.flatMap { c.displayOrder.firstIndex(of: $0) } : nil,
+                            canCallOn: c.canCallOn)
+        if let who = c.callOn {
+            v.callOn = who.name
+            v.callOnAnswer = c.displayOrder.firstIndex(of: who.answer)
+            v.callOnNote = who.intent.shortTitle
+        } else if let nobody = c.callOnNobody {
+            v.callOnNote = nobody
+        }
+        return v
     }
 
     func end() {
@@ -146,6 +176,9 @@ final class SessionRunner {
             if inSession { end() }
         case .back:
             if inSession { lesson?.back() }
+        case .callOn:
+            guard inSession, let c = controller, c.canCallOn else { return }
+            if c.callOn == nil { c.callOnSomeone() } else { c.callOnAnother() }
         }
     }
 }

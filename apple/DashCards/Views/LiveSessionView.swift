@@ -24,7 +24,7 @@ struct LiveSessionView: View {
                 ScrollView {
                     if wide {
                         HStack(alignment: .top, spacing: 20) {
-                            VStack(spacing: 16) { questionCard; advanceButton; if !embedded { projectorPreview } }
+                            VStack(spacing: 16) { questionCard; advanceButton; callOnCard; if !embedded { projectorPreview } }
                                 .frame(width: min(500, geo.size.width * 0.38))
                             VStack(spacing: 16) {
                                 HStack(alignment: .top, spacing: 16) { answeredCard; cameraCard }
@@ -33,7 +33,7 @@ struct LiveSessionView: View {
                         }
                         .padding(20)
                     } else {
-                        VStack(spacing: 16) { answeredCard; questionCard; advanceButton; cameraCard; classGrid }
+                        VStack(spacing: 16) { answeredCard; questionCard; advanceButton; callOnCard; cameraCard; classGrid }
                             .padding(16)
                     }
                 }
@@ -54,6 +54,11 @@ struct LiveSessionView: View {
             }
             .opacity(0)
             }
+            // C: call on someone (again: another).
+            Button("") { if controller.callOn == nil { controller.callOnSomeone() } else { controller.callOnAnother() } }
+                .keyboardShortcut("c", modifiers: [])
+                .disabled(!controller.canCallOn)
+                .opacity(0)
         }
         .confirmationDialog(picking.map { "Answer for \($0.name)" } ?? "", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible) {
             if let e = picking, let q = controller.question {
@@ -179,6 +184,10 @@ struct LiveSessionView: View {
                     if controller.phase == .open {
                         Text("Counts stay hidden until you lock, here and on the projector.").foregroundStyle(Theme.textMuted)
                     }
+                    if q.isUngradedCheck {
+                        Label("Quick check: the answer is revealed, but it doesn't count toward scores.", systemImage: "checkmark.bubble")
+                            .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                    }
                 }
             }
         }
@@ -191,6 +200,10 @@ struct LiveSessionView: View {
             Text("Space, →, a presentation clicker, or the phone's volume button")
                 .font(.system(size: 12)).foregroundStyle(Theme.textFaint).multilineTextAlignment(.center)
         }
+    }
+
+    @ViewBuilder private var callOnCard: some View {
+        if controller.canCallOn { CallOnCard(controller: controller) }
     }
 
     private var projectorPreview: some View {

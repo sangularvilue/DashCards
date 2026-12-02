@@ -76,9 +76,11 @@ public enum Stats {
                     qs[q.id]!.counts[r.answer] += 1
                     per[r.enrollmentId]?.answered += 1
                     if !r.manual { rt[r.enrollmentId, default: (0, 0)].sum += Double(r.rtMs); rt[r.enrollmentId, default: (0, 0)].n += 1 }
+                    // An ungraded check ("Counts toward scores" off) shows on the question, not in anyone's percentage.
                     if let key = q.correct {
                         let ok = r.answer == key ? 1 : 0
                         qs[q.id]!.keyed.append((r.enrollmentId, ok))
+                        guard q.countsTowardScores else { continue }
                         per[r.enrollmentId]?.keyed += 1
                         per[r.enrollmentId]?.correct += ok
                         for t in q.tags {
@@ -110,7 +112,8 @@ public enum Stats {
                 for (sid, ok) in acc.keyed { own[sid, default: (0, 0)].k += 1; own[sid, default: (0, 0)].c += ok }
                 var xs = [Double](), ys = [Double]()
                 for (sid, ok) in acc.keyed {
-                    guard let p = per[sid], let o = own[sid] else { continue }
+                    guard let p = per[sid], var o = own[sid] else { continue }
+                    if !acc.q.countsTowardScores { o = (0, 0) } // not in the student's totals to begin with
                     let restK = p.keyed - o.k
                     if restK < 3 { continue }
                     xs.append(Double(ok))

@@ -167,6 +167,7 @@ final class SessionController {
         lockedByTimer = false
         overrides = [:]
         strangers = []
+        resetCallOn()
         endsAt = config.timerSec > 0 ? Date().addingTimeInterval(TimeInterval(config.timerSec)) : nil
         phase = .open
         timerTask?.cancel()
@@ -228,14 +229,16 @@ final class SessionController {
     }
 
     private var hasKey: Bool { question?.correct != nil }
+    /// A game shows scores after a question only if the question can change them.
+    private var showsScores: Bool { config.game && question?.countsTowardScores == true }
 
     /// The big button.
     func advance() {
         switch phase {
         case .ready: open()
         case .open: lock()
-        case .results: if hasKey { go(.reveal) } else if config.game { go(.scoreboard) } else { next() }
-        case .reveal: if config.game { go(.scoreboard) } else { next() }
+        case .results: if hasKey { go(.reveal) } else if showsScores { go(.scoreboard) } else { next() }
+        case .reveal: if showsScores { go(.scoreboard) } else { next() }
         case .scoreboard: next()
         case .done: break
         }
@@ -246,8 +249,8 @@ final class SessionController {
         switch phase {
         case .ready: return "Show first question"
         case .open: return "Lock answers"
-        case .results: return hasKey ? "Reveal answer" : (config.game ? "Show scores" : nextQ)
-        case .reveal: return config.game ? "Show scores" : nextQ
+        case .results: return hasKey ? "Reveal answer" : (showsScores ? "Show scores" : nextQ)
+        case .reveal: return showsScores ? "Show scores" : nextQ
         case .scoreboard: return nextQ
         case .done: return ""
         }
@@ -278,6 +281,7 @@ final class SessionController {
     func park() {
         if phase == .open { lock() }
         parked = true
+        resetCallOn()
         publish()
     }
 
@@ -295,6 +299,72 @@ final class SessionController {
     private func save() {
         let s = session
         store.update { $0.save(s) }
+    }
+
+    // MARK: Call on someone
+
+    /// Someone suggested to explain their answer, after the lock. On the teacher's screen
+    /// (and the phone's teacher view); on the projector only if the teacher shows it.
+    struct CallOn: Equatable {
+        var enrollmentId: UUID
+        var name: String
+        /// The option they chose.
+        var answer: Int
+        var intent: CallOnIntent
+    }
+
+    /// Who to look for. Right and wrong need a right answer; otherwise it's "Anyone".
+    var callOnIntent: CallOnIntent = .right {
+        didSet { if oldValue != callOnIntent, callOn != nil || callOnNobody != nil { callOnAnother() } }
+    }
+    private(set) var callOn: CallOn?
+    /// Nobody fits the intent ("Nobody changed their answer.").
+    private(set) var callOnNobody: String?
+    /// Show the name (never the answer) on the projector.
+    var callOnOnProjector = false { didSet { publish() } }
+    private var callPicker = CallOnPicker()
+    private var suggested = Set<UUID>()
+
+    /// Answers are locked, so the teacher can call on someone.
+    var canCallOn: Bool { (phase == .results || phase == .reveal) && !parked && question != nil }
+
+    var effectiveCallOnIntent: CallOnIntent { callOnIntent.applies(hasKey: hasKey) ? callOnIntent : .anyone }
+
+    /// Suggest someone, preferring whoever has been called on least this session.
+    func callOnSomeone() {
+        guard canCallOn else { return }
+        let intent = effectiveCallOnIntent
+        let candidates = answers().map { CallOnCandidate(id: $0.key, answer: $0.value.answer, changes: $0.value.changes) }
+        if let c = callPicker.pick(intent, from: candidates, key: question?.correct, skipping: suggested),
+           let e = roster.first(where: { $0.id == c.id }) {
+            suggested.insert(c.id)
+            callOn = CallOn(enrollmentId: c.id, name: displayName(e), answer: c.answer, intent: intent)
+            callOnNobody = nil
+        } else {
+            callOn = nil
+            callOnNobody = intent.nobody
+        }
+        publish()
+    }
+
+    /// "Another": the one suggested wasn't called on after all.
+    func callOnAnother() {
+        if let c = callOn { callPicker.undo(c.enrollmentId) }
+        callOnSomeone()
+    }
+
+    func clearCallOn() {
+        callOn = nil
+        callOnNobody = nil
+        callOnOnProjector = false
+        publish()
+    }
+
+    private func resetCallOn() {
+        callOn = nil
+        callOnNobody = nil
+        suggested = []
+        if callOnOnProjector { callOnOnProjector = false }
     }
 
     // MARK: Game scores
@@ -383,6 +453,7 @@ final class SessionController {
         if phase == .reveal { st.correct = question?.correct.flatMap { displayOrder.firstIndex(of: $0) } }
         if phase == .scoreboard || (phase == .done && config.game) { st.leaderboard = leaderboard() }
         if let labels = config.questionLabels, labels.indices.contains(index) { st.label = labels[index] }
+        if callOnOnProjector, canCallOn, let c = callOn { st.callOn = c.name }
         if !parked, ProjectorFeed.shared.state != st { ProjectorFeed.shared.state = st }
         onPublish?()
     }

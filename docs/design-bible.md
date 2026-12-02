@@ -191,7 +191,26 @@ The session takes over the window.
 - **Right:** the Answered card and the phone card ("Still to answer" with
   card chips), then the class grid.
 - **Shortcuts:** Space, → and Page Down advance, so a clicker or the
-  phone's volume button works.
+  phone's volume button works. C calls on someone (again: another).
+- **Call on someone:** after the lock, a card under the button suggests a
+  student to explain: someone who got it right, someone with the most
+  common wrong answer, someone who changed their answer, or anyone. Random
+  but fair (whoever has been called on least this session comes first).
+  Their name is big, with their answer's letter tile. "Another" passes them
+  over. Only the teacher sees it, unless they press "Show name on
+  projector" (the name, never the answer, in an "Explain your thinking"
+  card at the bottom right).
+- **Quick checks:** a question with a right answer can have "Counts toward
+  scores" off. The answer is still revealed, but it isn't in game scores,
+  team scores or anyone's percentage, and a game skips the scoreboard after it.
+
+### Phone teacher view
+
+With a phone as the camera and clicker, a white card under its camera
+view shows the question number and phase, "14 of 24 answered" (counts
+hidden until the lock), then a bar per letter with the right one green and
+✓ after Reveal, and "Call on" with a name and "Another". Back sits beside
+the big button in a lesson. The ••• menu can hide it.
 
 ### Projector
 
