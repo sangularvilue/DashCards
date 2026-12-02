@@ -34,6 +34,8 @@ public struct TestPageRead: Sendable {
     public var images: [UUID: Data]
     /// Which part of a long answer each image is (essays can run over several pages).
     public var parts: [UUID: Int]
+    /// Pixels per page point of the pictures in `images` (more when the photo had the detail for it).
+    public var imageScale: CGFloat = PaperPageReader.scale
 
     public var testNumber: Int { id.testNumber }
     public var card: Int { id.card }
@@ -58,8 +60,15 @@ public enum TestPageReadFailure: Error, Equatable, Sendable {
 }
 
 public enum PaperPageReader {
-    /// Pixels per point of the straightened page.
+    /// Pixels per point of the straightened page the bubbles are read from.
     public static let scale: CGFloat = 2
+    /// Most pixels per point for the written-answer pictures: 3 is 216 dpi, enough for handwriting
+    /// (2 is only 144 dpi). Used when the photo has that much detail (a 4K frame or a camera still);
+    /// a smaller photo gets cut-outs at its own resolution, down to `scale`, as more pixels would add nothing.
+    public static let maxImageScale: CGFloat = 3
+    /// JPEG quality of the written-answer pictures (their paper whitened first). At 216 dpi an essay box
+    /// written full (a third of a page) is about 200 KB and a short answer 60 KB: fine to sync over Bluetooth.
+    public static let imageQuality: Double = 0.6
     /// Photos are shrunk to about this many pixels on the long side to look for codes (the answers are cut from the full photo).
     public static let detectionSize = 2000
 
@@ -220,20 +229,25 @@ public enum PaperPageReader {
         guard let layout = layout(found.id) else { return .failure(.noLayout(found.id)) }
         guard let page = layout.page(found.id.page) else { return .failure(.noSuchPage(found.id)) }
         guard let straight = rectify(image, toImage: found.toImage) else { return .failure(.tooFewCorners(found: 4)) }
+        // The written answers are cut from a straightened copy as detailed as the photo allows.
+        let k = withImages ? imageScale(for: found.toImage) : scale
+        let cutouts = k > scale ? (rectifiedColor(image, toImage: found.toImage, scale: k) ?? straight.color) : straight.color
+        let kCut = CGFloat(cutouts.width) / TestLayout.pageSize.width
+        func crop(_ rect: CGRect) -> Data? { Self.crop(cutouts, rect: rect, scale: kCut) }
 
-        var read = TestPageRead(id: found.id, testId: layout.testId, choices: [:], darkness: [:], images: [:], parts: [:])
+        var read = TestPageRead(id: found.id, testId: layout.testId, choices: [:], darkness: [:], images: [:], parts: [:], imageScale: kCut)
         for region in page.regions {
             if region.kind.isBubbled {
                 let (r, d) = readBubbles(region, in: straight.gray)
                 read.choices[region.itemId] = r
                 read.darkness[region.itemId] = d
                 // A mark the teacher has to judge: keep a picture of the question as the student marked it.
-                if withImages, r.needsReview, let jpeg = crop(straight.color, rect: region.frame.insetBy(dx: -8, dy: -6)) {
+                if withImages, r.needsReview, let jpeg = crop(region.frame.insetBy(dx: -8, dy: -6)) {
                     read.images[region.itemId] = jpeg
                     read.parts[region.itemId] = region.part
                 }
             } else if withImages, let box = region.answerRect,
-                      let jpeg = crop(straight.color, rect: box.insetBy(dx: -8, dy: -8)) {
+                      let jpeg = crop(box.insetBy(dx: -8, dy: -8)) {
                 read.images[region.itemId] = jpeg
                 read.parts[region.itemId] = region.part
             }
@@ -264,8 +278,34 @@ public enum PaperPageReader {
 
     private static let ciContext = CIContext(options: [.cacheIntermediates: false])
 
+    /// Pixels per page point the photo has (where the page is nearest, so no part of it is shrunk),
+    /// kept between `scale` and `maxImageScale` and rounded to a quarter.
+    public static func imageScale(for t: PageTransform) -> CGFloat {
+        let s = TestLayout.pageSize
+        let o = [CGPoint(x: 0, y: 0), CGPoint(x: s.width, y: 0), CGPoint(x: s.width, y: s.height), CGPoint(x: 0, y: s.height)].map(t.apply)
+        func ratio(_ a: Int, _ b: Int, _ points: CGFloat) -> CGFloat { hypot(o[b].x - o[a].x, o[b].y - o[a].y) / points }
+        let k = max(ratio(0, 1, s.width), ratio(3, 2, s.width), ratio(0, 3, s.height), ratio(1, 2, s.height))
+        guard k.isFinite else { return scale }
+        return min(maxImageScale, max(scale, (k * 4).rounded(.down) / 4))
+    }
+
     /// The page, straightened to `scale` pixels per point, in colour and grey.
     static func rectify(_ image: CGImage, toImage t: PageTransform) -> Straightened? {
+        guard let color = rectifiedColor(image, toImage: t, scale: scale) else { return nil }
+        let W = color.width, H = color.height
+        var px = [UInt8](repeating: 255, count: W * H)
+        let ok = px.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            ctx.draw(color, in: CGRect(x: 0, y: 0, width: W, height: H))
+            return true
+        }
+        guard ok else { return nil }
+        return Straightened(color: color, gray: GrayImage(width: W, height: H, pixels: px))
+    }
+
+    /// The page, straightened to `scale` pixels per point, in colour.
+    static func rectifiedColor(_ image: CGImage, toImage t: PageTransform, scale: CGFloat) -> CGImage? {
         let size = TestLayout.pageSize
         let h = CGFloat(image.height)
         // CoreImage puts the origin bottom left.
@@ -286,17 +326,8 @@ public enum PaperPageReader {
             .transformed(by: CGAffineTransform(translationX: -out.extent.minX, y: -out.extent.minY))
             .transformed(by: CGAffineTransform(scaleX: CGFloat(W) / out.extent.width, y: CGFloat(H) / out.extent.height))
             .composited(over: CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: W, height: H)))
-        guard let color = ciContext.createCGImage(scaled, from: CGRect(x: 0, y: 0, width: W, height: H), format: .RGBA8,
-                                                  colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) else { return nil }
-        var px = [UInt8](repeating: 255, count: W * H)
-        let ok = px.withUnsafeMutableBytes { buf -> Bool in
-            guard let ctx = CGContext(data: buf.baseAddress, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W,
-                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
-            ctx.draw(color, in: CGRect(x: 0, y: 0, width: W, height: H))
-            return true
-        }
-        guard ok else { return nil }
-        return Straightened(color: color, gray: GrayImage(width: W, height: H, pixels: px))
+        return ciContext.createCGImage(scaled, from: CGRect(x: 0, y: 0, width: W, height: H), format: .RGBA8,
+                                       colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
     }
 
     // MARK: Bubbles
@@ -406,12 +437,55 @@ public enum PaperPageReader {
 
     // MARK: Written answers
 
-    /// Cuts a rectangle (page points) out of the straightened page as JPEG.
-    static func crop(_ page: CGImage, rect: CGRect) -> Data? {
+    /// Cuts a rectangle (page points) out of a page straightened to `scale` pixels per point, as JPEG.
+    static func crop(_ page: CGImage, rect: CGRect, scale: CGFloat = PaperPageReader.scale) -> Data? {
         let px = CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale)
             .integral.intersection(CGRect(x: 0, y: 0, width: page.width, height: page.height))
         guard !px.isEmpty, let cut = page.cropping(to: px) else { return nil }
-        return jpeg(cut)
+        return jpeg(whitenPaper(cut) ?? cut, quality: imageQuality)
+    }
+
+    /// Brightens a cut-out so its paper is plain white, the way a document scanner does: the paper's
+    /// grain and the camera's noise go (they're most of a JPEG's size at this resolution), and the
+    /// writing keeps its contrast (every colour is scaled by the same factor; only the paper clips).
+    static func whitenPaper(_ image: CGImage) -> CGImage? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let data = ctx.data else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let px = data.bindMemory(to: UInt8.self, capacity: w * h * 4)
+        let rowBytes = ctx.bytesPerRow
+        // The paper: the brightness most of the box has (answer boxes are mostly blank paper).
+        var histogram = [Int](repeating: 0, count: 256)
+        for y in stride(from: 0, to: h, by: 2) {
+            let row = px + y * rowBytes
+            for x in stride(from: 0, to: w, by: 2) {
+                let i = x * 4
+                histogram[(Int(row[i]) * 77 + Int(row[i + 1]) * 150 + Int(row[i + 2]) * 29) >> 8] += 1
+            }
+        }
+        let total = histogram.reduce(0, +)
+        var seen = 0, paper = 255
+        for v in 0..<256 {
+            seen += histogram[v]
+            if seen * 10 >= total * 6 { paper = v; break }
+        }
+        // Too dark to be paper (a box full of ink, a shadow): leave it as it is.
+        guard paper >= 80 else { return nil }
+        // Anything within ~8% of the paper becomes white.
+        let gain = 255 / (Double(paper) * 0.92)
+        guard gain > 1.001 else { return nil }
+        var lut = [UInt8](repeating: 255, count: 256)
+        for v in 0..<256 { lut[v] = UInt8(min(255, (Double(v) * gain).rounded())) }
+        lut.withUnsafeBufferPointer { lut in
+            for y in 0..<h {
+                let row = px + y * rowBytes
+                for i in 0..<(w * 4) where i & 3 != 3 { row[i] = lut[Int(row[i])] }
+            }
+        }
+        return ctx.makeImage()
     }
 
     public static func jpeg(_ image: CGImage, quality: Double = 0.75) -> Data? {
