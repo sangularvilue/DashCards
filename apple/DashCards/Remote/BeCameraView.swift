@@ -26,7 +26,7 @@ struct BeCameraView: View {
                     VStack(spacing: 6) {
                         Button(status.button) { client.sendControl(.advance) }
                             .buttonStyle(PrimaryButtonStyle(large: true))
-                        Text("or press a volume button").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                        Text(client.status.canGoBack ? "or press a volume button (one goes on, the other goes back)" : "or press a volume button").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
                             .shadow(color: .black.opacity(0.6), radius: 3)
                     }
                 }
@@ -55,7 +55,12 @@ struct BeCameraView: View {
         .sheet(isPresented: $scanningTests, onDismiss: { Task { await scanner.start() } }) { PhoneTestScanPicker() }
         .background {
             // The volume buttons are the clicker, so the teacher can keep their eyes on the class.
-            if client.state == .connected { HardwareButtons { client.sendControl(.advance) }.frame(width: 1, height: 1) }
+            // In a lesson, one volume button goes on and the other goes back; otherwise both go on.
+            if client.state == .connected {
+                HardwareButtons(action: { client.sendControl(.advance) },
+                                secondary: { client.sendControl(client.status.canGoBack ? .back : .advance) })
+                    .frame(width: 1, height: 1)
+            }
         }
         .task {
             scanner.onQRCode = { [weak client] text in
@@ -197,24 +202,35 @@ private struct PhoneTestScanPicker: View {
 /// Turns the volume buttons into a clicker while the camera runs (iOS 17.2+).
 private struct HardwareButtons: UIViewRepresentable {
     let action: () -> Void
+    var secondary: (() -> Void)?
 
     func makeUIView(context: Context) -> UIView {
         let v = UIView()
         if #available(iOS 17.2, *) {
-            let i = AVCaptureEventInteraction { event in
-                if event.phase == .ended { context.coordinator.action() }
-            }
+            let c = context.coordinator
+            let i = AVCaptureEventInteraction(primary: { event in
+                if event.phase == .ended { c.action() }
+            }, secondary: { event in
+                if event.phase == .ended { (c.secondary ?? c.action)() }
+            })
             v.addInteraction(i)
         }
         return v
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) { context.coordinator.action = action }
-    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.action = action
+        context.coordinator.secondary = secondary
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(action: action, secondary: secondary) }
 
     final class Coordinator {
         var action: () -> Void
-        init(action: @escaping () -> Void) { self.action = action }
+        var secondary: (() -> Void)?
+        init(action: @escaping () -> Void, secondary: (() -> Void)?) {
+            self.action = action
+            self.secondary = secondary
+        }
     }
 }
 #endif

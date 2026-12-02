@@ -17,6 +17,10 @@ struct ProjectorView: View {
             let h = geo.size.height
             let st = feed.state
             ZStack {
+                if st.phase == .slide {
+                    // Lessons: the slide, full bleed on black, never cropped.
+                    SlideProjection(slide: st.slide, next: st.nextSlide)
+                } else {
                 Color.white.ignoresSafeArea()
                 VStack(alignment: .leading, spacing: h * 0.04) {
                     topBar(st, h: h)
@@ -30,6 +34,7 @@ struct ProjectorView: View {
                 .padding(.horizontal, h * 0.1)
                 .padding(.top, h * 0.08)
                 .padding(.bottom, h * 0.07)
+                }
             }
             .foregroundStyle(ink)
         }
@@ -92,7 +97,9 @@ struct ProjectorView: View {
         HStack(spacing: h * 0.018) {
             DashCardsMark(size: h * 0.042)
             Group {
-                if st.total > 0, [.open, .results, .reveal].contains(st.phase) {
+                if let label = st.label, [.open, .results, .reveal, .scoreboard].contains(st.phase) {
+                    Text(label)
+                } else if st.total > 0, [.open, .results, .reveal].contains(st.phase) {
                     Text("Question \(min(st.index + 1, st.total)) of \(st.total)")
                 } else if st.phase == .scoreboard {
                     Text("After question \(min(st.index + 1, st.total)) of \(st.total)")
@@ -167,8 +174,11 @@ struct ProjectorView: View {
             let n = waiting?.count ?? 0
             let k: CGFloat = n > 24 ? 0.66 : n > 12 ? 0.78 : n > 6 ? 0.9 : 1
             VStack(alignment: .leading, spacing: h * 0.05 * k) {
+                // Long questions step down a size so the options and the answered count still fit.
+                let len = st.question?.count ?? 0
+                let fit: CGFloat = len > 140 ? 0.72 : len > 90 ? 0.82 : 1
                 Text(st.question ?? "")
-                    .font(Theme.display(h * (st.game && st.phase == .open ? 0.085 : 0.094) * k)).tracking(-h * 0.0025 * k)
+                    .font(Theme.display(h * (st.game && st.phase == .open ? 0.085 : 0.094) * k * fit)).tracking(-h * 0.0025 * k)
                     .lineLimit(4).minimumScaleFactor(0.5)
                     .fixedSize(horizontal: false, vertical: true)
                 options(st, h: h, k: k)

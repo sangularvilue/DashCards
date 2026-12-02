@@ -86,8 +86,9 @@ final class RemoteCameraHost: NSObject {
     }
 
     /// What the phone should know. Sent only when something changed.
-    func update(roster: Set<Int>, active: Bool, counted: Set<Int>, button: String, caption: String, inSession: Bool) {
+    func update(roster: Set<Int>, active: Bool, counted: Set<Int>, button: String, caption: String, inSession: Bool, canGoBack: Bool = false) {
         var s = status
+        s.canGoBack = canGoBack
         s.button = button
         s.caption = caption
         s.inSession = inSession

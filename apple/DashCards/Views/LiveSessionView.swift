@@ -9,18 +9,22 @@ struct LiveSessionView: View {
     @Environment(RemoteCameraHost.self) private var remoteHost
     @Bindable var controller: SessionController
     let onEnd: () -> Void
+    /// Inside a lesson's presenter view: the lesson has the header and the keyboard.
+    var embedded = false
     @State private var picking: Enrollment?
 
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width > 900
             VStack(spacing: 0) {
-                header
-                Divider().overlay(Theme.line)
+                if !embedded {
+                    header
+                    Divider().overlay(Theme.line)
+                }
                 ScrollView {
                     if wide {
                         HStack(alignment: .top, spacing: 20) {
-                            VStack(spacing: 16) { questionCard; advanceButton; projectorPreview }
+                            VStack(spacing: 16) { questionCard; advanceButton; if !embedded { projectorPreview } }
                                 .frame(width: min(500, geo.size.width * 0.38))
                             VStack(spacing: 16) {
                                 HStack(alignment: .top, spacing: 16) { answeredCard; cameraCard }
@@ -40,6 +44,7 @@ struct LiveSessionView: View {
         .toolbar(.hidden, for: .navigationBar)
         #endif
         .background {
+            if !embedded {
             // Hardware keys and presentation clickers: → , Space, Page Down = next step.
             Group {
                 Button("") { controller.advance() }.keyboardShortcut(.rightArrow, modifiers: [])
@@ -48,6 +53,7 @@ struct LiveSessionView: View {
                 Button("") { onEnd() }.keyboardShortcut(".", modifiers: .command)
             }
             .opacity(0)
+            }
         }
         .confirmationDialog(picking.map { "Answer for \($0.name)" } ?? "", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible) {
             if let e = picking, let q = controller.question {

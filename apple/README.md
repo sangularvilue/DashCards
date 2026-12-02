@@ -35,6 +35,16 @@ Pick an iPhone, iPad or "My Mac" and run. Signing uses team 7722S99HXA; the bund
 - **History:** per student, per question (with flags for confusing questions or a likely wrong answer key), per topic, and CSV export.
 - **Cards and backup:** print cards as a PDF (standard or large), and save or restore a backup file.
 
+## Lessons (slides with questions)
+
+A lesson is a deck with DashCards questions woven in: a quiz block, opinion questions or questions with an answer between the slides. Present it to a class and the projector shows each slide full screen on black; questions run exactly like a quiz session, and everything answered is saved as one session in history (`Session.lessonId`). Model and import code: `Packages/DashCardsCore/Sources/DashCardsCore/Lessons.swift`, `DeckOutline.swift`, `PDFDeck.swift`, `ZipReader.swift`; app code in `DashCards/Lessons/` and `Session/LessonController.swift`.
+
+- **PDF** (from any app): pages become slides. The PDF is kept whole, so slides are drawn from vector at the projector's own resolution.
+- **PowerPoint (.pptx):** titles, text and speaker notes are read from the file on every device. Pictures: on iPad and iPhone, QuickLook draws the slides in a web view and each is snapshotted (best effort, untested on a device); on the Mac nothing in the sandbox can draw PowerPoint, so the teacher exports a PDF and it pairs with the notes by order.
+- **Keynote (.key):** only the slide count can be read (slides are in Apple's private IWA format). Pictures as for PowerPoint: QuickLook on iPad/iPhone, or a PDF export.
+- **Google Slides link:** downloads that deck's PDF and PowerPoint export from Google (shared "Anyone with the link" only; no sign-in).
+- **Sync:** the lesson syncs; slide pictures stay on the device that imported them until the teacher sends them ("Send slide pictures to …", slow over Bluetooth).
+
 ## Not yet
 
 - **Two students given the same card on different devices** both keep it after syncing; the class page shows the clash to fix by hand.

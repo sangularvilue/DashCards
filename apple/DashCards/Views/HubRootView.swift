@@ -18,11 +18,14 @@ struct HubRootView: View {
         case classGroup(UUID)
         case quizzes(UUID)
         case tests(UUID)
+        case lessons(UUID)
     }
 
     var body: some View {
         Group {
-            if let controller = runner.controller, runner.inSession {
+            if let lesson = runner.lesson, runner.inSession {
+                LessonPresenterView(lesson: lesson) { runner.end() }
+            } else if let controller = runner.controller, runner.inSession {
                 LiveSessionView(controller: controller) { runner.end() }
             } else if showWelcome {
                 WelcomeView()
@@ -64,6 +67,8 @@ struct HubRootView: View {
             CourseQuizList(courseId: id)
         case .tests(let id) where store.library.course(id) != nil:
             CourseTestList(courseId: id)
+        case .lessons(let id) where store.library.course(id) != nil:
+            CourseLessonList(courseId: id)
         case .students:
             StudentsView()
         case .history:
@@ -131,6 +136,12 @@ private struct HubSidebar: View {
                         Text("\(lib.tests(in: course.id).count)").monospacedDigit().foregroundStyle(.secondary)
                     }
                     .tag(HubRootView.SidebarItem.tests(course.id))
+                    HStack {
+                        Text("Lessons")
+                        Spacer()
+                        Text("\(lib.lessons(in: course.id).count)").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .tag(HubRootView.SidebarItem.lessons(course.id))
                 } header: {
                     CourseHeader(course: course, selected: selection == .course(course.id), action: $action) {
                         selection = .course(course.id)

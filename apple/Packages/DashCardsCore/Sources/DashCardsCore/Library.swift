@@ -114,6 +114,13 @@ public struct QuestionSet: Codable, Identifiable, Hashable, Sendable {
     public var questions: [Question] = []
     public var createdAt = Date()
     public var updatedAt = Date()
+
+    public init(id: UUID = UUID(), courseId: UUID, name: String, questions: [Question] = []) {
+        self.id = id
+        self.courseId = courseId
+        self.name = name
+        self.questions = questions
+    }
 }
 
 public struct StudentResponse: Codable, Hashable, Sendable {
@@ -165,6 +172,8 @@ public struct Session: Codable, Identifiable, Hashable, Sendable {
     public var asked: [AskedQuestion] = []
     /// A team game: the rule, and the teams as they were when the session started.
     public var teamGame: TeamGame?
+    /// The lesson presented, when this session came from one (`setId` is then the lesson's id).
+    public var lessonId: UUID?
 
     public init(classId: UUID, setId: UUID, setName: String, game: Bool, speedBonus: Bool, teamGame: TeamGame? = nil) {
         self.classId = classId
@@ -219,6 +228,8 @@ public struct Library: Codable, Sendable {
     /// Paper tests and their scanned submissions. Optional so older files load.
     var testList: [PaperTest]?
     var submissionList: [TestSubmission]?
+    /// Lessons (slides with questions woven in). Optional so older files load.
+    var lessonList: [Lesson]?
     /// When each record last changed, for syncing between devices (see LibrarySync.swift).
     /// Optional so libraries saved before syncing existed still load.
     var syncMeta: SyncMeta?
@@ -284,6 +295,7 @@ public struct Library: Codable, Sendable {
         submissions.removeAll { testIds.contains($0.testId) || classIds.contains($0.classId) }
         tests.removeAll { testIds.contains($0.id) }
         questionSets.removeAll { $0.courseId == id }
+        lessons.removeAll { $0.courseId == id }
         courses.removeAll { $0.id == id }
         removeOrphanStudents()
     }

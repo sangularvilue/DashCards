@@ -9,7 +9,9 @@ struct RunView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let controller = runner.controller, runner.inSession {
+                if let lesson = runner.lesson, runner.inSession {
+                    LessonPresenterView(lesson: lesson) { runner.end() }
+                } else if let controller = runner.controller, runner.inSession {
                     LiveSessionView(controller: controller) { runner.end() }
                 } else {
                     SessionSetupView(finished: runner.finished) { runner.start($0) }

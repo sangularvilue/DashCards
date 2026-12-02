@@ -38,6 +38,7 @@ public struct SyncBundle: Codable, Sendable, Equatable {
     public var attendance: [AttendanceRecord]?
     public var tests: [PaperTest]?
     public var submissions: [TestSubmission]?
+    public var lessons: [Lesson]?
     public var stamps: [UUID: SyncStamp] = [:]
     public var deleted: [UUID: SyncStamp] = [:]
 
@@ -78,6 +79,7 @@ extension Library {
         attendance.forEach { ids.insert($0.id) }
         tests.forEach { ids.insert($0.id) }
         submissions.forEach { ids.insert($0.id) }
+        lessons.forEach { ids.insert($0.id) }
         return ids
     }
 
@@ -109,6 +111,7 @@ extension Library {
         diff(old.attendance, attendance)
         diff(old.tests, tests)
         diff(old.submissions, submissions)
+        diff(old.lessons, lessons)
         sync = meta
     }
 
@@ -147,6 +150,8 @@ extension Library {
         b.tests = ts.isEmpty ? nil : ts
         let sb = pick(submissions)
         b.submissions = sb.isEmpty ? nil : sb
+        let ls = pick(lessons)
+        b.lessons = ls.isEmpty ? nil : ls
         // Only tell the peer about deletions of records it still has.
         for (id, t) in sync.deleted {
             if let theirs = peer.live[id], t > theirs { b.deleted[id] = t }
@@ -191,6 +196,9 @@ extension Library {
         var sb = submissions
         upsert(b.submissions ?? [], into: &sb)
         submissions = sb
+        var ls = lessons
+        upsert(b.lessons ?? [], into: &ls)
+        lessons = ls
         for (id, t) in b.deleted {
             if ids.contains(id) {
                 // Deleting wins only over an older version.
@@ -206,6 +214,7 @@ extension Library {
                 attendance.removeAll { $0.id == id }
                 tests.removeAll { $0.id == id }
                 submissions.removeAll { $0.id == id }
+                lessons.removeAll { $0.id == id }
                 ids.remove(id)
                 meta.stamps[id] = nil
                 meta.deleted[id] = t
@@ -237,6 +246,8 @@ public enum SyncMessage: Equatable, Sendable {
     case scanList([String])
     /// One scanned answer image, sent because the other device didn't have it.
     case scanImage(path: String, data: Data)
+    /// A lesson's slide pictures (a PDF or an image), sent when the teacher asks: they can be big.
+    case slideFile(path: String, data: Data)
 
     /// Scan image paths look like "<submission UUID>/<item UUID>.jpg"; anything else is refused.
     public static func isValidScanPath(_ p: String) -> Bool {
@@ -245,11 +256,26 @@ public enum SyncMessage: Equatable, Sendable {
         return UUID(uuidString: String(parts[1].dropLast(4))) != nil
     }
 
+    /// Slide picture paths look like "<lesson UUID>/deck-<UUID>.pdf" or "<lesson UUID>/<slide UUID>.png" (or .jpg).
+    public static func isValidSlidePath(_ p: String) -> Bool {
+        let parts = p.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, UUID(uuidString: String(parts[0])) != nil else { return false }
+        let name = String(parts[1])
+        if name.hasPrefix("deck-"), name.hasSuffix(".pdf") { return UUID(uuidString: String(name.dropFirst(5).dropLast(4))) != nil }
+        for ext in [".png", ".jpg"] where name.hasSuffix(ext) { return UUID(uuidString: String(name.dropLast(4))) != nil }
+        return false
+    }
+
     public func encoded() throws -> Data {
         if case let .scanImage(path, data) = self {
             // Images are already compressed: [5][path length, 2 bytes][path][JPEG].
             let p = Data(path.utf8)
             return Data([5, UInt8(p.count >> 8), UInt8(p.count & 0xFF)]) + p + data
+        }
+        if case let .slideFile(path, data) = self {
+            // Same shape: [6][path length, 2 bytes][path][file].
+            let p = Data(path.utf8)
+            return Data([6, UInt8(p.count >> 8), UInt8(p.count & 0xFF)]) + p + data
         }
         // Exact dates (not ISO 8601 seconds), so a record arrives identical to how it left.
         let enc = JSONEncoder()
@@ -265,7 +291,7 @@ public enum SyncMessage: Equatable, Sendable {
         case let .scanList(paths):
             kind = 4
             json = try enc.encode(paths)
-        case .scanImage:
+        case .scanImage, .slideFile:
             fatalError("handled above")
         }
         return Data([kind]) + (try (json as NSData).compressed(using: .zlib) as Data)
@@ -273,15 +299,21 @@ public enum SyncMessage: Equatable, Sendable {
 
     public init(_ data: Data) throws {
         guard let kind = data.first else { throw CocoaError(.coderReadCorrupt) }
-        if kind == 5 {
+        if kind == 5 || kind == 6 {
             let b = [UInt8](data.prefix(3))
             guard b.count == 3 else { throw CocoaError(.coderReadCorrupt) }
             let n = Int(b[1]) << 8 | Int(b[2])
             guard data.count >= 3 + n else { throw CocoaError(.coderReadCorrupt) }
             let start = data.startIndex
             let path = String(decoding: data[(start + 3)..<(start + 3 + n)], as: UTF8.self)
+            let file = Data(data[(start + 3 + n)...])
+            if kind == 6 {
+                guard Self.isValidSlidePath(path) else { throw CocoaError(.coderReadCorrupt) }
+                self = .slideFile(path: path, data: file)
+                return
+            }
             guard Self.isValidScanPath(path) else { throw CocoaError(.coderReadCorrupt) }
-            self = .scanImage(path: path, data: Data(data[(start + 3 + n)...]))
+            self = .scanImage(path: path, data: file)
             return
         }
         let json = try (data.dropFirst() as NSData).decompressed(using: .zlib) as Data

@@ -36,6 +36,7 @@ final class RemoteLinkTests: XCTestCase {
         XCTAssertLessThanOrEqual(many.encoded().count + 28, 182)
         XCTAssertEqual(CameraMessage(CameraMessage.control(.advance).encoded()), .control(.advance))
         XCTAssertEqual(CameraMessage(CameraMessage.control(.endSession).encoded()), .control(.endSession))
+        XCTAssertEqual(CameraMessage(CameraMessage.control(.back).encoded()), .control(.back))
         XCTAssertNil(CameraMessage(Data([3, 9])))
         XCTAssertNil(CameraMessage(Data([2, 30, 5, 1])))
         XCTAssertNil(CameraMessage(Data()))
@@ -46,6 +47,9 @@ final class RemoteLinkTests: XCTestCase {
                            button: "Lock answers", caption: "Question 2 of 8", inSession: true)
         XCTAssertEqual(HostStatus(s.encoded()), s)
         XCTAssertEqual(HostStatus(HostStatus().encoded()), HostStatus())
+        let lesson = HostStatus(accepted: true, button: "Next slide", caption: "Slide 3 of 12", inSession: true, canGoBack: true)
+        XCTAssertEqual(HostStatus(lesson.encoded()), lesson)
+        XCTAssertFalse(HostStatus(s.encoded())!.canGoBack) // quizzes don't go back
         XCTAssertNil(HostStatus(Data([1, 0, 0])))
     }
 

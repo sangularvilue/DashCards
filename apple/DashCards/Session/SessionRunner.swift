@@ -10,6 +10,8 @@ import UIKit
 @MainActor @Observable
 final class SessionRunner {
     private(set) var controller: SessionController?
+    /// The lesson being presented, if this session is one (its questions run in `controller`).
+    private(set) var lesson: LessonController?
     /// The session that just ended, for a summary.
     private(set) var finished: Session?
 
@@ -27,7 +29,22 @@ final class SessionRunner {
     var inSession: Bool { controller.map { $0.phase != .done } ?? false }
 
     func start(_ config: SessionController.Config) {
-        let c = SessionController(config: config, store: store)
+        lesson = nil
+        run(SessionController(config: config, store: store))
+    }
+
+    /// Presents a lesson to a class, with the session options in `base` (class, countdown, game, camera…).
+    func start(lesson: Lesson, base: SessionController.Config) {
+        let plan = LessonPlan(lesson: lesson, library: store.library)
+        let c = SessionController(config: LessonController.config(for: lesson, plan: plan, base: base), store: store)
+        let l = LessonController(lesson: lesson, plan: plan, session: c)
+        l.onChange = { [weak self] in self?.pushSessionStatus() }
+        self.lesson = l
+        run(c)
+        l.start()
+    }
+
+    private func run(_ c: SessionController) {
         scanner.setRoster(c.rosterCards)
         scanner.setActive(false)
         c.onActiveChange = { [weak scanner] active in scanner?.setActive(active) }
@@ -38,11 +55,7 @@ final class SessionRunner {
             if c.phase == .done {
                 self.wrapUp()
             } else {
-                self.remoteHost.update(roster: c.rosterCards, active: c.phase == .open, counted: c.countedCards,
-                                       button: c.advanceLabel,
-                                       caption: c.phase == .ready ? c.config.title
-                                           : "Question \(c.index + 1) of \(c.total)" + (c.lockedByTimer && c.phase == .results ? " · time's up, answers locked" : ""),
-                                       inSession: true)
+                self.pushSessionStatus()
             }
         }
         finished = nil
@@ -55,6 +68,27 @@ final class SessionRunner {
         #endif
     }
 
+    /// What the phone shows and its button does, during a quiz or a lesson.
+    private func pushSessionStatus() {
+        guard let c = controller, c.phase != .done else { return }
+        let timeUp = c.lockedByTimer && c.phase == .results ? " · time's up, answers locked" : ""
+        if let l = lesson {
+            let caption: String
+            if l.isAsking {
+                caption = (c.config.questionLabels?[safe: c.index] ?? "Question") + timeUp
+            } else {
+                caption = "\(l.lesson.name) · \(l.position + 1) of \(l.steps.count)"
+            }
+            remoteHost.update(roster: c.rosterCards, active: c.phase == .open && !c.parked, counted: c.countedCards,
+                              button: l.advanceLabel, caption: caption, inSession: true, canGoBack: true)
+        } else {
+            remoteHost.update(roster: c.rosterCards, active: c.phase == .open, counted: c.countedCards,
+                              button: c.advanceLabel,
+                              caption: c.phase == .ready ? c.config.title : "Question \(c.index + 1) of \(c.total)" + timeUp,
+                              inSession: true)
+        }
+    }
+
     func end() {
         guard let c = controller else { return }
         if c.phase != .done { c.finish() } // publishes .done, which wraps up
@@ -64,7 +98,14 @@ final class SessionRunner {
     private func wrapUp() {
         guard let c = controller else { return }
         finished = c.session
+        // A lesson presented without asking anything leaves no session in history.
+        if c.session.lessonId != nil, c.session.asked.isEmpty {
+            let id = c.session.id
+            store.update { $0.deleteSession(id) }
+            finished = nil
+        }
         controller = nil
+        lesson = nil
         scanner.stop()
         scanner.onReads = nil
         remoteHost.onReads = nil
@@ -94,13 +135,17 @@ final class SessionRunner {
     private func handle(_ control: RemoteControl) {
         switch control {
         case .advance:
-            if let controller, inSession {
+            if let lesson, inSession {
+                lesson.advance()
+            } else if let controller, inSession {
                 controller.advance()
             } else if let config = SessionSetupView.savedConfig(store.library) {
                 start(config)
             }
         case .endSession:
             if inSession { end() }
+        case .back:
+            if inSession { lesson?.back() }
         }
     }
 }

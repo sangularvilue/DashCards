@@ -115,6 +115,8 @@ public enum RemoteControl: UInt8, Sendable {
     /// The big button: start the session, or go to its next step.
     case advance = 1
     case endSession = 2
+    /// Back one step (in a lesson). Sent only to hosts that say they can go back.
+    case back = 3
 }
 
 public struct CardRead: Equatable, Sendable {
@@ -144,6 +146,8 @@ public struct HostStatus: Equatable, Sendable {
     public var caption: String
     /// A session is running on the host (so the phone can offer to end it).
     public var inSession: Bool
+    /// The host can go back a step (a lesson): one volume button goes on, the other goes back.
+    public var canGoBack = false
 
     public init(accepted: Bool = false, active: Bool = false, roster: [Int] = [], counted: Set<Int> = [], answered: Int = 0, expected: Int = 0,
                 button: String = "", caption: String = "", inSession: Bool = false) {
@@ -158,8 +162,15 @@ public struct HostStatus: Equatable, Sendable {
         self.inSession = inSession
     }
 
+    public init(accepted: Bool = false, active: Bool = false, roster: [Int] = [], counted: Set<Int> = [], answered: Int = 0, expected: Int = 0,
+                button: String = "", caption: String = "", inSession: Bool = false, canGoBack: Bool) {
+        self.init(accepted: accepted, active: active, roster: roster, counted: counted, answered: answered, expected: expected,
+                  button: button, caption: caption, inSession: inSession)
+        self.canGoBack = canGoBack
+    }
+
     public func encoded() -> Data {
-        var d = Data([1, (accepted ? 1 : 0) | (active ? 2 : 0) | (inSession ? 4 : 0), UInt8(clamping: answered), UInt8(clamping: expected)])
+        var d = Data([1, (accepted ? 1 : 0) | (active ? 2 : 0) | (inSession ? 4 : 0) | (canGoBack ? 8 : 0), UInt8(clamping: answered), UInt8(clamping: expected)])
         var mask: UInt64 = 0
         for c in counted where (1...64).contains(c) { mask |= 1 << UInt64(c - 1) }
         withUnsafeBytes(of: mask.bigEndian) { d.append(contentsOf: $0) }
@@ -180,6 +191,7 @@ public struct HostStatus: Equatable, Sendable {
         accepted = b[1] & 1 != 0
         active = b[1] & 2 != 0
         inSession = b[1] & 4 != 0
+        canGoBack = b[1] & 8 != 0
         answered = Int(b[2])
         expected = Int(b[3])
         let mask = b[4...11].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }

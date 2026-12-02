@@ -6,6 +6,7 @@ enum Route: Hashable {
     case classGroup(UUID)
     case questionSet(UUID)
     case test(UUID)
+    case lesson(UUID)
 }
 
 struct CoursesView: View {
@@ -13,6 +14,7 @@ struct CoursesView: View {
     @State private var showNew = false
     @State private var path = NavigationPath()
     @State private var newQuizFor: UUID?
+    @State private var newLessonFor: UUID?
     @State private var action: CourseAction?
 
     var body: some View {
@@ -48,7 +50,17 @@ struct CoursesView: View {
                                 }
                             }
                         }
+                        ForEach(lib.lessons(in: course.id)) { lesson in
+                            NavigationLink(value: Route.lesson(lesson.id)) {
+                                LabeledContent {
+                                    Text("\(lesson.slideCount) slides")
+                                } label: {
+                                    Label(lesson.name, systemImage: "rectangle.on.rectangle")
+                                }
+                            }
+                        }
                         Button { newQuizFor = course.id } label: { Label("New quiz", systemImage: "plus") }
+                        Button { newLessonFor = course.id } label: { Label("New lesson", systemImage: "plus") }
                         NavigationLink(value: Route.course(course.id)) {
                             Label("Course settings and classes", systemImage: "gearshape")
                         }
@@ -83,6 +95,7 @@ struct CoursesView: View {
                 case .classGroup(let id): ClassDetailView(classId: id)
                 case .questionSet(let id): QuestionSetEditor(setId: id)
                 case .test(let id): TestPage(testId: id)
+                case .lesson(let id): LessonEditorView(lessonId: id)
                 }
             }
             .toolbar {
@@ -97,6 +110,9 @@ struct CoursesView: View {
             .courseActions($action)
             .sheet(item: $newQuizFor) { courseId in
                 NewQuizSheet(courseId: courseId) { id, _ in path.append(Route.questionSet(id)) }
+            }
+            .sheet(item: $newLessonFor) { courseId in
+                NewLessonSheet(courseId: courseId) { path.append(Route.lesson($0)) }
             }
         }
     }

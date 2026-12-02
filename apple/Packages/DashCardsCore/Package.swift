@@ -11,7 +11,7 @@ let package = Package(
         .testTarget(
             name: "DashCardsCoreTests",
             dependencies: ["DashCardsCore"],
-            resources: [.copy("Vectors")]
+            resources: [.copy("Vectors"), .copy("Fixtures")]
         ),
     ]
 )

@@ -26,6 +26,10 @@ final class SessionController {
         /// Give the options new letters, at random, each time a question is shown.
         /// Answers are still saved against the question's own options, so sessions compare.
         var shuffleAnswers = false
+        /// Presenting a lesson: the session is saved against it (`set` is then its questions, with the lesson's id and name).
+        var lessonId: UUID? = nil
+        /// Lessons: what the projector's top line says for each question ("Week 3 review · 2 of 5", "Question").
+        var questionLabels: [String]? = nil
     }
 
     struct LiveAnswer { var answer: Int; var rtMs: Int; var changes: Int; var manual: Bool }
@@ -50,6 +54,12 @@ final class SessionController {
     var onActiveChange: ((Bool) -> Void)?
     /// Called whenever what's shown changes (a phone camera mirrors some of it).
     var onPublish: (() -> Void)?
+    /// Lessons: called instead of moving on to the next question, so the lesson decides what comes next.
+    var onNext: (() -> Void)?
+    /// Lessons: what the button says when it leaves a question ("Next slide", "Finish lesson").
+    var nextLabel: String?
+    /// Lessons: a slide (or a look back at an earlier question) is showing, so the projector belongs to the lesson.
+    private(set) var parked = false
 
     init(config: Config, store: LibraryStore) {
         self.config = config
@@ -61,6 +71,7 @@ final class SessionController {
         } : nil
         session = Session(classId: config.classGroup.id, setId: config.set.id, setName: config.set.name, game: config.game,
                           speedBonus: config.speedBonus, teamGame: teamGame)
+        session.lessonId = config.lessonId
         store.update { $0.save(session) }
         publish()
     }
@@ -231,7 +242,7 @@ final class SessionController {
     }
 
     var advanceLabel: String {
-        let nextQ = isLast ? "Finish" : "Next question"
+        let nextQ = nextLabel ?? (isLast ? "Finish" : "Next question")
         switch phase {
         case .ready: return "Show first question"
         case .open: return "Lock answers"
@@ -248,12 +259,30 @@ final class SessionController {
     }
 
     func next() {
+        if let onNext { onNext(); return }
         if isLast { finish(); return }
         index += 1
         open()
     }
 
+    /// Lessons: ask question `i` now (locking any open one first).
+    func ask(_ i: Int) {
+        guard config.set.questions.indices.contains(i) else { return }
+        if phase == .open { lock() }
+        parked = false
+        index = i
+        open()
+    }
+
+    /// Lessons: step away from questions (to a slide); locks an open question first.
+    func park() {
+        if phase == .open { lock() }
+        parked = true
+        publish()
+    }
+
     func finish() {
+        parked = false // the end screen (or the podium) is the session's
         timerTask?.cancel()
         if phase == .open { lock() }
         session.endedAt = Date()
@@ -362,7 +391,8 @@ final class SessionController {
         }
         if phase == .reveal { st.correct = question?.correct.flatMap { displayOrder.firstIndex(of: $0) } }
         if phase == .scoreboard || (phase == .done && config.game) { st.leaderboard = leaderboard() }
-        if ProjectorFeed.shared.state != st { ProjectorFeed.shared.state = st }
+        if let labels = config.questionLabels, labels.indices.contains(index) { st.label = labels[index] }
+        if !parked, ProjectorFeed.shared.state != st { ProjectorFeed.shared.state = st }
         onPublish?()
     }
 

@@ -204,8 +204,10 @@ extension Library {
         }
 
         // Quizzes.
+        var mergedQuiz = [UUID: UUID]()
         for q in questionSets(in: sourceId) {
             if let keep = duplicate(of: q, in: targetId) {
+                mergedQuiz[q.id] = keep.id
                 pointSessions(from: q, to: keep, onlyClasses: nil)
                 questionSets.removeAll { $0.id == q.id }
                 r.mergedQuizzes.append(keep.name)
@@ -216,6 +218,14 @@ extension Library {
                 questionSets[i].name = name
                 if name != q.name { r.renamed.append("\(q.name) → \(name)") }
                 r.movedQuizzes.append(name)
+            }
+        }
+
+        // Lessons move too, with their quiz blocks pointing at the combined quizzes.
+        for i in lessons.indices where lessons[i].courseId == sourceId {
+            lessons[i].courseId = targetId
+            for k in lessons[i].items.indices {
+                if case let .quiz(id, setId) = lessons[i].items[k], let keep = mergedQuiz[setId] { lessons[i].items[k] = .quiz(id: id, setId: keep) }
             }
         }
 

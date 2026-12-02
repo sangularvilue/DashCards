@@ -96,6 +96,12 @@ final class SyncLink {
                 for path in missing.sorted() {
                     if let data = try? Data(contentsOf: TestScanStore.url(for: path)) { send(.scanImage(path: path, data: data)) }
                 }
+            case let .slideFile(path, data):
+                // Slide pictures only come when the other device's teacher sends them.
+                if SlideStore.shared.write(data, relativePath: path) {
+                    received += 1
+                    status = .synced(changes: received, at: Date())
+                }
             case let .scanImage(path, data):
                 let url = TestScanStore.url(for: path)
                 try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -107,6 +113,24 @@ final class SyncLink {
         } catch {
             status = .failed("Couldn't read synced data: \(error.localizedDescription)")
         }
+    }
+
+    /// Is the other device there to send to?
+    var isConnected: Bool { connected }
+
+    /// Sends a lesson's slide pictures to the other device (on request: they can take minutes over Bluetooth).
+    /// Returns how many bytes are on their way.
+    @discardableResult
+    func sendSlides(of lesson: Lesson) -> Int {
+        guard connected else { return 0 }
+        var bytes = 0
+        for file in lesson.slideFiles.sorted() {
+            let path = "\(lesson.id.uuidString)/\(file)"
+            guard SyncMessage.isValidSlidePath(path), let data = try? Data(contentsOf: SlideStore.shared.url(lesson.id, file)) else { continue }
+            send(.slideFile(path: path, data: data))
+            bytes += data.count
+        }
+        return bytes
     }
 
     private func send(_ message: SyncMessage) {
