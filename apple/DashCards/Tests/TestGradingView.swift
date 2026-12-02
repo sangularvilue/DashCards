@@ -2,8 +2,8 @@ import SwiftUI
 import DashCardsCore
 
 /// Grading one class's copy of a paper test. Mac first, works on iPad.
-/// Three views: Grade (a start screen, then three steps: unclear bubbles, short
-/// answers, essays), Students (everyone at a glance) and Results.
+/// Four views: Grade (a start screen, then three steps: unclear bubbles, short
+/// answers, essays), Students (everyone at a glance), Results and Analyses (how each question did).
 /// Names stay hidden until the teacher reveals them in Results; while hidden,
 /// each question numbers the students afresh. Every score saves the moment it's given.
 struct TestGradingView: View {
@@ -13,7 +13,7 @@ struct TestGradingView: View {
     let classId: UUID
 
     enum Mode: String, CaseIterable, Identifiable {
-        case grade = "Grade", students = "Students", results = "Results"
+        case grade = "Grade", students = "Students", results = "Results", analyses = "Analyses"
         var id: String { rawValue }
     }
 
@@ -41,6 +41,8 @@ struct TestGradingView: View {
                         GradingResultsView(ctx: ctx, className: cls.name, anonymous: $anonymous) { item, student in
                             open(item: item, student: student, ctx: ctx)
                         }
+                    case .analyses:
+                        TestAnalysesView(ctx: ctx, className: cls.name)
                     }
                 }
             } else {
@@ -77,7 +79,7 @@ struct TestGradingView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            // ⌘1–3 switch views.
+            // ⌘1–4 switch views.
             .background {
                 ForEach(Array(Mode.allCases.enumerated()), id: \.element) { i, m in
                     Button("") { mode = m }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command).hidden()
