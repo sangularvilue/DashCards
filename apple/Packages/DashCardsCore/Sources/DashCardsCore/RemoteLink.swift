@@ -1,7 +1,9 @@
 // The Bluetooth link between a phone acting as the camera and the device
 // running the session (a Mac or an iPad). Video never crosses it: the phone
-// reads the cards itself and sends only card numbers and answers. Names
-// never cross it either; the host sends card numbers only.
+// reads the cards itself and sends only card numbers and answers. The host
+// sends card numbers, not the roster's names; the one name that crosses is
+// the student the teacher is calling on (first name or nickname), for the
+// phone's teacher view, and only while it's showing.
 //
 // Pairing: the host shows a QR code holding a Bluetooth service ID and a
 // secret key. The phone pairs with the first one it sees and finds the host
@@ -117,6 +119,8 @@ public enum RemoteControl: UInt8, Sendable {
     case endSession = 2
     /// Back one step (in a lesson). Sent only to hosts that say they can go back.
     case back = 3
+    /// Suggest someone (else) to call on. Sent only to hosts whose status has a teacher view that offers it.
+    case callOn = 4
 }
 
 public struct CardRead: Equatable, Sendable {
@@ -148,6 +152,9 @@ public struct HostStatus: Equatable, Sendable {
     public var inSession: Bool
     /// The host can go back a step (a lesson): one volume button goes on, the other goes back.
     public var canGoBack = false
+    /// A compact teacher's view of the question, for a phone used as camera and clicker.
+    /// nil from hosts that don't send one (older versions): the phone shows only the camera.
+    public var teacher: TeacherView?
 
     public init(accepted: Bool = false, active: Bool = false, roster: [Int] = [], counted: Set<Int> = [], answered: Int = 0, expected: Int = 0,
                 button: String = "", caption: String = "", inSession: Bool = false) {
@@ -182,6 +189,8 @@ public struct HostStatus: Equatable, Sendable {
             d.append(UInt8(t.count))
             d.append(contentsOf: t)
         }
+        // Added later, at the end: older phones stop reading after the caption.
+        if let teacher { d.append(contentsOf: teacher.encoded()) }
         return d
     }
 
@@ -206,6 +215,96 @@ public struct HostStatus: Equatable, Sendable {
         }
         button = texts[0]
         caption = texts[1]
+        if i < b.count { teacher = TeacherView(b[i...]) }
+    }
+}
+
+/// What a phone shows the teacher beside its camera (host → phone, inside HostStatus).
+/// Small: counts as bytes, short texts.
+public struct TeacherView: Equatable, Sendable {
+    public enum Phase: UInt8, Sendable {
+        case ready = 1, open, locked, revealed, scores, slide
+    }
+    public var phase: Phase
+    /// Question number (from 1) and how many; 0 when there's no question (a slide).
+    public var number: Int
+    public var total: Int
+    /// Card letter shown for each option, in the order shown (0 = A … 3 = D).
+    public var letters: [Int]
+    /// Answers per option, in the same order. Empty until answers are locked.
+    public var counts: [Int]
+    /// The right option's place in `letters`, once revealed.
+    public var key: Int?
+    /// The host can suggest someone to call on (the question is locked and the phone may ask).
+    public var canCallOn: Bool
+    /// The student suggested to explain, first name or nickname; empty = none.
+    public var callOn: String
+    /// Their answer's place in `letters`.
+    public var callOnAnswer: Int?
+    /// Why them ("Got it right"), or why nobody ("Nobody changed their answer.").
+    public var callOnNote: String
+
+    public init(phase: Phase, number: Int = 0, total: Int = 0, letters: [Int] = [], counts: [Int] = [], key: Int? = nil,
+                canCallOn: Bool = false, callOn: String = "", callOnAnswer: Int? = nil, callOnNote: String = "") {
+        self.phase = phase
+        self.number = number
+        self.total = total
+        self.letters = letters
+        self.counts = counts
+        self.key = key
+        self.canCallOn = canCallOn
+        self.callOn = callOn
+        self.callOnAnswer = callOnAnswer
+        self.callOnNote = callOnNote
+    }
+
+    /// Marks the block, so a later addition after it can be told apart.
+    static let marker: UInt8 = 0x54 // "T"
+
+    func encoded() -> Data {
+        var d = Data([Self.marker, phase.rawValue, UInt8(clamping: number), UInt8(clamping: total), canCallOn ? 1 : 0])
+        let n = min(4, letters.count)
+        d.append(UInt8(n))
+        for k in 0..<n {
+            d.append(UInt8(clamping: letters[k]))
+            d.append(UInt8(clamping: counts.indices.contains(k) ? counts[k] : 0))
+        }
+        d.append(UInt8(counts.isEmpty ? 0 : 1))
+        d.append(key.map { UInt8(clamping: $0) } ?? 255)
+        d.append(callOnAnswer.map { UInt8(clamping: $0) } ?? 255)
+        for text in [callOn, callOnNote] {
+            // Cut on a character boundary so the text never ends in half a letter.
+            var t = text
+            while t.utf8.count > 60 { t.removeLast() }
+            d.append(UInt8(t.utf8.count))
+            d.append(contentsOf: Array(t.utf8))
+        }
+        return d
+    }
+
+    init?<B: Collection>(_ bytes: B) where B.Element == UInt8 {
+        let b = Array(bytes)
+        guard b.count >= 6, b[0] == Self.marker, let p = Phase(rawValue: b[1]) else { return nil }
+        let n = Int(b[5])
+        guard n <= 4, b.count >= 6 + 2 * n + 3 else { return nil }
+        phase = p
+        number = Int(b[2])
+        total = Int(b[3])
+        canCallOn = b[4] & 1 != 0
+        letters = (0..<n).map { Int(b[6 + 2 * $0]) }
+        let hasCounts = b[6 + 2 * n] == 1
+        counts = hasCounts ? (0..<n).map { Int(b[7 + 2 * $0]) } : []
+        key = b[7 + 2 * n] == 255 ? nil : Int(b[7 + 2 * n])
+        callOnAnswer = b[8 + 2 * n] == 255 ? nil : Int(b[8 + 2 * n])
+        var i = 9 + 2 * n
+        var texts = [String]()
+        for _ in 0..<2 {
+            guard i < b.count, i + 1 + Int(b[i]) <= b.count else { texts.append(""); continue }
+            texts.append(String(decoding: b[(i + 1)..<(i + 1 + Int(b[i]))], as: UTF8.self))
+            i += 1 + Int(b[i])
+        }
+        callOn = texts[0]
+        callOnNote = texts[1]
     }
 }
 

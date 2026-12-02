@@ -344,7 +344,9 @@ struct LessonEditorView: View {
 
     private func questionDetail(_ q: Question) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(q.correct == nil ? "Opinion question · the class sees the results, no right answer" : "Question with an answer · results, then the answer")
+            Text(q.correct == nil ? "Opinion question · the class sees the results, no right answer"
+                 : q.isUngradedCheck ? "Quick check · results, then the answer, not counted toward scores"
+                 : "Question with an answer · results, then the answer")
                 .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
             Text(q.text.isEmpty ? "Untitled question" : q.text).font(.system(size: 24, weight: .bold)).fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 8) {
@@ -357,6 +359,18 @@ struct LessonEditorView: View {
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).fill(Theme.canvas))
                 }
+            }
+            if q.correct != nil {
+                // A check for understanding mid-lesson: the answer is revealed but nobody's score moves.
+                Toggle("Counts toward scores", isOn: Binding(get: { q.graded != false }, set: { on in
+                    var n = q
+                    n.graded = on ? nil : false
+                    update { $0.replace(.question(n)) }
+                }))
+                .toggleStyle(.switch)
+                .font(.system(size: 13))
+                Text("Off: the right answer is still revealed, but it isn't counted in game scores, team scores or anyone's percentage.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
             }
             Button("Edit question…") { editing = EditingQuestion(question: q) }.buttonStyle(SecondaryButtonStyle())
         }
@@ -444,7 +458,7 @@ struct LessonItemCell: View {
                     if s.notes != nil { Text("Notes").font(.system(size: 11)).foregroundStyle(Theme.textFaint) }
                 }
             case .question(let q):
-                card(label: q.correct == nil ? "OPINION QUESTION" : "QUESTION", title: q.text.isEmpty ? "Untitled question" : q.text,
+                card(label: q.correct == nil ? "OPINION QUESTION" : q.isUngradedCheck ? "QUICK CHECK" : "QUESTION", title: q.text.isEmpty ? "Untitled question" : q.text,
                      sub: q.options.indices.map { q.letter($0) }.joined(separator: " "), icon: q.correct == nil ? "chart.bar" : "questionmark.square")
             case .quiz:
                 card(label: "QUIZ", title: quiz?.name ?? "Deleted quiz",

@@ -12,6 +12,8 @@ struct BeCameraView: View {
     @Environment(RemoteCameraClient.self) private var client
     @AppStorage("accessoryMode") private var accessoryMode = false
     @State private var scanningTests = false
+    /// The compact teacher view under the camera (counts, call on); the teacher can hide it.
+    @AppStorage("phoneTeacherView") private var showTeacherView = true
 
     var body: some View {
         let status = client.status
@@ -21,11 +23,16 @@ struct BeCameraView: View {
             VStack(spacing: 8) {
                 banner
                 Spacer()
+                if client.state == .connected, status.inSession, showTeacherView, let t = status.teacher, t.phase != .slide, t.phase != .ready {
+                    // The Mac or iPad drives the slides; the phone keeps the teacher's view in hand.
+                    PhoneTeacherPanel(view: t, answered: status.answered, expected: status.expected) { client.sendControl(.callOn) }
+                }
                 if client.state == .connected, !status.button.isEmpty {
                     // Drives the session on the Mac or iPad, like a presentation clicker.
                     VStack(spacing: 6) {
-                        Button(status.button) { client.sendControl(.advance) }
-                            .buttonStyle(PrimaryButtonStyle(large: true))
+                        // In a lesson, Back sits beside it (the volume buttons still go on and back too).
+                        PhoneClickerButtons(title: status.button, canGoBack: status.canGoBack,
+                                            onAdvance: { client.sendControl(.advance) }, onBack: { client.sendControl(.back) })
                         Text(client.status.canGoBack ? "or press a volume button (one goes on, the other goes back)" : "or press a volume button").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
                             .shadow(color: .black.opacity(0.6), radius: 3)
                     }
@@ -36,6 +43,9 @@ struct BeCameraView: View {
                         Menu {
                             if client.state == .connected && status.inSession {
                                 Button("End the session", role: .destructive) { client.sendControl(.endSession) }
+                            }
+                            if client.state == .connected && status.teacher != nil {
+                                Toggle("Show the teacher view", isOn: $showTeacherView)
                             }
                             Button("Scan paper tests…") { scanningTests = true }
                             Button("Pair with a different Mac or iPad", role: .destructive) { client.forget() }

@@ -13,8 +13,9 @@
 //   }
 //
 // "correct" is the right answer's text (or its letter, A = first answer).
-// Leave it out or set it to null for an opinion question. A bare array of
-// questions works too.
+// Leave it out or set it to null for an opinion question. "graded": false
+// keeps the right answer (it's still revealed) but leaves the question out of
+// scores. A bare array of questions works too.
 
 import Foundation
 
@@ -95,7 +96,13 @@ public enum QuestionImport {
             }
             let tags = (array(q, "topics", "tags", "topic") ?? (string(q, "topic", "tags").map { $0.split(separator: ",").map(String.init) } ?? []))
                 .compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            questions.append(Question(text: text, options: options, correct: correct, tags: tags))
+            // "graded": false keeps the right answer but leaves the question out of scores.
+            let graded = (q["graded"] ?? q["counts"] ?? q["scored"]).flatMap { v -> Bool? in
+                if let b = v as? Bool { return b }
+                if let s = v as? String { return ["false", "no", "0"].contains(s.lowercased()) ? false : ["true", "yes", "1"].contains(s.lowercased()) ? true : nil }
+                return nil
+            }
+            questions.append(Question(text: text, options: options, correct: correct, tags: tags, graded: correct != nil && graded == false ? false : nil))
         }
         if items.isEmpty { problems.append("The questions list is empty.") }
         return Result(name: name?.trimmingCharacters(in: .whitespacesAndNewlines), questions: questions, problems: problems)

@@ -133,7 +133,7 @@ extension Library {
     }
 
     static func sameQuestions(_ a: [Question], _ b: [Question]) -> Bool {
-        a.count == b.count && zip(a, b).allSatisfy { $0.text == $1.text && $0.options == $1.options && $0.correct == $1.correct && $0.tags == $1.tags }
+        a.count == b.count && zip(a, b).allSatisfy { $0.text == $1.text && $0.options == $1.options && $0.correct == $1.correct && $0.tags == $1.tags && $0.graded == $1.graded }
     }
 
     private static let noId = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))

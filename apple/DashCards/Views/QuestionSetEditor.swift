@@ -24,8 +24,8 @@ struct QuestionSetEditor: View {
                                         Text(o + (k == q.correct ? "  ✓" : "")).font(.callout).fontWeight(k == q.correct ? .semibold : .regular)
                                     }
                                 }
-                                if q.correct == nil || !q.tags.isEmpty {
-                                    Text(([q.correct == nil ? "opinion" : nil] + q.tags.map(Optional.some)).compactMap { $0 }.joined(separator: " · "))
+                                if q.correct == nil || q.isUngradedCheck || !q.tags.isEmpty {
+                                    Text(([q.correct == nil ? "opinion" : q.isUngradedCheck ? "doesn't count" : nil] + q.tags.map(Optional.some)).compactMap { $0 }.joined(separator: " · "))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }
@@ -95,6 +95,9 @@ struct QuestionEditor: View {
                         }
                     }
                     Toggle("No right answer (opinion question)", isOn: Binding(get: { question.correct == nil }, set: { question.correct = $0 ? nil : 0 }))
+                    if question.correct != nil {
+                        Toggle("Counts toward scores", isOn: Binding(get: { question.graded != false }, set: { question.graded = $0 ? nil : false }))
+                    }
                     Button("Make it true / false") {
                         question.options = ["True", "False", "", ""]
                         if let c = question.correct, c > 1 { question.correct = 0 }
@@ -102,8 +105,13 @@ struct QuestionEditor: View {
                 } header: {
                     Text("Answers (tap the circle to mark the right one)")
                 } footer: {
-                    if twoOnly {
-                        Text("With two answers, students hold A or C up (top or bottom edge), so the card stands the same way for both and neighbours can't tell which was chosen.")
+                    VStack(alignment: .leading, spacing: 6) {
+                        if question.isUngradedCheck {
+                            Text("A quick check: the right answer is still revealed, but it isn't counted in game scores, team scores or anyone's percentage.")
+                        }
+                        if twoOnly {
+                            Text("With two answers, students hold A or C up (top or bottom edge), so the card stands the same way for both and neighbours can't tell which was chosen.")
+                        }
                     }
                 }
                 Section("Topics (comma separated, optional)") { TextField("e.g. grammar, vocabulary", text: $tags) }
@@ -123,6 +131,7 @@ struct QuestionEditor: View {
                         }
                         q.options = kept
                         q.correct = correct
+                        if correct == nil { q.graded = nil }
                         q.tags = tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                         onSave(q)
                         dismiss()

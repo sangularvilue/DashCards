@@ -20,12 +20,15 @@ public struct ModuleQuestion: Codable, Hashable, Sendable {
     /// The right answer's text; nil for an opinion question.
     public var correct: String?
     public var topics: [String]?
+    /// false: has a right answer but doesn't count toward scores.
+    public var graded: Bool?
 
     public init(_ q: Question) {
         question = q.text
         answers = q.options
         correct = q.correct.map { q.options[$0] }
         topics = q.tags.isEmpty ? nil : q.tags
+        graded = q.isUngradedCheck ? false : nil
     }
 }
 

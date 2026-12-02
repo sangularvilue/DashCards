@@ -83,14 +83,25 @@ public struct Question: Codable, Identifiable, Hashable, Sendable {
     /// Index of the correct option, or nil for opinion questions.
     public var correct: Int?
     public var tags: [String] = []
+    /// false: the question has a right answer, which is revealed, but it doesn't count toward
+    /// game scores, quiz percentages or team scores (a check for understanding mid-lesson).
+    /// nil (older data) = counts.
+    public var graded: Bool?
 
-    public init(id: UUID = UUID(), text: String, options: [String], correct: Int?, tags: [String] = []) {
+    public init(id: UUID = UUID(), text: String, options: [String], correct: Int?, tags: [String] = [], graded: Bool? = nil) {
         self.id = id
         self.text = text
         self.options = options
         self.correct = correct
         self.tags = tags
+        self.graded = graded
     }
+
+    /// Has a right answer and counts toward scores and percentages.
+    public var countsTowardScores: Bool { correct != nil && graded != false }
+
+    /// Has a right answer that doesn't count ("Counts toward scores" off).
+    public var isUngradedCheck: Bool { correct != nil && graded == false }
 
     /// The card edge held up for each option (0 = A on top ... 3 = D).
     /// With two options (true/false) they're A and C, top and bottom, so the

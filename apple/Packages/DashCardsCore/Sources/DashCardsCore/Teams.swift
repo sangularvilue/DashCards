@@ -64,7 +64,7 @@ public struct TeamGame: Codable, Hashable, Sendable {
 public enum GameScoring {
     /// Points for one response: 1000 for a right answer, less the slower it came with the speed bonus on.
     public static func points(_ r: StudentResponse, in a: AskedQuestion, speedBonus: Bool) -> Int {
-        guard let key = a.question.correct, r.answer == key else { return 0 }
+        guard a.question.countsTowardScores, let key = a.question.correct, r.answer == key else { return 0 }
         let limit = Double(a.timerSec * 1000)
         guard speedBonus, limit > 0, !r.manual else { return 1000 }
         return Int((1000 * (1 - 0.5 * min(Double(r.rtMs) / limit, 1))).rounded())

@@ -203,7 +203,8 @@ struct StudentHistoryView: View {
                 }
             }
             .sorted { $0.date > $1.date }
-            let keyed = rows.filter { $0.question.correct != nil }
+            // Quick checks that don't count toward scores stay in the list but out of the percentages.
+            let keyed = rows.filter { $0.question.countsTowardScores }
             let right = keyed.filter { $0.response.answer == $0.question.correct }.count
             List {
                 Section {
