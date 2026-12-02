@@ -1,7 +1,7 @@
 // Checks every module in modules/ and publishes them for the website and the
 // apps: public/modules/<id>.json plus public/modules/index.json (the catalog).
 // Runs before every site build; a bad module stops the build with a reason.
-import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -36,8 +36,19 @@ for (const kind of ['official', 'community']) {
     }
     mkdirSync(join(out, kind), { recursive: true });
     writeFileSync(join(out, kind, file), JSON.stringify(m));
+    // A .dashcards file beside the module (same name) carries everything, presentations included;
+    // when there is one, the site offers it instead of the JSON.
+    const packName = file.replace(/\.json$/, '.dashcards');
+    let pack = null;
+    if (existsSync(join(dir, packName))) {
+      const bytes = readFileSync(join(dir, packName));
+      if (bytes[0] !== 0x50 || bytes[1] !== 0x4B) fail(`${packName} isn't a .dashcards file`);
+      copyFileSync(join(dir, packName), join(out, kind, packName));
+      pack = `${kind}/${packName}`;
+    }
     listings.push({ id: m.id, title: m.title, summary: m.summary, subject: m.subject, level: m.level ?? null, author: m.author,
-                    license: m.license, quizzes: m.quizzes?.length ?? 0, questions, path: `${kind}/${file}` });
+                    license: m.license, quizzes: m.quizzes?.length ?? 0, questions, tests: m.tests?.length ?? 0,
+                    presentations: m.presentations ?? 0, path: `${kind}/${file}`, pack });
   }
 }
 

@@ -556,9 +556,30 @@ struct SharedFileHandler: ViewModifier {
     var other: (URL) -> Void = { _ in }
     @Environment(LibraryStore.self) private var store
     @State private var opening: OpenSharedSheet.Source?
+    @State private var dropping = false
 
     func body(content: Content) -> some View {
         content
+            .overlay {
+                // While a file is dragged over the window: say what letting go will do.
+                if dropping {
+                    ZStack {
+                        Theme.accent.opacity(0.10)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                            .padding(12)
+                        VStack(spacing: 8) {
+                            Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 40, weight: .semibold))
+                            Text("Drop to open in DashCards").font(Theme.display(24))
+                            Text("Quizzes, tests and presentations from a .dashcards file").font(.system(size: 14)).foregroundStyle(Theme.textMuted)
+                        }
+                        .foregroundStyle(Theme.accentText)
+                        .padding(28)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.window))
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
             .onOpenURL { url in
                 if url.isFileURL { open(url); return }
                 guard url.scheme == "dashcards", url.host == "module" || url.host == "open" else { other(url); return }
@@ -567,10 +588,11 @@ struct SharedFileHandler: ViewModifier {
                 opening = .url(file)
             }
             .dropDestination(for: URL.self) { urls, _ in
-                guard let url = urls.first(where: SharedFiles.isShared) else { return false }
+                // .dashcards files, and older module files (JSON) too.
+                guard let url = urls.first(where: { SharedFiles.isShared($0) || $0.pathExtension.lowercased() == "json" }) else { return false }
                 open(url)
                 return true
-            }
+            } isTargeted: { dropping = $0 }
             .sheet(item: $opening) { OpenSharedSheet(source: $0) }
     }
 

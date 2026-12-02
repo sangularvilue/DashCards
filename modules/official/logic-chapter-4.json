@@ -1,0 +1,1139 @@
+{
+  "format": "dashcards-module",
+  "version": 1,
+  "id": "official/logic-chapter-4",
+  "title": "Logic, Chapter 4: The Arts of Division and Definition",
+  "summary": "Division (logical whole, inferior parts, principle of division, the four rules) and definition (real and nominal, the rules for good definition). A presentation with checks for understanding, four quizzes and a printable chapter test, from the course at logiclectures.com.",
+  "subject": "Logic",
+  "author": "Mark Grannis · Logic Lectures (logiclectures.com)",
+  "license": "© Mark Grannis. Shared with permission for classroom use.",
+  "quizzes": [
+    {
+      "name": "Ch. 4 Quiz 1: Division",
+      "questions": [
+        {
+          "question": "Division separates a logical whole into what?",
+          "answers": [
+            "Its inferior parts",
+            "Its subject and predicate",
+            "Its genus and difference",
+            "Its definiendum and definiens"
+          ],
+          "correct": "Its inferior parts",
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "question": "Which is NOT one of the three elements of a division?",
+          "answers": [
+            "Inferior parts",
+            "Specific difference",
+            "Principle of division",
+            "Logical whole"
+          ],
+          "correct": "Specific difference",
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "question": "Which element of a division is rarely stated explicitly?",
+          "answers": [
+            "The principle of division",
+            "The logical whole",
+            "The inferior parts"
+          ],
+          "correct": "The principle of division",
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "question": "\"Ford Motor Company makes two brands of cars: Fords and Lincolns.\" What is the logical whole?",
+          "answers": [
+            "Fords and Lincolns",
+            "Brands",
+            "Cars made by Ford Motor Company",
+            "Ford Motor Company"
+          ],
+          "correct": "Cars made by Ford Motor Company",
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "question": "\"Ford Motor Company makes two brands of cars: Fords and Lincolns.\" What is the principle of division?",
+          "answers": [
+            "Brand",
+            "Price",
+            "Country where made",
+            "Ford Motor Company"
+          ],
+          "correct": "Brand",
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "question": "\"Triangles are equilateral, isosceles, or scalene.\" What are the inferior parts?",
+          "answers": [
+            "Polygons",
+            "Number of equal sides",
+            "Triangles",
+            "Equilateral, isosceles, and scalene"
+          ],
+          "correct": "Equilateral, isosceles, and scalene",
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "question": "\"Triangles are equilateral, isosceles, or scalene.\" What is the principle of division?",
+          "answers": [
+            "Size of the triangle",
+            "Number of equal sides",
+            "Number of angles",
+            "Kind of polygon"
+          ],
+          "correct": "Number of equal sides",
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "question": "\"Members of Congress are Democrats, Republicans, or Libertarians.\" What is the principle of division?",
+          "answers": [
+            "Seniority",
+            "Chamber (House or Senate)",
+            "State of origin",
+            "Political party"
+          ],
+          "correct": "Political party",
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "question": "The principle of division is usually stated explicitly in the division itself.",
+          "answers": [
+            "True",
+            "False"
+          ],
+          "correct": "False",
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "question": "How do we usually identify the principle of division?",
+          "answers": [
+            "By counting the inferior parts",
+            "By how the parts differ within one whole",
+            "By defining each inferior part",
+            "By naming the logical whole"
+          ],
+          "correct": "By how the parts differ within one whole",
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "question": "Division and definition are two techniques that complete which act of the mind?",
+          "answers": [
+            "The third act",
+            "The second act",
+            "The first act"
+          ],
+          "correct": "The first act",
+          "topics": [
+            "division"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Ch. 4 Quiz 2: Rules for Good Division",
+      "questions": [
+        {
+          "question": "How many rules of good division are there?",
+          "answers": [
+            "Three",
+            "Two",
+            "Four",
+            "Five"
+          ],
+          "correct": "Four",
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "question": "Applying two principles of division at the same time is called what?",
+          "answers": [
+            "Circularity",
+            "Under-inclusion",
+            "Cross-division",
+            "Over-inclusion"
+          ],
+          "correct": "Cross-division",
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "question": "\"Animals are wild, domestic, or female.\" Which rule of division is violated?",
+          "answers": [
+            "Mutually Exclusive",
+            "Two or More Inferiors",
+            "Exhaustive",
+            "Single Principle"
+          ],
+          "correct": "Single Principle",
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "question": "\"Members of Congress are Democrats, Republicans, or Libertarians.\" Which rule fails?",
+          "answers": [
+            "Exhaustive",
+            "Two or More Inferiors",
+            "Single Principle",
+            "Mutually Exclusive"
+          ],
+          "correct": "Exhaustive",
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "question": "\"Voters are Democrats, Republicans, or moderates.\" Which rule is most obviously violated?",
+          "answers": [
+            "Mutually Exclusive",
+            "Exhaustive",
+            "Two or More Inferiors",
+            "Single Principle"
+          ],
+          "correct": "Mutually Exclusive",
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "question": "A \"division\" into only a single part violates which rule?",
+          "answers": [
+            "Two or More Inferiors",
+            "Mutually Exclusive",
+            "Single Principle",
+            "Exhaustive"
+          ],
+          "correct": "Two or More Inferiors",
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "question": "If a few members of the whole have no part to go to, what can fix it (if the group is very small)?",
+          "answers": [
+            "A second principle of division",
+            "A catch-all \"Other\" part",
+            "A stipulative definition",
+            "Merging two inferior parts"
+          ],
+          "correct": "A catch-all \"Other\" part",
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "question": "Every inferior must be assignable to ___ of two or more inferior parts.",
+          "answers": [
+            "no more than two",
+            "every one",
+            "at least one",
+            "one and only one"
+          ],
+          "correct": "one and only one",
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "question": "\"Vertebrates are mammals, birds, reptiles, amphibians, or fish.\" Which rules does it satisfy?",
+          "answers": [
+            "Only Exhaustive",
+            "All four rules",
+            "Only Single Principle",
+            "None of the rules"
+          ],
+          "correct": "All four rules",
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "question": "If one individual could be assigned to two parts at once, the division fails Mutual Exclusivity.",
+          "answers": [
+            "True",
+            "False"
+          ],
+          "correct": "True",
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "question": "A coach divides players into starters, bench players, and left-handed players. Which rule is violated?",
+          "answers": [
+            "Mutually Exclusive",
+            "Single Principle",
+            "Exhaustive",
+            "Two or More Inferiors"
+          ],
+          "correct": "Single Principle",
+          "topics": [
+            "rules for division"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Ch. 4 Quiz 3: Real and Nominal Definition",
+      "questions": [
+        {
+          "question": "In \"Bachelor: an unmarried man,\" what is the definiendum?",
+          "answers": [
+            "an unmarried man",
+            "bachelor",
+            "man",
+            "unmarried"
+          ],
+          "correct": "bachelor",
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "question": "What is the definition itself (the defining words) called?",
+          "answers": [
+            "Genus",
+            "Definiendum",
+            "Definiens",
+            "Principle of division"
+          ],
+          "correct": "Definiens",
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "question": "A nominal definition describes the limits of what?",
+          "answers": [
+            "A term (how the word is used)",
+            "A division",
+            "An individual",
+            "A concept (what the thing is)"
+          ],
+          "correct": "A term (how the word is used)",
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "question": "A real definition describes the limits of what?",
+          "answers": [
+            "A language",
+            "A concept (what the thing is)",
+            "A term (how the word is used)",
+            "An individual"
+          ],
+          "correct": "A concept (what the thing is)",
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "question": "\"Philosopher: a lover of wisdom (Greek philein, to love + sophos, wise).\" Which type of nominal definition?",
+          "answers": [
+            "Conventional",
+            "Etymological",
+            "Stipulative",
+            "Synonymous"
+          ],
+          "correct": "Etymological",
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "question": "\"Tardy: late.\" Which type of nominal definition is this?",
+          "answers": [
+            "Synonymous",
+            "Conventional",
+            "Etymological",
+            "Stipulative"
+          ],
+          "correct": "Synonymous",
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "question": "A definition that assigns a meaning to a term just for this discussion is called what?",
+          "answers": [
+            "Stipulative",
+            "Synonymous",
+            "Conventional",
+            "Etymological"
+          ],
+          "correct": "Stipulative",
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "question": "\"Sympathy: a feeling of pity or sorrow for someone else's misfortune\" reports standard usage. Which type?",
+          "answers": [
+            "Etymological",
+            "Stipulative",
+            "Synonymous",
+            "Conventional"
+          ],
+          "correct": "Conventional",
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "question": "What is the gold standard for real definitions?",
+          "answers": [
+            "Conventional definition",
+            "Definition by property",
+            "Essential definition",
+            "Definition by accident"
+          ],
+          "correct": "Essential definition",
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "question": "\"Web: something spun by spiders in order to catch their prey.\" This is a definition by what?",
+          "answers": [
+            "Property",
+            "Accident",
+            "Etymology",
+            "Extrinsic cause"
+          ],
+          "correct": "Extrinsic cause",
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "question": "\"Skunk: a member of the weasel family that can emit an offensive sulfuric odor.\" This is a definition by what?",
+          "answers": [
+            "Accident",
+            "Extrinsic cause",
+            "Property",
+            "Synonym"
+          ],
+          "correct": "Property",
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "question": "The same definition can be both real and nominal.",
+          "answers": [
+            "True",
+            "False"
+          ],
+          "correct": "True",
+          "topics": [
+            "real and nominal definition"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Ch. 4 Quiz 4: Rules for Good Definition",
+      "questions": [
+        {
+          "question": "In the G+D rule, what do G and D stand for?",
+          "answers": [
+            "General + Descriptive",
+            "Given + Defined",
+            "Genus + Definiendum",
+            "Generic + Differentiating"
+          ],
+          "correct": "Generic + Differentiating",
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "question": "In \"Bachelor: an unmarried man,\" which word is the generic element?",
+          "answers": [
+            "unmarried",
+            "bachelor",
+            "man",
+            "an"
+          ],
+          "correct": "man",
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "question": "A student defines \"dog\" as \"an animal.\" What does this definition lack?",
+          "answers": [
+            "A differentiating element",
+            "Nothing; it obeys every rule",
+            "A generic element",
+            "A definiendum"
+          ],
+          "correct": "A differentiating element",
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "question": "What is a proximate genus?",
+          "answers": [
+            "The genus with the most extension",
+            "The genus used in everyday speech",
+            "The narrowest genus that still contains it",
+            "The broadest genus available"
+          ],
+          "correct": "The narrowest genus that still contains it",
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "question": "Which rule says the definiens should match the extension of the definiendum as closely as possible?",
+          "answers": [
+            "Clearer",
+            "Co-Extensive",
+            "Mutually Exclusive",
+            "G+D"
+          ],
+          "correct": "Co-Extensive",
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "question": "\"Human: a featherless biped.\" Under the Co-Extensive rule, this definition is…",
+          "answers": [
+            "Both over- and under-inclusive",
+            "Over-inclusive only",
+            "Under-inclusive only",
+            "Co-extensive"
+          ],
+          "correct": "Both over- and under-inclusive",
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "question": "\"Comet: a heavenly body that becomes visible from Earth once every 76 years.\" This definition is…",
+          "answers": [
+            "Co-extensive",
+            "Under-inclusive only",
+            "Over-inclusive only",
+            "Both over- and under-inclusive"
+          ],
+          "correct": "Under-inclusive only",
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "question": "An over-inclusive definition does what?",
+          "answers": [
+            "Uses too many words",
+            "Uses the term to define itself",
+            "Misses some real instances",
+            "Picks up things that aren't the definiendum"
+          ],
+          "correct": "Picks up things that aren't the definiendum",
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "question": "\"A philosopher is one who philosophizes.\" Which requirement of the Clearer rule does this break?",
+          "answers": [
+            "Brief",
+            "Common vocabulary",
+            "Non-circular",
+            "Positive"
+          ],
+          "correct": "Non-circular",
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "question": "\"Democracy: a form of government that is not a monarchy or an oligarchy.\" It fails Clarity by not being…",
+          "answers": [
+            "Common vocabulary",
+            "Positive",
+            "Non-circular",
+            "Brief"
+          ],
+          "correct": "Positive",
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "question": "Which of these CANNOT be given a real definition?",
+          "answers": [
+            "Socrates",
+            "Triangle",
+            "Bachelor",
+            "Comet"
+          ],
+          "correct": "Socrates",
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "question": "Why can't transcendentals like truth be given a real definition?",
+          "answers": [
+            "They are too abstract to name",
+            "They have no Greek or Latin roots",
+            "They are individuals",
+            "They have no higher genus"
+          ],
+          "correct": "They have no higher genus",
+          "topics": [
+            "rules for definition"
+          ]
+        }
+      ]
+    }
+  ],
+  "tests": [
+    {
+      "name": "Chapter 4 Test",
+      "instructions": "Answer every question. For the short answers and the essay, write in complete sentences and use the chapter's terms precisely.",
+      "items": [
+        {
+          "id": "C44A1272-E861-4AA3-AF2A-C670FF92D25F",
+          "kind": "multipleChoice",
+          "prompt": "What are the three elements of every division?",
+          "options": [
+            "Genus, species, and difference",
+            "Logical whole, inferior parts, and principle of division",
+            "Definiendum, definiens, and principle",
+            "Subject, predicate, and copula"
+          ],
+          "correct": 1,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "id": "E8C180DE-50DB-4285-8745-85C98577F516",
+          "kind": "multipleChoice",
+          "prompt": "\"The books in our school library are divided into fiction and nonfiction.\" What is the logical whole?",
+          "options": [
+            "The books in our school library",
+            "Fiction and nonfiction",
+            "Whether a book is fiction",
+            "The school library itself"
+          ],
+          "correct": 0,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "id": "F6D42C52-0BD0-4697-A9F1-1CEB9442FB71",
+          "kind": "multipleChoice",
+          "prompt": "Why is the principle of division rarely stated in the division itself?",
+          "options": [
+            "It is always obvious from the subject matter",
+            "Stating it would break the rule of mutual exclusivity",
+            "It must be inferred from how the parts differ while remaining parts of the same whole",
+            "It only applies to bad divisions"
+          ],
+          "correct": 2,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "division"
+          ]
+        },
+        {
+          "id": "26C564B8-9315-4E42-87AC-4E20E59895A8",
+          "kind": "multipleChoice",
+          "prompt": "\"All families are either happy families or families with money troubles.\" To test mutual exclusivity, what must we know?",
+          "options": [
+            "Whether a family can be unhappy without money troubles",
+            "Whether a family can be happy despite money troubles",
+            "Whether the division has more than two parts",
+            "Whether the logical whole is stated"
+          ],
+          "correct": 1,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "id": "4989F8AB-D254-4FC8-96BA-718B5702B5CC",
+          "kind": "multipleChoice",
+          "prompt": "A student divides \"academic subjects\" into math, science, history, and English. Which rule does this division most clearly fail?",
+          "options": [
+            "Single Principle",
+            "Two or More Inferiors",
+            "Exhaustive",
+            "Mutually Exclusive"
+          ],
+          "correct": 2,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "id": "F108F241-CB37-4BCF-AF2B-D4299A5E8FE0",
+          "kind": "multipleChoice",
+          "prompt": "Governments are divided into monarchies, oligarchies, democracies, and theocracies. Why is this division not mutually exclusive?",
+          "options": [
+            "A theocracy can also be a monarchy",
+            "It needs a catch-all \"Other\" part",
+            "It has too many inferior parts",
+            "Democracies and oligarchies are the same thing"
+          ],
+          "correct": 0,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "id": "A09DE75B-9702-42F2-8E3A-3F6A553EC24A",
+          "kind": "multipleChoice",
+          "prompt": "Which of these is a stipulative definition?",
+          "options": [
+            "Tardy: late",
+            "Philosopher: a lover of wisdom, from the Greek philein and sophos",
+            "For the rest of this game, \"safe\" means touching the oak tree",
+            "Sympathy: a feeling of pity or sorrow for someone else's misfortune"
+          ],
+          "correct": 2,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "id": "542CAFF4-0F77-4359-B093-0AA0A5544069",
+          "kind": "multipleChoice",
+          "prompt": "\"Triangle: a polygon with three sides.\" Which part of the definiens is the generic element?",
+          "options": [
+            "triangle",
+            "polygon",
+            "three sides",
+            "a"
+          ],
+          "correct": 1,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "id": "68310D4A-2EF8-4E1E-A99B-C52B0240AA2B",
+          "kind": "multipleChoice",
+          "prompt": "Why should the genus in a definition be as proximate as possible?",
+          "options": [
+            "So the differentiating element has less work to do in picking out the definiendum",
+            "So the definition can be both real and nominal",
+            "So the definition is etymological",
+            "So the definiens has the largest possible extension"
+          ],
+          "correct": 0,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "id": "36D26C04-3EB8-42E7-89E7-A0121E57A9A7",
+          "kind": "multipleChoice",
+          "prompt": "Which of these cannot be given a real definition, because it has no higher genus?",
+          "options": [
+            "Bachelor",
+            "Triangle",
+            "Goodness",
+            "Skunk"
+          ],
+          "correct": 2,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "id": "35B06BB4-4C03-464E-8223-DA7F25A2FC23",
+          "kind": "trueFalse",
+          "prompt": "Every division must use only one principle of division at a time.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correct": 0,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "id": "4D985942-C1D2-4251-BC59-51B6B350B267",
+          "kind": "trueFalse",
+          "prompt": "A catch-all \"Other\" category can solve an exhaustiveness problem if it is very small.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correct": 0,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "id": "799DE780-9293-4DF9-A7CD-D53E3EF82EF7",
+          "kind": "trueFalse",
+          "prompt": "Real and nominal definitions are mutually exclusive: no definition can be both.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correct": 1,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "id": "7B2CB8B6-A56E-4C55-99F9-281098199DF8",
+          "kind": "trueFalse",
+          "prompt": "Individuals, such as Socrates, can be given real definitions just as universals can.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correct": 1,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "id": "B665AF98-D518-45A5-8BB8-74E5B6D27AE5",
+          "kind": "trueFalse",
+          "prompt": "A good definition should be positive: it says what the definiendum is, not merely what it is not.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correct": 0,
+          "acceptedAnswers": [],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 0,
+          "rubric": [],
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "id": "22B09172-1DC7-4D03-9332-A352FDFD317D",
+          "kind": "fillInBlank",
+          "prompt": "Mixing two principles of division in the same division is called ___.",
+          "options": [],
+          "correct": null,
+          "acceptedAnswers": [
+            "cross-division",
+            "cross division",
+            "crossdivision"
+          ],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 1,
+          "rubric": [],
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "id": "A8E39D77-A9BD-4981-9FC1-519866F3C464",
+          "kind": "fillInBlank",
+          "prompt": "Every division must yield at least ___ inferior parts at each level.",
+          "options": [],
+          "correct": null,
+          "acceptedAnswers": [
+            "two",
+            "2"
+          ],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 1,
+          "rubric": [],
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "id": "506A77E4-677D-45C3-8435-513A0B2FE23E",
+          "kind": "fillInBlank",
+          "prompt": "In a definition, the term being defined is the ___, and the definition itself is the definiens.",
+          "options": [],
+          "correct": null,
+          "acceptedAnswers": [
+            "definiendum"
+          ],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 1,
+          "rubric": [],
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "id": "CED1F0C1-4A17-4448-8F15-64C145AE64CA",
+          "kind": "fillInBlank",
+          "prompt": "An essential definition consists of a genus plus the specific ___.",
+          "options": [],
+          "correct": null,
+          "acceptedAnswers": [
+            "difference",
+            "specific difference"
+          ],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 1,
+          "rubric": [],
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "id": "E9B81236-7247-429B-B970-8495A8EADC31",
+          "kind": "fillInBlank",
+          "prompt": "A definition whose definiens misses some genuine instances of the definiendum is ___.",
+          "options": [],
+          "correct": null,
+          "acceptedAnswers": [
+            "under-inclusive",
+            "underinclusive",
+            "under inclusive"
+          ],
+          "modelAnswer": null,
+          "points": 1,
+          "answerLines": 1,
+          "rubric": [],
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "id": "208B0EA5-D3A2-421C-9E79-779910464777",
+          "kind": "shortAnswer",
+          "prompt": "\"Animals can be divided into land animals, sea animals, and pets.\" Identify the logical whole and the inferior parts, and explain which rule(s) of good division this division breaks.",
+          "options": [],
+          "correct": null,
+          "acceptedAnswers": [
+            "logical whole: animals",
+            "inferior parts: land animals, sea animals, pets",
+            "single principle / cross-division (habitat mixed with domestication)",
+            "not mutually exclusive (a pet dog is also a land animal; a pet goldfish lives in water)"
+          ],
+          "modelAnswer": "Logical whole: animals. Inferior parts: land animals, sea animals, and pets. The division mixes two principles (where the animal lives vs. whether it is domesticated), so it breaks the Single Principle rule (cross-division). As a result it also fails Mutual Exclusivity, since a pet dog fits both \"land animals\" and \"pets.\" Award 1 point each for whole, parts, single principle/cross-division, and mutual exclusivity.",
+          "points": 4,
+          "answerLines": 4,
+          "rubric": [],
+          "topics": [
+            "rules for division"
+          ]
+        },
+        {
+          "id": "42E13C04-A9D1-4867-8EAE-E67D962CFA97",
+          "kind": "shortAnswer",
+          "prompt": "Explain the difference between a real definition and a nominal definition, and name the four types of nominal definition.",
+          "options": [],
+          "correct": null,
+          "acceptedAnswers": [
+            "nominal: limits of a term / how the word is used",
+            "real: limits of a concept / what the thing is",
+            "etymological",
+            "synonymous",
+            "conventional",
+            "stipulative"
+          ],
+          "modelAnswer": "A nominal definition describes the linguistic limits of a term (how the word is used); a real definition describes the limits of a concept (what the thing actually is). The four types of nominal definition are etymological, synonymous, conventional, and stipulative. (The same definition can be both real and nominal.) Award 1 point for nominal, 1 for real, and 2 for the four types (1 if two or three are named).",
+          "points": 4,
+          "answerLines": 4,
+          "rubric": [],
+          "topics": [
+            "real and nominal definition"
+          ]
+        },
+        {
+          "id": "2F3A817B-6D20-4894-B19D-869DF8B44AB3",
+          "kind": "shortAnswer",
+          "prompt": "Evaluate the definition \"Bird: an animal that flies\" using the G+D rule and the Co-Extensive rule.",
+          "options": [],
+          "correct": null,
+          "acceptedAnswers": [
+            "G+D satisfied: genus \"animal,\" difference \"that flies\"",
+            "over-inclusive (bats, insects fly but are not birds)",
+            "under-inclusive (penguins, ostriches are birds that don't fly)",
+            "both over- and under-inclusive"
+          ],
+          "modelAnswer": "It satisfies the G+D rule: \"animal\" is the generic element and \"that flies\" is the differentiating element. But it fails the Co-Extensive rule in both directions: it is over-inclusive (bats and insects fly but are not birds) and under-inclusive (penguins and ostriches are birds but do not fly). Award 1 point for G+D, 1 for over-inclusive with example, 1 for under-inclusive with example.",
+          "points": 3,
+          "answerLines": 4,
+          "rubric": [],
+          "topics": [
+            "rules for definition"
+          ]
+        },
+        {
+          "id": "D426352C-9595-4403-A6D9-DDCE6603E4A6",
+          "kind": "essay",
+          "prompt": "Chapter 4 teaches two arts that bring clarity to our concepts: division and definition. Choose a logical whole of your own (not one used in class). (1) Divide it, name its inferior parts and its principle of division, and show that your division obeys all four rules of good division. (2) Then write an essential definition of one of the inferior parts, identify its definiendum, definiens, generic element, and differentiating element, and show that it satisfies the G+D, Co-Extensive, and Clearer rules.",
+          "options": [],
+          "correct": null,
+          "acceptedAnswers": [],
+          "modelAnswer": "Key points: names a logical whole, two or more inferior parts, and a single (usually unstated) principle of division; checks Single Principle, Two or More Inferiors, Exhaustive (an \"Other\" part is acceptable if very small), and Mutually Exclusive, with a reason for each. Gives an essential definition (genus + specific difference) of one part; identifies definiendum and definiens; shows a proximate genus and a differentiating element (G+D); argues the definition is neither over- nor under-inclusive (Co-Extensive); and shows it is brief, in common vocabulary, precise, positive, and non-circular (Clearer). Example: Polygons divided by number of sides into triangles, quadrilaterals, pentagons, and so on; \"Triangle: a polygon with three sides.\"",
+          "points": 16,
+          "answerLines": 16,
+          "rubric": [
+            {
+              "id": "24021CC1-A9EC-4D78-8A5F-C332636D7DB3",
+              "name": "Understanding of division and definition",
+              "description": "Accurately explains what division (separating a logical whole into inferior parts by a principle of division) and definition (setting the boundaries of a concept by genus and differentiating element) do, and how each brings clarity.",
+              "maxPoints": 4,
+              "levels": [
+                "Missing",
+                "Partial",
+                "Solid",
+                "Excellent"
+              ]
+            },
+            {
+              "id": "58E34867-F376-48D4-820D-627249590AE1",
+              "name": "Correct use of terms",
+              "description": "Uses the chapter's vocabulary precisely: logical whole, inferior parts, principle of division, definiendum, definiens, genus, specific difference, co-extensive, over-/under-inclusive.",
+              "maxPoints": 4,
+              "levels": [
+                "Missing",
+                "Partial",
+                "Solid",
+                "Excellent"
+              ]
+            },
+            {
+              "id": "8076940C-7775-454D-AE15-0CD7CA3B47B9",
+              "name": "Applying the rules",
+              "description": "The student's own division is checked against all four rules of good division, and the definition against G+D, Co-Extensive, and Clearer, with a reason given for each.",
+              "maxPoints": 4,
+              "levels": [
+                "Missing",
+                "Partial",
+                "Solid",
+                "Excellent"
+              ]
+            },
+            {
+              "id": "631B95FA-E592-4111-AC60-440B7C6B72C5",
+              "name": "Clarity and organization",
+              "description": "Writes in clear, complete sentences, in a logical order, with the example carried through the whole answer.",
+              "maxPoints": 4,
+              "levels": [
+                "Missing",
+                "Partial",
+                "Solid",
+                "Excellent"
+              ]
+            }
+          ],
+          "topics": [
+            "division and definition"
+          ]
+        }
+      ]
+    }
+  ],
+  "level": "High school",
+  "presentations": 1
+}

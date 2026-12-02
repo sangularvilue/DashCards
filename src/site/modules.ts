@@ -2,7 +2,7 @@
 // preview of each module's questions and a link that opens it in the app.
 import './site.css';
 
-interface Listing { id: string; title: string; summary: string; subject: string; level: string | null; author: string; license: string; quizzes: number; questions: number; path: string }
+interface Listing { id: string; title: string; summary: string; subject: string; level: string | null; author: string; license: string; quizzes: number; questions: number; tests?: number; presentations?: number; path: string; pack?: string | null }
 interface Module { quizzes: { name: string; questions: { question: string; answers: string[]; correct: string | null }[] }[] }
 
 const list = document.querySelector<HTMLElement>('[data-list]')!;
@@ -13,8 +13,14 @@ let all: Listing[] = [];
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const fileURL = (l: Listing) => new URL(`/modules/${l.path}`, location.origin).href;
-/** Opens DashCards on this module (the app asks which course to add it to). */
-const appLink = (l: Listing) => `dashcards://module?url=${encodeURIComponent(fileURL(l))}`;
+/** The whole module as one .dashcards file (quizzes, tests and presentations), when there is one. */
+const packURL = (l: Listing) => (l.pack ? new URL(`/modules/${l.pack}`, location.origin).href : null);
+/** Opens DashCards on this module (the app shows what's inside and asks which course to add it to). */
+const appLink = (l: Listing) => {
+  const pack = packURL(l);
+  return pack ? `dashcards://open?url=${encodeURIComponent(pack)}` : `dashcards://module?url=${encodeURIComponent(fileURL(l))}`;
+};
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function card(l: Listing) {
   const official = l.id.startsWith('official/');
@@ -25,11 +31,16 @@ function card(l: Listing) {
     </div>
     <h3>${esc(l.title)}</h3>
     <p>${esc(l.summary)}</p>
-    <p class="fine">${l.quizzes} quiz${l.quizzes === 1 ? '' : 'zes'} · ${l.questions} questions · by ${esc(l.author)} · ${esc(l.license)}</p>
+    <p class="fine">${[
+      l.presentations ? plural(l.presentations, 'presentation', 'presentations') : '',
+      plural(l.quizzes, 'quiz', 'quizzes'),
+      l.tests ? plural(l.tests, 'printable test', 'printable tests') : '',
+      `${l.questions} questions`,
+    ].filter(Boolean).join(' · ')} · by ${esc(l.author)} · ${esc(l.license)}</p>
     <div class="module-actions">
       <a class="primary" href="${appLink(l)}">Add to DashCards</a>
       <button type="button" class="secondary" data-preview>Preview</button>
-      <a class="secondary" href="${fileURL(l)}" download>Download</a>
+      <a class="secondary" href="${packURL(l) ?? fileURL(l)}" download>Download</a>
     </div>
     <div class="preview" hidden></div>
   </article>`;
