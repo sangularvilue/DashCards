@@ -88,6 +88,8 @@ struct ShareSheet: View {
     let courseId: UUID
     /// What's ticked when it opens. nil: every quiz (as "Share as a module…" always did).
     var preselected: Set<ShareChoice>? = nil
+    /// "Share course…": everything in the course ticked, titled after the course.
+    var wholeCourse = false
     @State private var chosen = Set<ShareChoice>()
     @State private var title = ""
     @State private var summary = ""
@@ -132,7 +134,11 @@ struct ShareSheet: View {
                         }
                     }
                     if all.isEmpty { Text("Nothing to share yet: this course's quizzes, tests and presentations are empty.").foregroundStyle(Theme.textFaint) }
-                } header: { Text("What to include") }
+                } header: { Text("What to include") } footer: {
+                    if wholeCourse {
+                        Text("Classes, students, attendance, answers and grades stay on your devices. Only the teaching material goes in the file.")
+                    }
+                }
                 if !lessons.isEmpty {
                     Section {
                         Toggle("Include speaker notes", isOn: $includeNotes)
@@ -167,9 +173,9 @@ struct ShareSheet: View {
             .onAppear {
                 guard !started else { return }
                 started = true
-                chosen = preselected ?? Set(all.compactMap { if case .quiz = $0.id { $0.id } else { nil } })
+                chosen = wholeCourse ? Set(all.map(\.id)) : preselected ?? Set(all.compactMap { if case .quiz = $0.id { $0.id } else { nil } })
                 let only = all.filter { chosen.contains($0.id) }
-                title = only.count == 1 ? only[0].label : lib.course(courseId)?.name ?? ""
+                title = only.count == 1 && !wholeCourse ? only[0].label : lib.course(courseId)?.name ?? ""
                 subject = lib.course(courseId)?.name ?? ""
             }
         }
@@ -181,6 +187,7 @@ struct ShareSheet: View {
     private var fileName: String { title.trimmingCharacters(in: .whitespaces).isEmpty ? "DashCards" : title.trimmingCharacters(in: .whitespaces) }
 
     private func navTitle(_ lib: Library) -> String {
+        if wholeCourse { return "Share course" }
         guard let p = preselected, p.count == 1, let one = p.first else { return "Share" }
         switch one {
         case .quiz: return "Share quiz"

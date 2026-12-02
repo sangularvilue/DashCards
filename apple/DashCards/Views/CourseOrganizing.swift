@@ -18,6 +18,8 @@ enum CourseAction: Identifiable, Hashable {
     case deleteClass(UUID)
     /// "Reset call-on counts": everyone in the class back to never called on.
     case resetCallOns(UUID)
+    /// The whole course's quizzes, tests and presentations as one .dashcards file.
+    case shareCourse(UUID)
 
     var id: Self { self }
     /// Asks first, in a confirmation (no sheet).
@@ -58,6 +60,7 @@ private struct CourseActionsModifier: ViewModifier {
                 case .combine(let id): CourseMoveSheet(mode: .combine(id))
                 case .moveClass(let id): CourseMoveSheet(mode: .moveClass(id))
                 case .settings(let id): CourseSettingsSheet(courseId: id)
+                case .shareCourse(let id): ShareSheet(courseId: id, wholeCourse: true)
                 case .deleteCourse, .deleteClass, .resetCallOns: EmptyView()
                 }
             }
@@ -102,6 +105,8 @@ struct CourseMenuItems: View {
         Button("Combine with another course…") { action = .combine(courseId) }
             .disabled(store.library.courses.count < 2)
         Button("Course settings…") { action = .settings(courseId) }
+        Button("Share course…") { action = .shareCourse(courseId) }
+            .help("Every quiz, test and presentation in one .dashcards file. Classes, students and grades stay here.")
         Divider()
         Button("Delete course…", role: .destructive) { action = .deleteCourse(courseId) }
     }

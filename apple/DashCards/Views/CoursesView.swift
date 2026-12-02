@@ -161,6 +161,7 @@ struct CourseDetailView: View {
                     Button { showAddClass = true } label: { Label("Add a class", systemImage: "plus") }
                     if lib.courses.count > 1 {
                         Button { action = .combine(courseId) } label: { Label("Combine with another course…", systemImage: "arrow.triangle.merge") }
+                        Button { action = .shareCourse(courseId) } label: { Label("Share course…", systemImage: "square.and.arrow.up") }
                     }
                 } header: { Text("Classes") } footer: { Text("Each period or section of this course is a class with its own roster and cards. Its classes share the quizzes and tests below.") }
                 Section {
