@@ -28,13 +28,16 @@ struct QRCodeView: View {
 /// On the host: the QR code to pair a phone, and how the phone is doing.
 struct RemoteCameraPanel: View {
     let host: RemoteCameraHost
+    /// The big version, in its own window: the code on top, the words under it.
+    var large = false
     @State private var confirmNewCode = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
+        let layout = large ? AnyLayout(VStackLayout(alignment: .center, spacing: 20)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+        layout {
             QRCodeView(text: host.code.text)
-                .frame(width: 140, height: 140)
-                .padding(18) // quiet zone, so phones find it easily
+                .frame(width: large ? 280 : 140, height: large ? 280 : 140)
+                .padding(large ? 24 : 18) // quiet zone, so phones find it easily
                 .background(.white, in: RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 8) {
                 switch host.state {
@@ -62,6 +65,28 @@ struct RemoteCameraPanel: View {
         } message: {
             Text("Phones paired with the current code will need to scan the new one.")
         }
+    }
+}
+
+/// The pairing code in its own window, big enough to scan from across a desk.
+struct PairingSheet: View {
+    let host: RemoteCameraHost
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                RemoteCameraPanel(host: host, large: true).padding(24)
+            }
+            .navigationTitle("Pair a phone")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        #if os(macOS)
+        .frame(minWidth: 560, minHeight: 460)
+        #endif
     }
 }
 

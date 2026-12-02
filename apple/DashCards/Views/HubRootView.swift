@@ -271,9 +271,8 @@ private struct PhoneStatusRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .popover(isPresented: $showPairing, arrowEdge: .trailing) {
-            RemoteCameraPanel(host: host).padding(20).frame(width: 460)
-        }
+        // A sheet, not a popover: a popover from the sidebar gets squeezed on iPad.
+        .sheet(isPresented: $showPairing) { PairingSheet(host: host) }
     }
 
     private var title: String {
