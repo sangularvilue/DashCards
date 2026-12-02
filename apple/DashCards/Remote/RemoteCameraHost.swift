@@ -173,6 +173,13 @@ final class RemoteCameraHost: NSObject {
         }
     }
 
+    /// Drops the current link (if any) and looks for the phone again: for a link that has gone quiet.
+    func reconnect() {
+        if let phone { manager?.cancelPeripheralConnection(phone) }
+        dropPhone()
+        scan()
+    }
+
     private func dropPhone() {
         watchdog?.cancel()
         if let phone { manager?.cancelPeripheralConnection(phone) }
@@ -286,6 +293,16 @@ extension RemoteCameraHost: CBCentralManagerDelegate, CBPeripheralDelegate {
             linkLog.info("host: phone disconnected: \(error?.localizedDescription ?? "", privacy: .public)")
             dropPhone()
             scan()
+        }
+    }
+
+    /// The phone rebuilt its DashCards service (its app restarted the link, or it scanned the code again).
+    /// The old connection is now a dead end that never reports a disconnect, so drop it and look again.
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
+        MainActor.assumeIsolated {
+            guard invalidatedServices.contains(where: { $0.uuid == CBUUID(nsuuid: code.service) }) else { return }
+            linkLog.info("host: the phone restarted its link; reconnecting")
+            reconnect()
         }
     }
 

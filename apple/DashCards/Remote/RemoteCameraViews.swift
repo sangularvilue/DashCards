@@ -136,6 +136,8 @@ struct PhoneCameraMenu: View {
         Menu {
             Section(detail) {
                 Button(pairTitle) { showPairing = true }
+                Button("Reconnect to the phone") { host.reconnect() }
+                    .help("If the phone says it's looking for this device but this says connected")
                 if runner.inSession {
                     if runner.cameraSource == .phone {
                         Button("Use this device's camera") { runner.useThisDeviceCamera() }
