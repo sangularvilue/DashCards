@@ -196,13 +196,13 @@ final class GradeCurveTests: XCTestCase {
         let students = TestResults.percents(test, in: subs)
         XCTAssertEqual(students.map(\.percent), [60, 90])
         let r = CurveResult.linear(students, mean: 80, sd: 10, neverDown: true, scale: plain)
-        test.setCurve(r.saved(method: .meanSD, targetMean: 80, targetSD: 10, neverDown: true), for: cls)
+        test.setCurve(r.saved(method: .meanSD, targetMean: 80, targetSD: 10, neverDown: true), .classGroup(cls))
         let back = try JSONDecoder().decode(PaperTest.self, from: JSONEncoder().encode(test))
-        let curve = try XCTUnwrap(back.curve(for: cls))
+        let curve = try XCTUnwrap(back.curve(.classGroup(cls)))
         XCTAssertEqual(curve.final[e1], 70)
         XCTAssertEqual(TestResults.finalPercent(back, subs[0], curve: curve), 70)
         XCTAssertEqual(TestResults.finalPercent(back, subs[1], curve: curve), 90)   // never down: kept 90 over 90
-        XCTAssertNil(back.curve(for: UUID()))
+        XCTAssertNil(back.curve(.classGroup(UUID())))
         XCTAssertTrue(curve.stale(Dictionary(uniqueKeysWithValues: students.map { ($0.id, $0.percent) })).isEmpty)
 
         // A regrade after the curve: that student falls back to their own percent, and the curve is stale.
@@ -219,7 +219,7 @@ final class GradeCurveTests: XCTestCase {
 
         // Removing it.
         var t2 = back
-        t2.setCurve(nil, for: cls)
+        t2.setCurve(nil, .classGroup(cls))
         XCTAssertNil(t2.curves)
     }
 

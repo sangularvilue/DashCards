@@ -31,8 +31,6 @@ final class ScanImporter {
     enum Phase: Equatable { case idle, reading, finished, cancelled }
 
     private(set) var phase = Phase.idle
-    /// Answers the auto-grader marked right after the import.
-    private(set) var autoMarked = 0
     private(set) var done = 0
     private(set) var total = 0
     private(set) var tallies: [Tally] = []
@@ -98,8 +96,9 @@ final class ScanImporter {
             }
             problems.sort { ($0.file, $0.page) < ($1.file, $1.page) }
             phase = Task.isCancelled ? .cancelled : .finished
-            // Fill-in answers that clearly read as the key are marked right straight away.
-            autoMarked = await AutoGrader.run(tests: store.library.tests(in: courseId).map(\.id), store: store)
+            // The handwriting is read in the background, in grading order (fill-in answers that clearly
+            // read as the key are marked right as they're read).
+            Transcriber.shared.enqueue(tests: store.library.tests(in: courseId).map(\.id), store: store)
         }
     }
 
@@ -210,6 +209,7 @@ struct ScanImportView: View {
             return true
         } isTargeted: { dropTargeted = $0 }
         .task {
+            Transcriber.shared.warmUp()
             // Straight to the file picker, once the sheet has finished appearing.
             guard choosesFilesFirst, courseId != nil, importer.phase == .idle else { return }
             try? await Task.sleep(for: .milliseconds(350))

@@ -14,6 +14,10 @@ struct CurvomaticView: View {
     /// Fully graded students and their own percents (before any curve).
     let students: [GradeDot]
     let scale: GradingScale
+    /// Who's being curved: "the whole course", "3rd Period".
+    let scopeName: String
+    /// What applying does to other curves, if anything.
+    let note: String?
     let apply: (TestCurve) -> Void
     let cancel: () -> Void
 
@@ -30,9 +34,12 @@ struct CurvomaticView: View {
     private var narrow: Bool { false }
     #endif
 
-    init(students: [GradeDot], scale: GradingScale, current: TestCurve?, apply: @escaping (TestCurve) -> Void, cancel: @escaping () -> Void) {
+    init(students: [GradeDot], scale: GradingScale, current: TestCurve?, scopeName: String = "the class", note: String? = nil,
+         apply: @escaping (TestCurve) -> Void, cancel: @escaping () -> Void) {
         self.students = students
         self.scale = scale
+        self.scopeName = scopeName
+        self.note = note
         self.apply = apply
         self.cancel = cancel
         let stats = GradeStats(students.map(\.percent))
@@ -64,8 +71,12 @@ struct CurvomaticView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Curv-o-matic").font(.system(size: 17, weight: .semibold))
-                    Text("Moves every grade, keeps everyone in the same order. \(students.count) fully graded students.")
+                    Text("Curves \(scopeName): moves every grade, keeps everyone in the same order. \(students.count) fully graded students.")
                         .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                    if let note {
+                        Label(note, systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(Theme.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer()
             }

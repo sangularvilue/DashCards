@@ -8,6 +8,13 @@ struct TestClassTarget: Identifiable, Hashable {
     var id: String { testId.uuidString + classId.uuidString }
 }
 
+/// What grading opens on: a test across its whole course (no class), or one class of it.
+struct GradingTarget: Identifiable, Hashable {
+    let testId: UUID
+    var classId: UUID?
+    var id: String { testId.uuidString + (classId?.uuidString ?? "course") }
+}
+
 extension PaperTest {
     var displayName: String { name.trimmingCharacters(in: .whitespaces).isEmpty ? "Untitled test" : name }
     var summary: String {
@@ -17,7 +24,7 @@ extension PaperTest {
 
 extension View {
     /// Grading takes the whole window: a big sheet on the Mac, full screen on iPad and iPhone.
-    func gradingPresenter(_ target: Binding<TestClassTarget?>) -> some View {
+    func gradingPresenter(_ target: Binding<GradingTarget?>) -> some View {
         #if os(macOS)
         sheet(item: target) { t in
             TestGradingView(testId: t.testId, classId: t.classId)
@@ -47,7 +54,7 @@ struct CourseTestList: View {
     @Environment(LibraryStore.self) private var store
     let courseId: UUID
     @State private var path = [UUID]()
-    @State private var grading: TestClassTarget?
+    @State private var grading: GradingTarget?
     @State private var deleting: PaperTest?
     @State private var scanningCourse = false
     @State private var importing = false
@@ -66,7 +73,12 @@ struct CourseTestList: View {
                                 Text(test.summary).font(.system(size: 12)).foregroundStyle(Theme.textFaint).monospacedDigit()
                             }
                             Spacer()
-                            gradeMenu(test, classes: classes)
+                            if !classes.isEmpty {
+                                Button("Grade") { grading = GradingTarget(testId: test.id) }
+                                    .buttonStyle(SecondaryButtonStyle())
+                                    .disabled(test.items.isEmpty)
+                                    .help(classes.count > 1 ? "Grade every class's copies together" : "Grade this test")
+                            }
                         }
                         .padding(.vertical, 4)
                     }
@@ -113,25 +125,6 @@ struct CourseTestList: View {
                     deleting = nil
                 }
             }
-        }
-    }
-
-    @ViewBuilder private func gradeMenu(_ test: PaperTest, classes: [ClassGroup]) -> some View {
-        if classes.count == 1, let cls = classes.first {
-            Button("Grade") { grading = TestClassTarget(testId: test.id, classId: cls.id) }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(test.items.isEmpty)
-        } else if !classes.isEmpty {
-            Menu("Grade") {
-                ForEach(classes) { cls in
-                    Button(cls.name) { grading = TestClassTarget(testId: test.id, classId: cls.id) }
-                }
-            }
-            #if os(macOS)
-            .menuStyle(.borderlessButton)
-            #endif
-            .fixedSize()
-            .disabled(test.items.isEmpty)
         }
     }
 }
@@ -221,7 +214,7 @@ struct TestPage: View {
 struct TestClassesPanel: View {
     @Environment(LibraryStore.self) private var store
     let testId: UUID
-    @State private var grading: TestClassTarget?
+    @State private var grading: GradingTarget?
     @State private var scanning: TestClassTarget?
     @State private var importing = false
 
@@ -233,6 +226,8 @@ struct TestClassesPanel: View {
                 SectionLabel("Classes")
                 if classes.isEmpty {
                     Text("Add a class to this course to print and grade this test.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                } else {
+                    courseCard(test, classes: classes, lib)
                 }
                 ForEach(classes) { cls in
                     let roster = lib.roster(cls.id)
@@ -254,19 +249,14 @@ struct TestClassesPanel: View {
                                     Label("Scan", systemImage: "doc.viewfinder").lineLimit(1).fixedSize()
                                 }
                                 .buttonStyle(SecondaryButtonStyle())
-                                if scanned > 0 && graded < scanned {
-                                    // Grading is the next step once pages are in.
-                                    Button { grading = TestClassTarget(testId: testId, classId: cls.id) } label: {
-                                        Label("Grade", systemImage: "checkmark.circle").lineLimit(1).fixedSize()
-                                    }
-                                    .buttonStyle(PrimaryButtonStyle(compact: true))
-                                    .disabled(test.items.isEmpty || roster.isEmpty)
-                                } else {
-                                    Button { grading = TestClassTarget(testId: testId, classId: cls.id) } label: {
-                                        Label("Grade", systemImage: "checkmark.circle").lineLimit(1).fixedSize()
+                                if classes.count > 1 {
+                                    // The whole course is graded together above; this is one class on its own.
+                                    Button { grading = GradingTarget(testId: testId, classId: cls.id) } label: {
+                                        Label("Grade class", systemImage: "checkmark.circle").lineLimit(1).fixedSize()
                                     }
                                     .buttonStyle(SecondaryButtonStyle())
                                     .disabled(test.items.isEmpty || roster.isEmpty)
+                                    .help("Grade \(cls.name) only")
                                 }
                             }
                             ViewThatFits(in: .horizontal) {
@@ -289,6 +279,41 @@ struct TestClassesPanel: View {
             .gradingPresenter($grading)
             .scanPresenter($scanning)
             .sheet(isPresented: $importing) { ScanImportView(courseId: test.courseId) }
+        }
+    }
+
+    /// The whole course at once: one Grade for every class taking the test.
+    private func courseCard(_ test: PaperTest, classes: [ClassGroup], _ lib: Library) -> some View {
+        let rosters = classes.flatMap { lib.roster($0.id) }
+        let ids = Set(rosters.map(\.id))
+        let subs = lib.submissions(for: test.id).filter { ids.contains($0.enrollmentId) }
+        let scanned = subs.filter { !$0.pagesScanned.isEmpty }.count
+        let graded = subs.filter { $0.score(on: test).graded }.count
+        let next = scanned > 0 && graded < scanned
+        return Panel(padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(classes.count > 1 ? "All \(classes.count) classes" : (classes.first?.name ?? "")).font(.system(size: 13, weight: .semibold))
+                    Text("\(rosters.count) students · \(scanned) scanned · \(graded) graded")
+                        .font(.system(size: 12)).foregroundStyle(Theme.textFaint).monospacedDigit()
+                }
+                Group {
+                    if next {
+                        // Grading is the next step once pages are in.
+                        Button { grading = GradingTarget(testId: test.id) } label: {
+                            Label("Grade", systemImage: "checkmark.circle").lineLimit(1).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(PrimaryButtonStyle(compact: true))
+                    } else {
+                        Button { grading = GradingTarget(testId: test.id) } label: {
+                            Label("Grade", systemImage: "checkmark.circle").lineLimit(1).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                    }
+                }
+                .disabled(test.items.isEmpty || rosters.isEmpty)
+                .help(classes.count > 1 ? "Grade every class's copies together: one anonymous stack, one set of results" : "Grade this test")
+            }
         }
     }
 }

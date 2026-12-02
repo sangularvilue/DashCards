@@ -52,7 +52,7 @@ struct GradeByQuestionView: View {
                     content(item, mode: m, compact: geo.size.width < 720)
                 }
             } else {
-                ContentUnavailableView(ctx.test.items.isEmpty ? "This test has no questions yet" : "No students in this class yet",
+                ContentUnavailableView(ctx.test.items.isEmpty ? "This test has no questions yet" : ctx.isCourse ? "No students in this course yet" : "No students in this class yet",
                                        systemImage: "doc.text")
             }
         }
@@ -493,14 +493,14 @@ struct AnswerImage: View {
     }
 }
 
-/// A small scanned answer for the grid: the whole cut-out, on white.
+/// A small scanned answer for the grid: the whole cut-out, on white, decoded small (and only once it scrolls into view).
 struct AnswerThumb: View {
     let url: URL
     @State private var image: Image?
 
     init(url: URL) {
         self.url = url
-        _image = State(initialValue: ScanImageCache.cached(url))
+        _image = State(initialValue: ScanImageCache.cachedThumbnail(url))
     }
 
     var body: some View {
@@ -512,7 +512,7 @@ struct AnswerThumb: View {
                 ProgressView().controlSize(.small)
             }
         }
-        .task(id: url) { image = await ScanImageCache.load(url) }
+        .task(id: url) { if image == nil { image = await ScanImageCache.thumbnail(url) } }
         .accessibilityHidden(true)
     }
 }

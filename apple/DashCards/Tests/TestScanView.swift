@@ -92,6 +92,7 @@ struct TestScanView: View {
                     }
                 }
                 .task(id: cameraId) {
+                    Transcriber.shared.warmUp()
                     store.update { $0.numberTestsAndClasses(in: courseId) }
                     await run(courseId: courseId)
                 }
@@ -419,7 +420,8 @@ struct TestScanView: View {
         final.choices = read.choices
         guard let entry = TestPageReader.recordAndDescribe(final, owner: owner, store: store) else { return }
         let store = self.store, testId = owner.test.id
-        Task { await AutoGrader.run(tests: [testId], store: store) }
+        // Its handwriting is read in the background, in grading order, while scanning goes on.
+        Transcriber.shared.enqueue(tests: [testId], store: store)
         holding = key
         status = .holding(label)
         log.insert(entry, at: 0)
