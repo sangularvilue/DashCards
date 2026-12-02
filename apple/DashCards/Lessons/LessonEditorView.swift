@@ -630,11 +630,10 @@ struct NewLessonSheet: View {
     @State private var working: String?
     @State private var error: String?
     @State private var googleLink = ""
-    @State private var picking: Picking?
+    @State private var picking = false
     @State private var startQuiz: UUID?
     @State private var created = false
 
-    enum Picking { case deck, pdf }
 
     var body: some View {
         let quizzes = store.library.questionSets(in: courseId).filter { !$0.questions.isEmpty }
@@ -649,10 +648,10 @@ struct NewLessonSheet: View {
                             .onSubmit { importGoogle() }
                         Button("Get slides") { importGoogle() }.disabled(googleLink.trimmingCharacters(in: .whitespaces).isEmpty || working != nil)
                     }
-                    Button { picking = .deck } label: { Label("Choose a PDF…", systemImage: "doc.richtext") }
+                    Button { picking = true } label: { Label("Choose a PDF…", systemImage: "doc.richtext") }
                     if let working { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(working).foregroundStyle(Theme.textMuted) } }
                     if let error { Text(error).foregroundStyle(Theme.wrong).fixedSize(horizontal: false, vertical: true) }
-                    if let deck, !deck.needsPDF { Label(found(deck), systemImage: "checkmark.circle").foregroundStyle(Theme.right) }
+                    if let deck { Label(found(deck), systemImage: "checkmark.circle").foregroundStyle(Theme.right) }
                 } header: {
                     Text("Slides")
                 } footer: {
@@ -662,7 +661,6 @@ struct NewLessonSheet: View {
                     }
                 }
 
-                if let deck, deck.needsPDF { picturesSection(deck) }
 
                 Section("Name") {
                     TextField("Presentation name", text: $name)
@@ -685,12 +683,9 @@ struct NewLessonSheet: View {
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || working != nil)
                 }
             }
-            .fileImporter(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }),
-                          allowedContentTypes: picking == .pdf ? [.pdf] : UTType.slideDecks) { result in
-                let what = picking
-                picking = nil
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.pdf]) { result in
                 guard case .success(let url) = result else { return }
-                if what == .pdf { addPDF(url) } else { importFile(url) }
+                importFile(url)
             }
             .onDisappear { if !created { SlideStore.shared.deleteLesson(lessonId) } }
         }
@@ -699,31 +694,9 @@ struct NewLessonSheet: View {
         #endif
     }
 
-    private func picturesSection(_ deck: ImportedDeck) -> some View {
-        Section {
-            Text(deck.kind == .keynote
-                 ? "DashCards can count this Keynote file's \(deck.slideCount) slides, but can't draw them or read their notes. Export the deck as a PDF, then choose it here."
-                 : "DashCards read \(deck.slideCount) slides" + (deck.notesCount > 0 ? " and their speaker notes" : "") + ", but can't draw PowerPoint slides itself on this device. Export the deck as a PDF, then choose it here: the pages pair with the \(deck.notesCount > 0 ? "notes" : "slides") in order.")
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("PowerPoint: File ▸ Export ▸ PDF")
-                Text("Keynote: File ▸ Export To ▸ PDF (on iPad: Share ▸ Export ▸ PDF)")
-                Text("Google Slides: File ▸ Download ▸ PDF")
-            }
-            .font(.system(size: 12)).foregroundStyle(Theme.textMuted)
-            Button("Choose the PDF…") { picking = .pdf }
-                .buttonStyle(PrimaryButtonStyle(compact: true))
-        } header: {
-            Text("Add the slide pictures")
-        } footer: {
-            Text("Or skip it: until you add a PDF, each slide shows its title and text.")
-        }
-    }
-
     private func found(_ deck: ImportedDeck) -> String {
         var s = "\(deck.slideCount) slide\(deck.slideCount == 1 ? "" : "s")"
         if deck.notesCount > 0 { s += ", \(deck.notesCount) with speaker notes" }
-        if deck.pdf == nil, let w = deck.pictureWidth { s += " · pictures \(w) px wide" }
         return s
     }
 
@@ -754,27 +727,6 @@ struct NewLessonSheet: View {
             } catch {
                 self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
-        }
-    }
-
-    /// The PDF export for a PowerPoint or Keynote file: its pages become the pictures, paired with the notes by order.
-    private func addPDF(_ url: URL) {
-        let ok = url.startAccessingSecurityScopedResource()
-        defer { if ok { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let data = try Data(contentsOf: url)
-            var withPictures = try DeckImporter.pdf(data, name: deck?.name ?? url.deletingPathExtension().lastPathComponent, lessonId: lessonId,
-                                                     kind: deck?.kind ?? .pdf, outline: deck?.outline)
-            withPictures.kind = deck?.kind ?? .pdf
-            if let d = deck, let outline = d.outline, outline.orderKnown, withPictures.pdf?.pageCount != outline.slides.filter({ !$0.hidden }).count,
-               withPictures.pdf?.pageCount != outline.slides.count {
-                error = "The PDF has \(withPictures.pdf?.pageCount ?? 0) pages but the deck has \(outline.slides.count) slides, so some notes may sit on the wrong slide. Check them in the presentation."
-            } else {
-                error = nil
-            }
-            deck = withPictures
-        } catch {
-            self.error = "That file isn't a PDF DashCards can read."
         }
     }
 

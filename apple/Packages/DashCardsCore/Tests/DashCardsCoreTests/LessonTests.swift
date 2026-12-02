@@ -96,21 +96,6 @@ final class LessonTests: XCTestCase {
         XCTAssertEqual(o.pair(pageCount: 5).map { $0?.title }, ["S1", "S2", "S3", "S4", nil])
     }
 
-    // MARK: Keynote
-
-    func testKeynoteCountsSlides() throws {
-        let files: [(path: String, data: Data)] = [
-            ("Index/Document.iwa", Data([0])), ("Index/Slide-101.iwa", Data([0])), ("Index/Slide-205.iwa", Data([0])),
-            ("Index/TemplateSlide-9.iwa", Data([0])), ("Data/st-ABC-12.jpg", Data([0xFF, 0xD8])), ("preview.jpg", Data([0xFF, 0xD8])),
-        ]
-        let o = try KeynoteOutline.read(ZipWriter.archive(files))
-        XCTAssertEqual(o.kind, .keynote)
-        XCTAssertEqual(o.slides.count, 2)
-        XCTAssertFalse(o.orderKnown)
-        XCTAssertEqual(o.pair(pageCount: 2), [nil, nil]) // order unknown: nothing to pair but the pages themselves
-        XCTAssertThrowsError(try KeynoteOutline.read(ZipWriter.archive([("ppt/presentation.xml", Data())])))
-    }
-
     // MARK: PDF
 
     func testPDFDeckRendersAtAnySize() throws {

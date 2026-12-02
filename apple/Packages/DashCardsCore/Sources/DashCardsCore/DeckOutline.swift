@@ -31,12 +31,12 @@ public struct DeckSlide: Equatable, Sendable {
 }
 
 public struct DeckOutline: Equatable, Sendable {
-    public enum Kind: String, Sendable { case powerPoint, keynote, pdf }
+    public enum Kind: String, Sendable { case powerPoint, pdf }
     public var kind: Kind
     public var slides: [DeckSlide]
     /// Width ÷ height of the slides, if the file says.
     public var aspect: Double?
-    /// Keynote only: the order of slides can't be read, just how many there are.
+    /// Whether the slides are in presentation order (always, for the formats read today).
     public var orderKnown: Bool
 
     public init(kind: Kind, slides: [DeckSlide], aspect: Double? = nil, orderKnown: Bool = true) {
@@ -145,34 +145,6 @@ public enum PPTXOutline {
             if piece == ".." { _ = parts.popLast() } else if piece != "." { parts.append(String(piece)) }
         }
         return parts.joined(separator: "/")
-    }
-}
-
-// MARK: Keynote
-
-public enum KeynoteOutline {
-    /// What can be read from a Keynote file (a ZIP since Keynote 2013): how many slides it has.
-    /// Keynote stores slides in Apple's private "IWA" format (Snappy-compressed protocol buffers),
-    /// so their order, text and notes can't be read; only their count (one Index/Slide-*.iwa each).
-    public static func read(_ data: Data) throws -> DeckOutline {
-        let zip: ZipReader
-        do { zip = try ZipReader(data: data) } catch { throw DeckError.notAPresentation }
-        return try outline(paths: zip.entries.map(\.path))
-    }
-
-    /// For a Keynote package that's a folder (older files): its file paths, relative to the package.
-    public static func outline(paths: [String]) throws -> DeckOutline {
-        guard paths.contains(where: { $0.hasPrefix("Index/") || $0 == "Index.zip" }) else { throw DeckError.notAPresentation }
-        let count = paths.filter { p in
-            let name = (p as NSString).lastPathComponent
-            return p.hasPrefix("Index/") && name.hasPrefix("Slide") && name.hasSuffix(".iwa") && !name.hasPrefix("SlideTemplate")
-        }.count
-        return DeckOutline(kind: .keynote, slides: (0..<count).map { DeckSlide(number: $0 + 1) }, orderKnown: false)
-    }
-
-    /// The low-resolution preview pictures inside a Keynote file (Data/st-*.jpg, about 356 px wide), for reference only.
-    public static func previewPaths(_ zip: ZipReader) -> [String] {
-        zip.entries.map(\.path).filter { $0.hasPrefix("Data/st-") }
     }
 }
 
