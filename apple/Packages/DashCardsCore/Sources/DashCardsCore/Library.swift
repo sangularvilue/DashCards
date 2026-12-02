@@ -73,6 +73,9 @@ public struct Enrollment: Codable, Identifiable, Hashable, Sendable {
     public var archived = false
     /// The team this student plays for in team games, if any.
     public var teamId: UUID?
+    /// Times the teacher has called on this student in this class ("Call on someone": a
+    /// suggestion they kept rather than passing over with "Another"). nil = never.
+    public var timesCalledOn: Int?
 }
 
 public struct Question: Codable, Identifiable, Hashable, Sendable {

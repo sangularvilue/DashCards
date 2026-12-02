@@ -185,7 +185,14 @@ Mac."). It sits at the bottom of the sidebar.
 
 The session takes over the window.
 - **Header:** the mark, the class and quiz, question pills (done / current
-  / next), and End session.
+  / next), the projector status, and End session.
+- **Projector status:** a green dot and "Projecting on LG TV (full screen)"
+  (or "Projector window open on this screen"), or an empty dot and "Not
+  projecting" with "Show on …". On iPad and iPhone: "Showing on the TV" or
+  "No TV". Clicking the projector preview offers the same choices.
+- **Camera:** "Use this device's camera" starts it at once (or says why it
+  can't). The choice holds for the session: if the phone comes back, the card
+  says "The phone is back · Use the phone".
 - **Left:** the question card with its letter tiles and the Lock button,
   then the projector preview.
 - **Right:** the Answered card and the phone card ("Still to answer" with
@@ -195,9 +202,14 @@ The session takes over the window.
 - **Call on someone:** after the lock, a card under the button suggests a
   student to explain: someone who got it right, someone with the most
   common wrong answer, someone who changed their answer, or anyone. Random
-  but fair (whoever has been called on least this session comes first).
-  Their name is big, with their answer's letter tile. "Another" passes them
-  over. Only the teacher sees it, unless they press "Show name on
+  but fair across the class's year: each student's chance is weighted by how
+  often they've been called on in this class (w = 1 − 0.5·(c − cmin)/(cmax −
+  cmin)), so the most-called is about half as likely as the least-called.
+  Their name is big, with their answer's letter tile and "Called on 3 times
+  this year". "Another" passes them over (not counted, and not suggested
+  again for this question). A call counts when the name was shown and the
+  teacher didn't press Another: Done, moving on, or ending the session.
+  "Reset call-on counts…" is in the class's ⋯ menu. Only the teacher sees it, unless they press "Show name on
   projector" (the name, never the answer, in an "Explain your thinking"
   card at the bottom right).
 - **Quick checks:** a question with a right answer can have "Counts toward
@@ -237,10 +249,14 @@ open question gets a "Still to answer" row under the options:
 
 ### The projector window (Mac)
 
-Nothing but the class view: no title bar and no window buttons. With a
-second display connected, it opens full screen on that display (the one
-without the main window). Without one, it's a plain window: drag it over
-and press ⌃⌘F, and close it with ⌘W.
+Nothing but the class view: no title bar and no window buttons. Starting a
+session or presenting a lesson puts it on the second display by itself (the
+one without the main window), like Keynote's Play. "Full screen" is a
+borderless window covering that display, above its menu bar and in every
+Space, never macOS's own full screen (whose Space can be swiped away, and on
+an AirPlay display never shows). The teacher's window keeps the keyboard.
+Without a second display nothing is taken over; "Show on…" offers a window
+or full screen on this screen (Esc leaves it).
 
 ### Projector in game mode
 
@@ -251,7 +267,13 @@ Same white page, same ink, same type. The game adds energy, not new colours:
   orange for the last five seconds. The "answered" count drops its bar so
   the two don't look alike.
 - **Game tag:** a small ink "GAME" pill next to the question number, on
-  every game screen.
+  every game screen, but never on a question that can't score (opinion
+  questions, quick checks) or a slide.
+- **Lessons:** game mode is the lesson's own choice, off until turned on,
+  remembered per lesson. Scores add up over every scored question in the
+  deck. "Show the scoreboard": after each question, at the end of each quiz
+  (the default) or only at the end. A lesson that doesn't end with a quiz
+  gets a final "Leaderboard" step (the podium).
 - **Ready screen:** says how points work ("Right answers score points, and
   faster answers score more").
 - **Reveal:** under the options, "16 people got it right" with the right

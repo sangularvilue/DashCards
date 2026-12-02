@@ -68,6 +68,7 @@ struct LessonPresenterView: View {
             HStack(spacing: 14) {
                 titleBlock
                 Spacer(minLength: 12)
+                ProjectorStatus(compact: true).fixedSize()
                 navButtons(list: false)
                 Button("End lesson", action: onEnd).buttonStyle(SecondaryButtonStyle())
             }
@@ -81,7 +82,7 @@ struct LessonPresenterView: View {
                     Spacer(minLength: 8)
                     Button("End lesson", action: onEnd).buttonStyle(SecondaryButtonStyle()).fixedSize()
                 }
-                HStack { Spacer(); navButtons(list: true) }
+                HStack { ProjectorStatus(compact: true); Spacer(); navButtons(list: true) }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(Theme.window)
@@ -145,6 +146,11 @@ struct LessonPresenterView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
                 .frame(maxWidth: .infinity, maxHeight: wide ? .infinity : nil)
                 .allowsHitTesting(false)
+                .projectorPreviewChoices()
+                if lesson.step?.kind == .leaderboard {
+                    Text(lesson.session.config.game ? "Final standings across every scored question in the lesson." : "")
+                        .font(.system(size: 13)).foregroundStyle(Theme.textMuted)
+                }
                 if !lesson.isOnSlide, let qi = lesson.questionIndex(lesson.step), let a = lesson.asked(qi) {
                     Text("Asked earlier: \(a.responses.count) of \(a.rosterIds.count) answered. It stays as it was; nothing re-opens.")
                         .font(.system(size: 13)).foregroundStyle(Theme.textMuted)
@@ -183,6 +189,7 @@ struct LessonPresenterView: View {
                             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.line))
                             .allowsHitTesting(false)
                             .accessibilityLabel("Projector preview")
+                            .projectorPreviewChoices()
                     }
                 }
             }
@@ -218,6 +225,13 @@ struct LessonPresenterView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).fill(Theme.window))
                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).strokeBorder(Theme.line))
+                case .leaderboard:
+                    Label("Leaderboard · the final standings", systemImage: "trophy")
+                        .font(.system(size: 13, weight: .semibold))
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).fill(Theme.window))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).strokeBorder(Theme.line))
                 }
             } else {
                 Text("End of the lesson").font(.system(size: 13)).foregroundStyle(Theme.textMuted)
@@ -278,6 +292,7 @@ struct LessonPresenterView: View {
     private func stepIcon(_ s: LessonStep) -> some View {
         switch s.kind {
         case .slide: Image(systemName: "rectangle").foregroundStyle(Theme.textFaint)
+        case .leaderboard: Image(systemName: "trophy").foregroundStyle(Theme.accentText)
         case .question(let qi):
             Image(systemName: lesson.plan.questions[qi].correct == nil ? "chart.bar" : "questionmark.square").foregroundStyle(Theme.accentText)
         }

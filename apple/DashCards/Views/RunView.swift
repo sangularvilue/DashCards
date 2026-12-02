@@ -148,7 +148,7 @@ struct SessionSetupView: View {
                     .listRowInsets(EdgeInsets())
                     .disabled(cls == nil || set == nil || set?.questions.isEmpty != false || lib.roster(cls?.id ?? UUID()).isEmpty)
                 } footer: {
-                    ProjectorHint()
+                    ProjectorDestination()
                 }
             }
             #if os(iOS)
@@ -184,7 +184,7 @@ struct ProjectorHint: View {
 
     var body: some View {
         #if os(macOS)
-        ProjectorControls()
+        ProjectorStatus()
         #else
         if display.connected {
             Label("TV or projector connected. It shows the class view; your controls stay here.", systemImage: "tv")

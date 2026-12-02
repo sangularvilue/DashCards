@@ -696,14 +696,25 @@ struct PresentLessonSheet: View {
     let lessonId: UUID
     @AppStorage("run.classId") private var classId = ""
     @AppStorage("run.timer") private var timerSec = 0
-    @AppStorage("run.game") private var game = false
-    @AppStorage("run.speed") private var speedBonus = false
     @AppStorage("run.mode") private var mode = ScanMode.sweep.rawValue
     @AppStorage("run.showWaiting") private var showWaiting = false
     @AppStorage("run.shuffle") private var shuffleAnswers = false
     @AppStorage("run.teamRule") private var teamRule = ""
     @AppStorage("run.teamSource") private var teamSource = ""
     @AppStorage("run.teamCount") private var teamCount = 2
+    /// Game mode is the lesson's own choice, off until the teacher turns it on for this lesson
+    /// (it used to share the quizzes' "run.game", so a game quiz earlier made every lesson a game).
+    @State private var game: Bool
+    @State private var speedBonus: Bool
+    @State private var pacing: ScoreboardPacing
+
+    init(lessonId: UUID) {
+        self.lessonId = lessonId
+        let o = LessonPresentOptions(lessonId: lessonId)
+        _game = State(initialValue: o.game)
+        _speedBonus = State(initialValue: o.speedBonus)
+        _pacing = State(initialValue: o.pacing)
+    }
 
     var body: some View {
         let lib = store.library
@@ -728,12 +739,28 @@ struct PresentLessonSheet: View {
                     }
                     Toggle("Shuffle answers (new letters each time)", isOn: $shuffleAnswers)
                     Toggle("Show who hasn't answered on the projector", isOn: $showWaiting)
-                    Toggle("Game mode (scores on the projector)", isOn: $game)
-                    if game { TeamGameOptions(classId: cls?.id) }
                     Picker("Camera", selection: $mode) {
                         Text("Hold and sweep").tag(ScanMode.sweep.rawValue)
                         Text("On a stand").tag(ScanMode.stand.rawValue)
                     }
+                }
+                Section {
+                    Toggle("Game mode: scores on the projector", isOn: $game)
+                    if game {
+                        Picker("Show the scoreboard", selection: $pacing) {
+                            ForEach(ScoreboardPacing.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        Toggle("Bonus for answering fast", isOn: Binding(get: { speedBonus && timerSec > 0 }, set: { on in
+                            speedBonus = on
+                            if on && timerSec == 0 { timerSec = 20 }
+                        }))
+                        TeamGameOptions(classId: cls?.id)
+                    }
+                } header: {
+                    Text("Game")
+                } footer: {
+                    Text(game ? gameFooter(lesson)
+                              : "Off for this lesson. Turn it on to score the quiz questions; DashCards remembers it for this lesson.")
                 }
                 Section {
                     Button("Present to \(cls?.name ?? "the class")") { start(lesson, cls) }
@@ -742,7 +769,7 @@ struct PresentLessonSheet: View {
                         .listRowInsets(EdgeInsets())
                         .disabled(lesson == nil || cls == nil || (questions > 0 && lib.roster(cls?.id ?? UUID()).isEmpty))
                 } footer: {
-                    ProjectorHint()
+                    ProjectorDestination()
                 }
             }
             .formStyle(.grouped)
@@ -756,14 +783,53 @@ struct PresentLessonSheet: View {
 
     private func start(_ lesson: Lesson?, _ cls: ClassGroup?) {
         guard let lesson, let cls else { return }
-        let base = SessionController.Config(
+        LessonPresentOptions(game: game, speedBonus: speedBonus, pacing: pacing).save(lessonId: lesson.id)
+        var base = SessionController.Config(
             classGroup: cls, set: QuestionSet(courseId: lesson.courseId, name: lesson.name), title: store.library.displayName(cls),
             timerSec: timerSec, game: game, speedBonus: game && timerSec > 0 && speedBonus,
             scanMode: ScanMode(rawValue: mode) ?? .sweep,
             teamRule: game ? TeamRule(rawValue: teamRule) : nil,
             teamSource: TeamSource(rawValue: teamSource) ?? store.library.preferredTeamSource(for: cls.id), teamCount: max(2, teamCount),
             showWaiting: showWaiting, shuffleAnswers: shuffleAnswers)
+        base.scoreboardPacing = pacing
         dismiss()
         runner.start(lesson: lesson, base: base)
     }
+
+    private func gameFooter(_ lesson: Lesson?) -> String {
+        let plan = lesson.map { LessonPlan(lesson: $0, library: store.library) }
+        var s = "Scores add up across every scored question in the lesson, quizzes and questions with a right answer. Opinion questions and quick checks don't score."
+        if plan?.hasScoredQuestions == false { s = "Nothing in this lesson scores yet: opinion questions and quick checks don't." }
+        else if plan?.needsFinalLeaderboard == true { s += " The lesson doesn't end with a quiz, so a Leaderboard comes at the end." }
+        return s
+    }
+}
+
+/// A lesson's game settings, remembered per lesson on this device.
+struct LessonPresentOptions {
+    var game = false
+    var speedBonus = false
+    var pacing = ScoreboardPacing.endOfQuiz
+
+    init(game: Bool, speedBonus: Bool, pacing: ScoreboardPacing) {
+        self.game = game
+        self.speedBonus = speedBonus
+        self.pacing = pacing
+    }
+
+    init(lessonId: UUID) {
+        let d = UserDefaults.standard, k = Self.key(lessonId)
+        game = d.bool(forKey: k + ".game")
+        speedBonus = d.bool(forKey: k + ".speed")
+        pacing = ScoreboardPacing(rawValue: d.string(forKey: k + ".scoreboard") ?? "") ?? .endOfQuiz
+    }
+
+    func save(lessonId: UUID) {
+        let d = UserDefaults.standard, k = Self.key(lessonId)
+        d.set(game, forKey: k + ".game")
+        d.set(speedBonus, forKey: k + ".speed")
+        d.set(pacing.rawValue, forKey: k + ".scoreboard")
+    }
+
+    private static func key(_ id: UUID) -> String { "lesson.\(id.uuidString)" }
 }

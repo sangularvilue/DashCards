@@ -88,19 +88,36 @@ final class CameraScanner {
     /// Safe to call off the main actor; the frame stays on this device.
     nonisolated func latestFrameImage() -> CGImage? { worker.latestFrameImage() }
 
+    /// Starting right now (between the tap and the first frame).
+    private(set) var isStarting = false
+
     func start(camera: AVCaptureDevice? = nil) async {
+        guard !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
+        errorMessage = nil
         let status = AVCaptureDevice.authorizationStatus(for: .video)
         if status == .notDetermined { _ = await AVCaptureDevice.requestAccess(for: .video) }
         guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
+            #if os(macOS)
+            errorMessage = "Camera access is off for DashCards. Turn it on in System Settings → Privacy & Security → Camera."
+            #else
             errorMessage = "Camera access is off. Turn it on for DashCards in Settings."
+            #endif
             return
         }
         cameras = Self.availableCameras()
-        guard let device = camera ?? currentCamera ?? Self.defaultCamera(from: cameras) else {
-            errorMessage = "No camera found."
+        // A camera unplugged since last time (a USB webcam, a Continuity Camera iPhone) is skipped.
+        let remembered = currentCamera.flatMap { cur in cameras.contains(cur) ? cur : nil }
+        guard let device = camera ?? remembered ?? Self.defaultCamera(from: cameras) else {
+            errorMessage = "No camera found on this device."
             return
         }
         configure(device)
+        if session.inputs.isEmpty {
+            errorMessage = errorMessage ?? "Couldn't open the camera."
+            return
+        }
         let session = self.session
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             queue.async {
@@ -109,6 +126,9 @@ final class CameraScanner {
             }
         }
         isRunning = session.isRunning
+        if !isRunning {
+            errorMessage = "The camera didn't start. Another app may be using it."
+        }
     }
 
     func stop() {

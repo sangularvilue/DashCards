@@ -15,6 +15,13 @@ final class SessionRunner {
     /// The session that just ended, for a summary.
     private(set) var finished: Session?
 
+    /// Which camera reads the cards in this session.
+    enum CameraSource: Equatable { case phone, thisDevice }
+    private(set) var cameraSource: CameraSource = .thisDevice
+    /// The teacher picked this device's camera ("Use this device's camera"), so a phone that
+    /// comes back doesn't take over; they switch back with "Use the phone".
+    private(set) var choseThisDevice = false
+
     private let store: LibraryStore
     private let scanner: CameraScanner
     private let remoteHost: RemoteCameraHost
@@ -35,7 +42,9 @@ final class SessionRunner {
 
     /// Presents a lesson to a class, with the session options in `base` (class, countdown, game, camera…).
     func start(lesson: Lesson, base: SessionController.Config) {
-        let plan = LessonPlan(lesson: lesson, library: store.library)
+        var plan = LessonPlan(lesson: lesson, library: store.library)
+        // Game mode: a lesson that doesn't end with a quiz gets a final "Leaderboard" step.
+        if base.game { plan.addFinalLeaderboardIfNeeded() }
         let c = SessionController(config: LessonController.config(for: lesson, plan: plan, base: base), store: store)
         let l = LessonController(lesson: lesson, plan: plan, session: c)
         l.onChange = { [weak self] in self?.pushSessionStatus() }
@@ -62,7 +71,9 @@ final class SessionRunner {
         controller = c
         c.publish()
         // With a phone as the camera, this device's camera stays off.
-        if !remoteHost.isConnected { Task { await scanner.start() } }
+        choseThisDevice = false
+        cameraSource = remoteHost.isConnected ? .phone : .thisDevice
+        if cameraSource == .thisDevice { Task { await scanner.start() } }
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = true
         #endif
@@ -145,10 +156,30 @@ final class SessionRunner {
         #endif
     }
 
-    /// A phone took over as the camera mid-session: this device's camera isn't needed.
+    /// A phone connected mid-session: it takes over as the camera, unless the teacher chose
+    /// this device's camera (then the session shows "The phone is back · Use the phone").
     func phoneConnectionChanged(_ connected: Bool) {
-        if connected, inSession { scanner.stop() }
+        if connected, inSession, !choseThisDevice {
+            cameraSource = .phone
+            scanner.stop()
+        }
         if !inSession { pushIdleStatus() }
+    }
+
+    /// "Use this device's camera": the Mac's or iPad's own camera starts now and reads the cards.
+    /// Kept for the rest of the session, even if the phone reconnects.
+    func useThisDeviceCamera() {
+        choseThisDevice = true
+        cameraSource = .thisDevice
+        if let c = controller { scanner.setRoster(c.rosterCards) }
+        Task { await scanner.start() }
+    }
+
+    /// "Use the phone": back to the phone as the camera; this device's camera stops.
+    func usePhoneCamera() {
+        choseThisDevice = false
+        cameraSource = .phone
+        scanner.stop()
     }
 
     /// Between sessions the phone's button starts one with the class and quiz chosen here.

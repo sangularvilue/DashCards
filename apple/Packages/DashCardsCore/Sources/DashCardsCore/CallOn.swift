@@ -55,14 +55,15 @@ public struct CallOnCandidate: Equatable, Sendable {
     }
 }
 
-/// Picks students to explain their answer, at random but fairly: someone
-/// called on less often this session always comes first.
-public struct CallOnPicker: Sendable {
-    /// Times each student has been called on this session.
-    public private(set) var calls = [UUID: Int]()
-
-    public init() {}
-
+/// Picks students to explain their answer, at random but fairly across the
+/// class's whole history: a student's chance falls with how often they've
+/// been called on, so the most-called is about half as likely as the least.
+///
+/// When a call counts (the app's rule, see `SessionController`): the name was
+/// suggested and the teacher didn't press "Another" (they pressed Done, moved
+/// on, or ended the session with it showing). That count is
+/// `Enrollment.timesCalledOn`, passed in here as `counts`.
+public enum CallOnPicker {
     /// The students who fit the intent.
     public static func pool(_ intent: CallOnIntent, from candidates: [CallOnCandidate], key: Int?) -> [CallOnCandidate] {
         switch intent {
@@ -82,28 +83,77 @@ public struct CallOnPicker: Sendable {
         }
     }
 
+    /// A weight for each count: w = 1 − 0.5·(c − cmin)/(cmax − cmin), so the least-called
+    /// weigh 1 and the most-called 0.5. When everyone has the same count, all weigh 1.
+    public static func weights(_ counts: [Int]) -> [Double] {
+        guard let lo = counts.min(), let hi = counts.max(), hi > lo else { return counts.map { _ in 1 } }
+        return counts.map { 1 - 0.5 * Double($0 - lo) / Double(hi - lo) }
+    }
+
+    /// An index chosen with probability proportional to its weight (nil if there are none).
+    public static func weightedIndex<R: RandomNumberGenerator>(_ weights: [Double], using rng: inout R) -> Int? {
+        let total = weights.reduce(0, +)
+        guard !weights.isEmpty, total > 0 else { return nil }
+        var x = Double.random(in: 0..<total, using: &rng)
+        for (i, w) in weights.enumerated() {
+            if x < w { return i }
+            x -= w
+        }
+        return weights.count - 1
+    }
+
     /// Someone to call on, or nil if nobody fits. `skipping` (already suggested for this
-    /// question) is passed over while anyone else fits. Records the call.
-    public mutating func pick<R: RandomNumberGenerator>(_ intent: CallOnIntent, from candidates: [CallOnCandidate], key: Int?,
-                                                         skipping: Set<UUID> = [], using rng: inout R) -> CallOnCandidate? {
-        let all = Self.pool(intent, from: candidates, key: key)
+    /// question, then passed over with "Another") is left out while anyone else fits.
+    /// `counts`: times each student has been called on in this class (missing = 0).
+    public static func pick<R: RandomNumberGenerator>(_ intent: CallOnIntent, from candidates: [CallOnCandidate], key: Int?,
+                                                      counts: [UUID: Int] = [:], skipping: Set<UUID> = [],
+                                                      using rng: inout R) -> CallOnCandidate? {
+        let all = pool(intent, from: candidates, key: key)
         let fresh = all.filter { !skipping.contains($0.id) }
-        let pool = fresh.isEmpty ? all : fresh
-        guard let fewest = pool.map({ calls[$0.id] ?? 0 }).min() else { return nil }
-        let least = pool.filter { (calls[$0.id] ?? 0) == fewest }
-        guard let chosen = least.randomElement(using: &rng) else { return nil }
-        calls[chosen.id, default: 0] += 1
-        return chosen
+        let eligible = fresh.isEmpty ? all : fresh
+        let w = weights(eligible.map { counts[$0.id] ?? 0 })
+        return weightedIndex(w, using: &rng).map { eligible[$0] }
     }
 
-    public mutating func pick(_ intent: CallOnIntent, from candidates: [CallOnCandidate], key: Int?, skipping: Set<UUID> = []) -> CallOnCandidate? {
+    public static func pick(_ intent: CallOnIntent, from candidates: [CallOnCandidate], key: Int?,
+                            counts: [UUID: Int] = [:], skipping: Set<UUID> = []) -> CallOnCandidate? {
         var g = SystemRandomNumberGenerator()
-        return pick(intent, from: candidates, key: key, skipping: skipping, using: &g)
+        return pick(intent, from: candidates, key: key, counts: counts, skipping: skipping, using: &g)
+    }
+}
+
+// MARK: History
+
+extension Library {
+    /// Times each student on the class's roster has been called on (0 if never).
+    public func callOnCounts(_ classId: UUID) -> [UUID: Int] {
+        Dictionary(roster(classId).map { ($0.id, $0.timesCalledOn ?? 0) }, uniquingKeysWith: { a, _ in a })
     }
 
-    /// "Another": the student passed over wasn't really called on.
-    public mutating func undo(_ id: UUID) {
-        guard let n = calls[id] else { return }
-        calls[id] = n > 1 ? n - 1 : nil
+    /// The teacher called on this student (kept the suggestion).
+    public mutating func recordCallOn(_ enrollmentId: UUID) {
+        guard let i = enrollments.firstIndex(where: { $0.id == enrollmentId }) else { return }
+        enrollments[i].timesCalledOn = (enrollments[i].timesCalledOn ?? 0) + 1
+    }
+
+    /// Everyone in the class starts again from 0 ("Reset call-on counts").
+    public mutating func resetCallOnCounts(_ classId: UUID) {
+        for i in enrollments.indices where enrollments[i].classId == classId && enrollments[i].timesCalledOn != nil {
+            enrollments[i].timesCalledOn = nil
+        }
+    }
+
+    /// Whether anyone in the class has been called on (so a reset would change something).
+    public func hasCallOnCounts(_ classId: UUID) -> Bool {
+        enrollments.contains { $0.classId == classId && ($0.timesCalledOn ?? 0) > 0 }
+    }
+}
+
+/// "Called on 3 times this year", "Called on once this year", "Not called on yet this year".
+public func calledOnPhrase(_ n: Int) -> String {
+    switch n {
+    case 0: "Not called on yet this year"
+    case 1: "Called on once this year"
+    default: "Called on \(n) times this year"
     }
 }

@@ -7,6 +7,7 @@ import DashCardsCore
 struct LiveSessionView: View {
     @Environment(CameraScanner.self) private var scanner
     @Environment(RemoteCameraHost.self) private var remoteHost
+    @Environment(SessionRunner.self) private var runner
     @Bindable var controller: SessionController
     let onEnd: () -> Void
     /// Inside a lesson's presenter view: the lesson has the header and the keyboard.
@@ -18,7 +19,7 @@ struct LiveSessionView: View {
             let wide = geo.size.width > 900
             VStack(spacing: 0) {
                 if !embedded {
-                    header
+                    header(wide: wide)
                     Divider().overlay(Theme.line)
                 }
                 ScrollView {
@@ -33,7 +34,10 @@ struct LiveSessionView: View {
                         }
                         .padding(20)
                     } else {
-                        VStack(spacing: 16) { answeredCard; questionCard; advanceButton; callOnCard; cameraCard; classGrid }
+                        VStack(spacing: 16) {
+                            if !embedded { ProjectorStatus().frame(maxWidth: .infinity, alignment: .leading) }
+                            answeredCard; questionCard; advanceButton; callOnCard; cameraCard; classGrid
+                        }
                             .padding(16)
                     }
                 }
@@ -72,7 +76,7 @@ struct LiveSessionView: View {
 
     // MARK: Header
 
-    private var header: some View {
+    private func header(wide: Bool) -> some View {
         HStack(spacing: 14) {
             DashCardsMark(size: 22)
             VStack(alignment: .leading, spacing: 1) {
@@ -82,6 +86,7 @@ struct LiveSessionView: View {
             Spacer(minLength: 12)
             questionPills
             Spacer(minLength: 12)
+            if wide { ProjectorStatus(compact: true).fixedSize() }
             Button("End session", action: onEnd).buttonStyle(SecondaryButtonStyle())
         }
         .padding(.horizontal, 20)
@@ -215,7 +220,8 @@ struct LiveSessionView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
                 .allowsHitTesting(false)
                 .accessibilityLabel("Projector preview")
-            ProjectorHint().font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                .projectorPreviewChoices()
+            ProjectorStatus()
         }
     }
 
@@ -268,14 +274,10 @@ struct LiveSessionView: View {
         let answers = controller.answers()
         let waiting = controller.roster.filter { answers[$0.id] == nil }
         VStack(alignment: .leading, spacing: 10) {
-            if !scanner.isRunning && remoteHost.state != .off {
+            if runner.cameraSource == .phone && remoteHost.state != .off {
                 phoneStatus
             } else {
-                CameraPreview(scanner: scanner)
-                    .frame(height: 150)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                Text(scanner.errorMessage ?? "This device's camera · \(scanner.detections.count) cards in view · \(Int(scanner.fps.rounded())) fps")
-                    .font(.system(size: 12)).foregroundStyle(Theme.textMuted)
+                localCamera
             }
             if controller.phase == .open {
                 // Seen but not counted points at steadiness or timing; not seen points at the camera, distance or light.
@@ -326,8 +328,40 @@ struct LiveSessionView: View {
                     }
                 }
                 .font(.system(size: 13)).foregroundStyle(Theme.textMuted)
-                Button("Use this device's camera") { Task { await scanner.start() } }
+                Button("Use this device's camera") { runner.useThisDeviceCamera() }
                     .buttonStyle(SecondaryButtonStyle())
+            }
+        }
+    }
+
+    /// This Mac's or iPad's own camera: its picture, or why it isn't running (with a way to retry).
+    @ViewBuilder private var localCamera: some View {
+        CameraPreview(scanner: scanner)
+            .frame(height: 150)
+            .overlay {
+                if !scanner.isRunning {
+                    Text(scanner.isStarting ? "Starting the camera…" : "Camera off")
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.8))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        if let error = scanner.errorMessage {
+            Text(error).font(.system(size: 12)).foregroundStyle(Theme.wrong).fixedSize(horizontal: false, vertical: true)
+        } else if scanner.isRunning {
+            Text("This device's camera · \(scanner.detections.count) cards in view · \(Int(scanner.fps.rounded())) fps")
+                .font(.system(size: 12)).foregroundStyle(Theme.textMuted)
+        }
+        if !scanner.isRunning && !scanner.isStarting {
+            Button(scanner.errorMessage == nil ? "Start this device's camera" : "Try again") { runner.useThisDeviceCamera() }
+                .buttonStyle(SecondaryButtonStyle())
+        }
+        if remoteHost.isConnected {
+            // The teacher chose this camera; a phone that comes back doesn't take over.
+            HStack(spacing: 8) {
+                Image(systemName: "iphone").foregroundStyle(Theme.accent)
+                Text("The phone is back").font(.system(size: 13, weight: .semibold))
+                Spacer(minLength: 4)
+                Button("Use the phone") { runner.usePhoneCamera() }.buttonStyle(SecondaryButtonStyle())
             }
         }
     }

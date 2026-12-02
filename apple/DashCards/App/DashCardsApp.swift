@@ -3,6 +3,9 @@ import DashCardsCore
 #if os(macOS)
 import Sparkle
 #endif
+#if os(iOS)
+import AVFoundation
+#endif
 
 @main
 struct DashCardsApp: App {
@@ -36,6 +39,9 @@ struct DashCardsApp: App {
     var body: some Scene {
         WindowGroup(id: "main") {
             RootView()
+                #if os(macOS)
+                .modifier(AutoShowProjector())
+                #endif
                 .environment(store)
                 .environment(scanner)
                 .environment(remoteHost)
@@ -199,8 +205,41 @@ private struct ExternalProjectorRoot: View {
 @MainActor @Observable
 final class ExternalDisplay {
     static let shared = ExternalDisplay()
-    var connected = false
+    var connected = false {
+        didSet {
+            #if os(iOS)
+            name = connected ? Self.routeName() : nil
+            #endif
+        }
+    }
+    /// The TV's name when iOS says it ("Living Room", "65\" The Frame"): the AirPlay or HDMI
+    /// audio route goes to the same screen. nil when unknown.
+    private(set) var name: String?
+
+    #if os(iOS)
+    private static func routeName() -> String? {
+        AVAudioSession.sharedInstance().currentRoute.outputs
+            .first { $0.portType == .airPlay || $0.portType == .HDMI }?.portName
+    }
+    #endif
 }
+
+#if os(macOS)
+/// Starting a session or a lesson puts the class view on the other display, full screen, like
+/// Keynote's Play. It runs in the main window, so the projector window opens from a window that
+/// stays (the Present sheet has already gone by the time the session starts).
+private struct AutoShowProjector: ViewModifier {
+    @Environment(\.openWindow) private var openWindow
+    @Environment(SessionRunner.self) private var runner
+
+    func body(content: Content) -> some View {
+        content.onChange(of: runner.controller?.session.id) { _, id in
+            guard id != nil else { return }
+            ProjectorPlacement.shared.showForSession { openWindow(id: "projector") }
+        }
+    }
+}
+#endif
 
 #if os(macOS)
 private struct ImportScansCommand: View {
@@ -278,7 +317,9 @@ private struct ProjectorWindowSetup: NSViewRepresentable {
         w.styleMask.insert(.fullSizeContentView)
         ProjectorWindowButtons.shared.attach(w)
         w.backgroundColor = .white
-        w.collectionBehavior.insert(.fullScreenPrimary)
+        // No macOS full screen (its own Space can be swiped away, and on an AirPlay display never shows):
+        // ProjectorPlacement covers the display with the window instead.
+        w.collectionBehavior = [.managed, .fullScreenNone]
         // Where it was asked to go (Show on …), or full screen on the other display if there is one.
         ProjectorPlacement.shared.windowAppeared(w)
     }

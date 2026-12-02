@@ -31,6 +31,8 @@ final class LessonController {
             if let name = s.quizName, let k = s.positionInQuiz, let n = s.quizCount { return "\(name) · question \(k) of \(n)" }
             return plan.questions[i].correct == nil ? "Opinion question" : "Question"
         }
+        // Scores add up across the whole deck; the pacing is only when the scoreboard shows.
+        c.scoreboardAfter = plan.scoreboardAfter(base.scoreboardPacing)
         return c
     }
 
@@ -81,6 +83,9 @@ final class LessonController {
             } else {
                 session.ask(qi)
             }
+        case .leaderboard?:
+            session.park()
+            publishLeaderboard()
         case nil:
             break
         }
@@ -112,7 +117,8 @@ final class LessonController {
         let next = steps[i + 1]
         switch next.kind {
         case .slide: return "Next slide"
-        case .question(let qi):
+        case .leaderboard: return "Show the leaderboard"
+        case .question:
             if let name = next.quizName, next.positionInQuiz == 1 { return "Start \(name)" }
             if next.quizName != nil { return "Next question" }
             return "Ask the question"
@@ -125,6 +131,8 @@ final class LessonController {
         case .slide(let slide):
             let n = steps.prefix { $0.id != s.id }.filter { if case .slide = $0.kind { true } else { false } }.count + 1
             return slide.title.map { "\(n). \($0)" } ?? "Slide \(n)"
+        case .leaderboard:
+            return "Leaderboard"
         case .question(let qi):
             if let name = s.quizName, let k = s.positionInQuiz, let c = s.quizCount { return "\(name) \(k)/\(c)" }
             return plan.questions[qi].text
@@ -173,7 +181,19 @@ final class LessonController {
         st.correct = q.correct
         st.answered = a.responses.count
         st.expected = a.rosterIds.count
-        st.game = session.config.game
+        st.game = session.config.game && q.countsTowardScores
+        ProjectorFeed.shared.state = st
+    }
+
+    /// The final standings (game mode): the podium, as at the end of a quiz. Scores are over
+    /// every scored question asked in the lesson so far.
+    private func publishLeaderboard() {
+        var st = ProjectorState()
+        st.title = session.config.title
+        st.phase = .done
+        st.game = true
+        st.teamRule = session.session.teamGame?.rule
+        st.leaderboard = session.leaderboard()
         ProjectorFeed.shared.state = st
     }
 }

@@ -30,6 +30,10 @@ final class SessionController {
         var lessonId: UUID? = nil
         /// Lessons: what the projector's top line says for each question ("Week 3 review · 2 of 5", "Question").
         var questionLabels: [String]? = nil
+        /// Lessons: when a game shows the scoreboard (`LessonPlan.scoreboardAfter`).
+        var scoreboardPacing: ScoreboardPacing = .endOfQuiz
+        /// Lessons: the questions after which a game shows the scoreboard. nil (a quiz): after every question that scores.
+        var scoreboardAfter: Set<Int>? = nil
     }
 
     struct LiveAnswer { var answer: Int; var rtMs: Int; var changes: Int; var manual: Bool }
@@ -229,8 +233,19 @@ final class SessionController {
     }
 
     private var hasKey: Bool { question?.correct != nil }
-    /// A game shows scores after a question only if the question can change them.
-    private var showsScores: Bool { config.game && question?.countsTowardScores == true }
+    /// A game shows scores after a question only if the question can change them (a quiz),
+    /// or where the lesson's pacing puts the scoreboard.
+    private var showsScores: Bool {
+        guard config.game else { return false }
+        if let after = config.scoreboardAfter { return after.contains(index) }
+        return question?.countsTowardScores == true
+    }
+
+    /// How many asked questions the last scoreboard covered: its gains and movement start there.
+    private var boardBase = 0
+    private func leavingScoreboard() {
+        if phase == .scoreboard { boardBase = session.asked.count }
+    }
 
     /// The big button.
     func advance() {
@@ -262,6 +277,7 @@ final class SessionController {
     }
 
     func next() {
+        leavingScoreboard()
         if let onNext { onNext(); return }
         if isLast { finish(); return }
         index += 1
@@ -271,6 +287,7 @@ final class SessionController {
     /// Lessons: ask question `i` now (locking any open one first).
     func ask(_ i: Int) {
         guard config.set.questions.indices.contains(i) else { return }
+        leavingScoreboard()
         if phase == .open { lock() }
         parked = false
         index = i
@@ -279,6 +296,7 @@ final class SessionController {
 
     /// Lessons: step away from questions (to a slide); locks an open question first.
     func park() {
+        leavingScoreboard()
         if phase == .open { lock() }
         parked = true
         resetCallOn()
@@ -289,6 +307,7 @@ final class SessionController {
         parked = false // the end screen (or the podium) is the session's
         timerTask?.cancel()
         if phase == .open { lock() }
+        keepCallOn()
         session.endedAt = Date()
         phase = .done
         save()
@@ -322,7 +341,7 @@ final class SessionController {
     private(set) var callOnNobody: String?
     /// Show the name (never the answer) on the projector.
     var callOnOnProjector = false { didSet { publish() } }
-    private var callPicker = CallOnPicker()
+    /// Suggested for this question so far (and passed over with "Another", except the one showing).
     private var suggested = Set<UUID>()
 
     /// Answers are locked, so the teacher can call on someone.
@@ -330,12 +349,21 @@ final class SessionController {
 
     var effectiveCallOnIntent: CallOnIntent { callOnIntent.applies(hasKey: hasKey) ? callOnIntent : .anyone }
 
-    /// Suggest someone, preferring whoever has been called on least this session.
+    /// Times this student has been called on in this class, over the class's whole history
+    /// (not counting a suggestion showing now).
+    func timesCalledOn(_ enrollmentId: UUID) -> Int {
+        store.library.enrollment(enrollmentId)?.timesCalledOn ?? 0
+    }
+
+    /// Suggest someone: random, weighted by the class's history so that whoever has been called
+    /// on most is about half as likely as whoever has been called on least (`CallOnPicker`).
     func callOnSomeone() {
         guard canCallOn else { return }
+        keepCallOn()
         let intent = effectiveCallOnIntent
         let candidates = answers().map { CallOnCandidate(id: $0.key, answer: $0.value.answer, changes: $0.value.changes) }
-        if let c = callPicker.pick(intent, from: candidates, key: question?.correct, skipping: suggested),
+        if let c = CallOnPicker.pick(intent, from: candidates, key: question?.correct,
+                                     counts: store.library.callOnCounts(config.classGroup.id), skipping: suggested),
            let e = roster.first(where: { $0.id == c.id }) {
             suggested.insert(c.id)
             callOn = CallOn(enrollmentId: c.id, name: displayName(e), answer: c.answer, intent: intent)
@@ -347,20 +375,32 @@ final class SessionController {
         publish()
     }
 
-    /// "Another": the one suggested wasn't called on after all.
+    /// "Another": the one suggested wasn't called on after all, so it doesn't count, and they
+    /// aren't suggested again for this question while anyone else fits.
     func callOnAnother() {
-        if let c = callOn { callPicker.undo(c.enrollmentId) }
+        callOn = nil
         callOnSomeone()
     }
 
+    /// "Done": the suggestion showing was called on.
     func clearCallOn() {
-        callOn = nil
+        keepCallOn()
         callOnNobody = nil
         callOnOnProjector = false
         publish()
     }
 
+    /// The rule for counting a call: the name was suggested and the teacher didn't press
+    /// "Another". It's counted when they press Done, move on (next question, a slide), suggest
+    /// again after Done, or end the session with it showing. Saved on the enrollment, so it syncs.
+    private func keepCallOn() {
+        guard let c = callOn else { return }
+        callOn = nil
+        store.update { $0.recordCallOn(c.enrollmentId) }
+    }
+
     private func resetCallOn() {
+        keepCallOn()
         callOn = nil
         callOnNobody = nil
         suggested = []
@@ -389,12 +429,15 @@ final class SessionController {
         return first
     }
 
-    /// The top `n`, with points won on the last question and places moved since the question before.
+    /// The top `n`, with points won and places moved since the last scoreboard (in a quiz, the
+    /// question before; in a lesson, maybe a whole quiz block). Scores always add up over every
+    /// question asked in the session, so a lesson's scores run across the whole deck.
     /// In a team game, the teams (all of them).
     func leaderboard(_ n: Int = 5) -> [LeaderRow] {
         if let game = session.teamGame { return teamLeaderboard(game) }
+        let base = min(boardBase, max(0, session.asked.count - 1))
         let now = scores()
-        let before = scores(through: max(0, session.asked.count - 1))
+        let before = scores(through: base)
         func ranking(_ sc: [UUID: Int]) -> [UUID] {
             roster.filter { (sc[$0.id] ?? 0) > 0 }.sorted { (sc[$0.id] ?? 0, $1.name) > (sc[$1.id] ?? 0, $0.name) }.map(\.id)
         }
@@ -403,12 +446,13 @@ final class SessionController {
             guard let e = roster.first(where: { $0.id == id }) else { return nil }
             let was = rankBefore.firstIndex(of: id)
             return LeaderRow(name: displayName(e), score: now[id] ?? 0, gained: (now[id] ?? 0) - (before[id] ?? 0),
-                             move: was.map { $0 - i } ?? 0, isNew: was == nil && session.asked.count > 1)
+                             move: was.map { $0 - i } ?? 0, isNew: was == nil && base > 0)
         }
     }
 
     private func teamLeaderboard(_ game: TeamGame) -> [LeaderRow] {
-        GameScoring.teamStandings(session.asked, game: game, speedBonus: config.speedBonus).map {
+        GameScoring.teamStandings(session.asked, game: game, speedBonus: config.speedBonus,
+                                  since: min(boardBase, max(0, session.asked.count - 1))).map {
             LeaderRow(name: $0.team.name, score: $0.score, gained: $0.gained, move: $0.move, isNew: false)
         }
     }
@@ -436,7 +480,10 @@ final class SessionController {
             st.options = displayOrder.map { q.options[$0] }
             st.letters = displayOrder.indices.map(q.letter)
         }
-        st.game = config.game
+        // The GAME tag (and the game's countdown and "16 got it right") only on questions that can score:
+        // not on opinion questions or quick checks, which a lesson in game mode still asks.
+        let questionScreen = [.open, .results, .reveal].contains(phase)
+        st.game = config.game && (!questionScreen || question?.countsTowardScores == true)
         st.teamRule = session.teamGame?.rule
         st.speedBonus = config.speedBonus
         st.timerSec = config.timerSec
@@ -463,6 +510,7 @@ final class SessionController {
     }
 
     func close() {
+        keepCallOn()
         timerTask?.cancel()
         ProjectorFeed.shared.state = ProjectorState()
     }

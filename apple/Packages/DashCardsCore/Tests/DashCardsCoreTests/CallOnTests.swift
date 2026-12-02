@@ -35,48 +35,89 @@ final class CallOnTests: XCTestCase {
         XCTAssertEqual(Set(CallOnPicker.pool(.commonWrong, from: tied, key: 0).map(\.id)), [ids[0], ids[1]])
     }
 
-    func testEveryoneIsCalledOnceBeforeAnyoneTwice() {
-        var picker = CallOnPicker()
-        var rng = SeededRNG(state: 7)
-        var seen = [UUID]()
-        for _ in 0..<6 { seen.append(picker.pick(.anyone, from: candidates, key: 0, using: &rng)!.id) }
-        XCTAssertEqual(Set(seen).count, 6, "six picks from six students: nobody twice")
-        for _ in 0..<6 { seen.append(picker.pick(.anyone, from: candidates, key: 0, using: &rng)!.id) }
-        XCTAssertEqual(Set(seen.suffix(6)).count, 6)
-        XCTAssertTrue(picker.calls.values.allSatisfy { $0 == 2 })
+    func testWeights() {
+        // Least-called weigh 1, most-called 0.5, the rest in between on a straight line.
+        XCTAssertEqual(CallOnPicker.weights([0, 2, 4]), [1, 0.75, 0.5])
+        XCTAssertEqual(CallOnPicker.weights([3, 7]), [1, 0.5])
+        XCTAssertEqual(CallOnPicker.weights([5, 5, 5]), [1, 1, 1]) // cmax = cmin: everyone equal
+        XCTAssertEqual(CallOnPicker.weights([0]), [1])
+        XCTAssertEqual(CallOnPicker.weights([]), [])
+        let w = CallOnPicker.weights([1, 4, 2, 10, 1])
+        XCTAssertEqual(w[0], 1); XCTAssertEqual(w[4], 1); XCTAssertEqual(w[3], 0.5)
+        XCTAssertEqual(w[1], 1 - 0.5 * 3 / 9, accuracy: 1e-12)
+        XCTAssertEqual(w[2], 1 - 0.5 * 1 / 9, accuracy: 1e-12)
     }
 
-    func testFairnessCarriesAcrossIntents() {
-        // Someone already called on for "got it right" waits behind the rest for "anyone".
-        var picker = CallOnPicker()
-        var rng = SeededRNG(state: 1)
-        let first = picker.pick(.right, from: candidates, key: 0, using: &rng)!
-        for _ in 0..<5 {
-            XCTAssertNotEqual(picker.pick(.anyone, from: candidates, key: 0, using: &rng)!.id, first.id)
+    func testDistributionFollowsTheWeights() {
+        // Called on 0, 0, 1, 2, 3 and 4 times: weights 1, 1, 0.875, 0.75, 0.625, 0.5 (total 4.75).
+        let counts = Dictionary(uniqueKeysWithValues: zip(ids, [0, 0, 1, 2, 3, 4]))
+        let expected = CallOnPicker.weights([0, 0, 1, 2, 3, 4]).map { $0 / 4.75 }
+        var rng = SeededRNG(state: 42)
+        let n = 60_000
+        var hits = [UUID: Int]()
+        for _ in 0..<n {
+            let c = CallOnPicker.pick(.anyone, from: candidates, key: 0, counts: counts, using: &rng)!
+            hits[c.id, default: 0] += 1
         }
+        var chiSquare = 0.0
+        for (i, id) in ids.enumerated() {
+            let want = expected[i] * Double(n)
+            let got = Double(hits[id] ?? 0)
+            chiSquare += (got - want) * (got - want) / want
+            XCTAssertEqual(got / Double(n), expected[i], accuracy: 0.01, "student \(i)")
+        }
+        // 5 degrees of freedom: 20.5 is the 99.9th percentile.
+        XCTAssertLessThan(chiSquare, 20.5)
+        // The most-called is about half as likely as the least-called.
+        let ratio = Double(hits[ids[5]] ?? 0) / Double(hits[ids[0]] ?? 1)
+        XCTAssertEqual(ratio, 0.5, accuracy: 0.05)
     }
 
-    func testAnotherSkipsAndUndoes() {
-        var picker = CallOnPicker()
+    func testEveryoneCanBePickedEvenWhenCountsDiffer() {
+        let counts = Dictionary(uniqueKeysWithValues: zip(ids, [9, 9, 9, 9, 9, 0]))
+        var rng = SeededRNG(state: 7)
+        var seen = Set<UUID>()
+        for _ in 0..<200 { seen.insert(CallOnPicker.pick(.anyone, from: candidates, key: 0, counts: counts, using: &rng)!.id) }
+        XCTAssertEqual(seen.count, 6, "weighted, never excluded")
+    }
+
+    func testAnotherSkipsThisQuestionsEarlierSuggestions() {
         var rng = SeededRNG(state: 3)
-        let a = picker.pick(.right, from: candidates, key: 0, using: &rng)!
-        // "Another": the first wasn't really called on.
-        picker.undo(a.id)
-        let b = picker.pick(.right, from: candidates, key: 0, skipping: [a.id], using: &rng)!
-        XCTAssertNotEqual(a.id, b.id)
-        XCTAssertNil(picker.calls[a.id])
+        let a = CallOnPicker.pick(.right, from: candidates, key: 0, using: &rng)!
+        // "Another": whoever was passed over isn't suggested again for this question while anyone else fits.
+        for _ in 0..<50 {
+            XCTAssertNotEqual(CallOnPicker.pick(.right, from: candidates, key: 0, skipping: [a.id], using: &rng)!.id, a.id)
+        }
         // Everyone who fits has been suggested: start over rather than give nobody.
-        picker.undo(b.id)
-        XCTAssertNotNil(picker.pick(.right, from: candidates, key: 0, skipping: [a.id, b.id], using: &rng))
+        let other = candidates.filter { $0.answer == 0 && $0.id != a.id }.map(\.id)
+        XCTAssertNotNil(CallOnPicker.pick(.right, from: candidates, key: 0, skipping: Set(other + [a.id]), using: &rng))
     }
 
     func testNobodyFits() {
-        var picker = CallOnPicker()
         let allRight = [CallOnCandidate(id: ids[0], answer: 0), CallOnCandidate(id: ids[1], answer: 0)]
-        XCTAssertNil(picker.pick(.commonWrong, from: allRight, key: 0))
-        XCTAssertNil(picker.pick(.changed, from: allRight, key: 0))
-        XCTAssertNil(picker.pick(.anyone, from: [], key: 0))
-        XCTAssertTrue(picker.calls.isEmpty)
+        XCTAssertNil(CallOnPicker.pick(.commonWrong, from: allRight, key: 0))
+        XCTAssertNil(CallOnPicker.pick(.changed, from: allRight, key: 0))
+        XCTAssertNil(CallOnPicker.pick(.anyone, from: [], key: 0))
+    }
+
+    func testCountsAreKeptPerClassAndReset() throws {
+        var lib = Library()
+        let (_, cls) = lib.addCourse(name: "Logic", firstClassName: "1st", pastedNames: "Ada\nWill")
+        let roster = lib.roster(cls.id)
+        XCTAssertEqual(lib.callOnCounts(cls.id), [roster[0].id: 0, roster[1].id: 0])
+        XCTAssertFalse(lib.hasCallOnCounts(cls.id))
+        lib.recordCallOn(roster[0].id)
+        lib.recordCallOn(roster[0].id)
+        XCTAssertEqual(lib.callOnCounts(cls.id)[roster[0].id], 2)
+        XCTAssertTrue(lib.hasCallOnCounts(cls.id))
+        // Saved with the library (older libraries without it load as 0).
+        let round = try Library.decode(try lib.encoded())
+        XCTAssertEqual(round.callOnCounts(cls.id)[roster[0].id], 2)
+        lib.resetCallOnCounts(cls.id)
+        XCTAssertEqual(lib.callOnCounts(cls.id).values.max(), 0)
+        XCTAssertEqual(calledOnPhrase(0), "Not called on yet this year")
+        XCTAssertEqual(calledOnPhrase(1), "Called on once this year")
+        XCTAssertEqual(calledOnPhrase(3), "Called on 3 times this year")
     }
 }
 
