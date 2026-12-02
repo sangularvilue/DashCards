@@ -248,6 +248,10 @@ public enum SyncMessage: Equatable, Sendable {
     case scanImage(path: String, data: Data)
     /// A lesson's slide pictures (a PDF or an image), sent when the teacher asks: they can be big.
     case slideFile(path: String, data: Data)
+    /// "These are the question pictures I have" (media names). Only sent when the library has pictures.
+    case mediaList([String])
+    /// One question picture, sent because the other device didn't have it. Checked against its name on arrival.
+    case mediaFile(name: String, data: Data)
 
     /// Scan image paths look like "<submission UUID>/<item UUID>.jpg"; anything else is refused.
     public static func isValidScanPath(_ p: String) -> Bool {
@@ -277,6 +281,11 @@ public enum SyncMessage: Equatable, Sendable {
             let p = Data(path.utf8)
             return Data([6, UInt8(p.count >> 8), UInt8(p.count & 0xFF)]) + p + data
         }
+        if case let .mediaFile(name, data) = self {
+            // Same shape: [8][name length, 2 bytes][name][file].
+            let p = Data(name.utf8)
+            return Data([8, UInt8(p.count >> 8), UInt8(p.count & 0xFF)]) + p + data
+        }
         // Exact dates (not ISO 8601 seconds), so a record arrives identical to how it left.
         let enc = JSONEncoder()
         let kind: UInt8
@@ -291,7 +300,10 @@ public enum SyncMessage: Equatable, Sendable {
         case let .scanList(paths):
             kind = 4
             json = try enc.encode(paths)
-        case .scanImage, .slideFile:
+        case let .mediaList(names):
+            kind = 7
+            json = try enc.encode(names)
+        case .scanImage, .slideFile, .mediaFile:
             fatalError("handled above")
         }
         return Data([kind]) + (try (json as NSData).compressed(using: .zlib) as Data)
@@ -299,7 +311,7 @@ public enum SyncMessage: Equatable, Sendable {
 
     public init(_ data: Data) throws {
         guard let kind = data.first else { throw CocoaError(.coderReadCorrupt) }
-        if kind == 5 || kind == 6 {
+        if kind == 5 || kind == 6 || kind == 8 {
             let b = [UInt8](data.prefix(3))
             guard b.count == 3 else { throw CocoaError(.coderReadCorrupt) }
             let n = Int(b[1]) << 8 | Int(b[2])
@@ -307,6 +319,11 @@ public enum SyncMessage: Equatable, Sendable {
             let start = data.startIndex
             let path = String(decoding: data[(start + 3)..<(start + 3 + n)], as: UTF8.self)
             let file = Data(data[(start + 3 + n)...])
+            if kind == 8 {
+                guard MediaName.matches(file, name: path) else { throw CocoaError(.coderReadCorrupt) }
+                self = .mediaFile(name: path, data: file)
+                return
+            }
             if kind == 6 {
                 guard Self.isValidSlidePath(path) else { throw CocoaError(.coderReadCorrupt) }
                 self = .slideFile(path: path, data: file)
@@ -322,6 +339,7 @@ public enum SyncMessage: Equatable, Sendable {
         case 1, 2: self = .manifest(try dec.decode(SyncManifest.self, from: json), replyWithManifest: kind == 2)
         case 3: self = .bundle(try dec.decode(SyncBundle.self, from: json))
         case 4: self = .scanList(try dec.decode([String].self, from: json).filter(Self.isValidScanPath))
+        case 7: self = .mediaList(try dec.decode([String].self, from: json).filter(MediaName.isValid))
         default: throw CocoaError(.coderReadCorrupt)
         }
     }

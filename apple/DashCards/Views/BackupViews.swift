@@ -17,7 +17,7 @@ extension UTType {
 
 extension BackupFolders {
     /// This device's scan and slide folders.
-    static var here: BackupFolders { BackupFolders(scans: TestScanStore.folder, slides: SlideStore.shared.folder) }
+    static var here: BackupFolders { BackupFolders(scans: TestScanStore.folder, slides: SlideStore.shared.folder, media: MediaStore.shared.folder) }
 }
 
 extension View {
@@ -133,7 +133,8 @@ private struct BackupFlows: ViewModifier {
                     store.lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 case .success(let r):
                     SlideStore.shared.forgetPictures()
-                    let files = r.written == 0 ? "" : " Brought in \(r.written) scan and slide file\(r.written == 1 ? "" : "s")."
+                    MediaRevision.shared.bump()
+                    let files = r.written == 0 ? "" : " Brought in \(r.written) scan, slide and picture file\(r.written == 1 ? "" : "s")."
                     switch mode {
                     case .add:
                         if let m = store.update({ $0.importBackup(opened.archive.library) }) {

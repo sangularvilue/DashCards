@@ -507,6 +507,7 @@ final class SessionController {
         }
         if phase != .ready && phase != .done, let q = question {
             st.question = q.text
+            st.image = q.image
             st.options = displayOrder.map { q.options[$0] }
             st.letters = displayOrder.indices.map(q.letter)
         }

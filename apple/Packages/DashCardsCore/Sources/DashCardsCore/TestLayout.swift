@@ -103,6 +103,12 @@ public struct TestLayout: Sendable {
     public static let codeQuietZone: CGFloat = codeSide / CGFloat(CodeFamily.standard.size) * 1.5
     /// Where items go.
     public static let contentRect = CGRect(x: 54, y: 100, width: 504, height: 604)
+    /// Tallest a question's picture prints (about 30% of the page), and widest: big enough to read, small
+    /// enough that a page still holds a few questions.
+    public static let pictureMaxHeight: CGFloat = 240
+    public static let pictureMaxWidth: CGFloat = 360
+    /// Space between a picture and the answers under it.
+    public static let pictureGap: CGFloat = 14
     /// The header between the top codes.
     public static let headerRect = CGRect(x: 86, y: margin, width: 612 - 2 * 86, height: codeSide)
 
@@ -170,11 +176,21 @@ public struct TestLayout: Sendable {
         public var frame: CGRect
     }
 
+    /// A question's picture, printed under its prompt and above its answers. Never overlaps bubbles, answer boxes or the codes.
+    public struct Picture: Hashable, Sendable {
+        public var itemId: UUID
+        public var image: QuestionImage
+        /// Where it's drawn, in page points (the picture fills it: same aspect).
+        public var rect: CGRect
+    }
+
     public struct Page: Hashable, Sendable {
         /// 1-based.
         public var number: Int
         public var lines: [Line]
         public var regions: [Region]
+        /// Questions' pictures on this page.
+        public var pictures: [Picture] = []
         public func region(for itemId: UUID) -> Region? { regions.first { $0.itemId == itemId } }
     }
 
@@ -322,12 +338,13 @@ public struct TestLayout: Sendable {
         var pages: [Page] = []
         var lines: [Line] = []
         var regions: [Region] = []
+        var pictures: [Picture] = []
         var y: CGFloat = TestLayout.contentRect.minY
         var bottom: CGFloat { TestLayout.contentRect.maxY }
         var left: CGFloat { TestLayout.contentRect.minX }
         var textX: CGFloat { left + m.numberColumn }
         var textWidth: CGFloat { TestLayout.contentRect.maxX - textX }
-        var isPageEmpty: Bool { lines.isEmpty && regions.isEmpty }
+        var isPageEmpty: Bool { lines.isEmpty && regions.isEmpty && pictures.isEmpty }
 
         init(measure: @escaping Measure, m: Metrics, settings: TestPrintSettings) {
             self.measure = measure
@@ -343,11 +360,12 @@ public struct TestLayout: Sendable {
         mutating func startPage() {
             lines = []
             regions = []
+            pictures = []
             y = TestLayout.contentRect.minY
         }
 
         mutating func endPage() {
-            pages.append(Page(number: pages.count + 1, lines: lines, regions: regions))
+            pages.append(Page(number: pages.count + 1, lines: lines, regions: regions, pictures: pictures))
         }
 
         mutating func newPage() {
@@ -370,9 +388,26 @@ public struct TestLayout: Sendable {
             return TestLayout.wrap(prompt, width: textWidth - pointsColumn(item), size: m.promptSize, bold: false, measure: measure)
         }
 
+        /// The printed size of an item's picture: its own size at 96 dpi, scaled down to fit the text column and
+        /// at most `pictureMaxHeight` tall. Comes from the size stored with the reference, never the file, so every
+        /// device lays the page out the same.
+        func pictureSize(_ item: TestItem) -> CGSize? {
+            guard let img = item.image, img.width > 0, img.height > 0 else { return nil }
+            let natural = CGSize(width: CGFloat(img.width) * 0.75, height: CGFloat(img.height) * 0.75)
+            // Large print prints pictures bigger too (up to the column's width).
+            let grow: CGFloat = m.promptSize > 12 ? 1.3 : 1
+            let k = min(1, min(textWidth, TestLayout.pictureMaxWidth * grow) / natural.width, TestLayout.pictureMaxHeight * grow / natural.height)
+            return CGSize(width: (natural.width * k).rounded(), height: (natural.height * k).rounded())
+        }
+
+        /// Room a picture takes, with the space under it (clear of the bubbles' paper sample and answer box cut-outs).
+        func pictureBlock(_ item: TestItem) -> CGFloat {
+            pictureSize(item).map { $0.height + TestLayout.pictureGap } ?? 0
+        }
+
         /// Whether an item starting at `top` goes over to a new page (long ruled answers may start low and run on).
         func breaksBefore(_ item: TestItem, at top: CGFloat) -> Bool {
-            let promptH = CGFloat(promptLines(item).count) * m.lineHeight
+            let promptH = CGFloat(promptLines(item).count) * m.lineHeight + pictureBlock(item)
             let total = promptH + 6 + answerHeight(item)
             if top + total <= bottom { return false }
             let ruled = item.kind == .shortAnswer || item.kind == .essay
@@ -401,7 +436,7 @@ public struct TestLayout: Sendable {
             headingOnTop = false
             // A prompt longer than a page is cut short (with an ellipsis) so the answer still fits.
             let keep = ruled ? min(answer, 3 * m.ruleSpacing + 8 + continuedHeight) : answer
-            let maxPromptLines = Int((bottom - y - 6 - keep) / m.lineHeight)
+            let maxPromptLines = Int((bottom - y - 6 - keep - pictureBlock(item)) / m.lineHeight)
             let promptWidth = textWidth - pointsColumn(item)
             if prompt.count > max(1, maxPromptLines) {
                 prompt = Array(prompt.prefix(max(1, maxPromptLines)))
@@ -417,6 +452,10 @@ public struct TestLayout: Sendable {
                 y += m.lineHeight
             }
             y += 6
+            if let size = pictureSize(item), let img = item.image {
+                pictures.append(Picture(itemId: item.id, image: img, rect: CGRect(x: textX, y: y, width: size.width, height: size.height)))
+                y += size.height + TestLayout.pictureGap
+            }
 
             switch item.kind {
             case .multipleChoice, .trueFalse:

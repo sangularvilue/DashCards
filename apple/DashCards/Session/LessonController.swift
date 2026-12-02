@@ -181,6 +181,7 @@ final class LessonController {
         st.total = plan.questions.count
         st.label = session.config.questionLabels?[safe: qi]
         st.question = q.text
+        st.image = q.image
         st.options = q.options
         st.letters = q.options.indices.map(q.letter)
         var c = Array(repeating: 0, count: q.options.count)

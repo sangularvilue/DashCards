@@ -243,6 +243,10 @@ struct LessonEditorView: View {
             }
             .background(Theme.window)
             .background { shortcuts(lesson) }
+            #if os(macOS)
+            // ⌘V with a question selected in the timeline: a picture on the clipboard goes on the question.
+            .onPasteCommand(of: QuestionImageImport.pasteTypes) { providers in pastePicture(providers) }
+            #endif
             .navigationTitle(lesson.name)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -508,6 +512,19 @@ struct LessonEditorView: View {
             .buttonStyle(SecondaryButtonStyle())
             .fixedSize()
             .disabled(store.library.questionSets(in: lesson.courseId).allSatisfy { $0.questions.isEmpty })
+    }
+
+    /// A pasted picture onto the selected question.
+    private func pastePicture(_ providers: [NSItemProvider]) {
+        guard let id = selection, edits.lesson?.items.first(where: { $0.id == id })?.question != nil else { return }
+        let edits = edits
+        Task { @MainActor in
+            guard let img = try? await QuestionImageImport.store(providers),
+                  var q = edits.lesson?.items.first(where: { $0.id == id })?.question else { return }
+            let name = q.image == nil ? "Add Picture" : "Replace Picture"
+            q.image = img
+            edits.setQuestion(q, undo: name)
+        }
     }
 
     // MARK: Inspector and timeline

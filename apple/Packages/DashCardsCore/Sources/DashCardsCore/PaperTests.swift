@@ -67,10 +67,13 @@ public struct TestItem: Codable, Hashable, Identifiable, Sendable {
     /// Essay rubric. When set, the item's points are the sum of its criteria.
     public var rubric: [RubricCriterion]
     public var topics: [String]
+    /// A picture printed under the question, before the answers (nil, and older data: none).
+    public var image: QuestionImage?
 
     public init(id: UUID = UUID(), kind: TestItemKind, prompt: String, options: [String] = [], correct: Int? = nil,
                 acceptedAnswers: [String] = [], modelAnswer: String? = nil, points: Double = 1, answerLines: Int = 0,
-                rubric: [RubricCriterion] = [], topics: [String] = []) {
+                rubric: [RubricCriterion] = [], topics: [String] = [], image: QuestionImage? = nil) {
+        self.image = image
         self.id = id
         self.kind = kind
         self.prompt = prompt

@@ -174,6 +174,12 @@ struct StageQuestionEditor: View {
         }
         .foregroundStyle(ink)
         .environment(\.colorScheme, .light)
+        // A picture dropped on the stage (or pasted) goes on the question.
+        .acceptsQuestionImage { img in
+            var q = edits.lesson?.items.first { $0.id == question.id }?.question ?? question
+            q.image = img
+            edits.setQuestion(q, undo: question.image == nil ? "Add Picture" : "Replace Picture")
+        }
     }
 
     private var topBar: some View {
@@ -184,12 +190,59 @@ struct StageQuestionEditor: View {
         }
     }
 
+    @ViewBuilder
     private var content: some View {
-        // ProjectorView.content: short questions grow; long ones step down a size.
+        // ProjectorView.content: short questions grow; long ones step down a size. A picture takes some of the room.
         let qLen = question.text.count, longest = question.options.map(\.count).max() ?? 0
-        let k: CGFloat = qLen < 50 && longest < 22 ? 1.3 : qLen < 90 && longest < 34 ? 1.15 : 1
+        let big: CGFloat = qLen < 50 && longest < 22 ? 1.3 : qLen < 90 && longest < 34 ? 1.15 : 1
+        let k: CGFloat = question.image == nil ? big : min(big, 0.9)
         let fit: CGFloat = qLen > 140 ? 0.72 : qLen > 90 ? 0.82 : 1
-        return VStack(alignment: .leading, spacing: h * 0.05 * k) {
+        if let img = question.image {
+            // The projector's own rule for where the picture goes (QuestionPictureLayout).
+            let layout = QuestionPictureLayout(image: img, options: question.options, h: h, w: h * 16 / 9 - h * 0.2, k: k)
+            switch layout.place {
+            case .beside:
+                HStack(alignment: .top, spacing: layout.gap) {
+                    VStack(alignment: .leading, spacing: h * 0.05 * k) {
+                        questionField(k: k, fit: fit)
+                        options(k: k, columns: 1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    picture(img, size: layout.size)
+                }
+            case .besideAnswers:
+                VStack(alignment: .leading, spacing: h * 0.05 * k) {
+                    questionField(k: k, fit: fit)
+                    HStack(alignment: .top, spacing: layout.gap) {
+                        picture(img, size: layout.size)
+                        options(k: k, columns: 1).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            case .above:
+                VStack(alignment: .leading, spacing: h * 0.04 * k) {
+                    questionField(k: k, fit: fit)
+                    picture(img, size: layout.size)
+                    options(k: k)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: h * 0.05 * k) {
+                questionField(k: k, fit: fit)
+                options(k: k)
+            }
+        }
+    }
+
+    /// The picture as the class sees it, with Remove on it while the pointer is over it.
+    private func picture(_ img: QuestionImage, size: CGSize) -> some View {
+        StagePicture(image: img, size: size, h: h) {
+            var q = question
+            q.image = nil
+            edits.setQuestion(q, undo: "Remove Picture")
+        }
+    }
+
+    private func questionField(k: CGFloat, fit: CGFloat) -> some View {
             TextField("Type the question", text: Binding(get: { question.text }, set: { v in
                 var q = question
                 q.text = v
@@ -201,12 +254,11 @@ struct StageQuestionEditor: View {
             .lineLimit(1...4)
             .focused(focus, equals: .question)
             .editable(focused: focus.wrappedValue == .question, h: h)
-            options(k: k)
-        }
     }
 
-    private func options(k: CGFloat) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: h * 0.05), GridItem(.flexible())], alignment: .leading, spacing: h * 0.028 * k) {
+    private func options(k: CGFloat, columns: Int = 2) -> some View {
+        LazyVGrid(columns: columns == 1 ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: h * 0.05), GridItem(.flexible())],
+                  alignment: .leading, spacing: h * 0.028 * k) {
             ForEach(question.options.indices, id: \.self) { i in option(i, k: k) }
             // True or false has exactly two answers (cards A and C); otherwise up to four.
             if question.options.count < 4 && question.options != ["True", "False"] {
@@ -295,6 +347,34 @@ struct StageQuestionEditor: View {
         if let c = q.correct { q.correct = c == i ? 0 : c > i ? c - 1 : c }
         if case .option = focus.wrappedValue { focus.wrappedValue = nil }
         edits.setQuestion(q, undo: "Remove Answer")
+    }
+}
+
+/// A question's picture on the stage: exactly where the projector puts it, with a Remove button on hover.
+private struct StagePicture: View {
+    let image: QuestionImage
+    let size: CGSize
+    let h: CGFloat
+    let remove: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        QuestionImageView(image: image, cornerRadius: h * 0.012)
+            .frame(width: size.width, height: size.height)
+            .overlay(alignment: .topTrailing) {
+                if hovering {
+                    Button(action: remove) {
+                        Label("Remove picture", systemImage: "xmark").labelStyle(.iconOnly)
+                            .font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(Theme.ink.opacity(0.8)))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(6)
+                    .help("Remove the picture (⌘Z puts it back)")
+                }
+            }
+            .onHover { hovering = $0 }
     }
 }
 

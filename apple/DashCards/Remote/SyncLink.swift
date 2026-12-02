@@ -60,7 +60,21 @@ final class SyncLink {
         return store.library.scanImagePaths.filter { FileManager.default.fileExists(atPath: TestScanStore.url(for: $0).path) }
     }
 
-    private func sendScanList() { send(.scanList(localScans().sorted())) }
+    private func sendScanList() {
+        send(.scanList(localScans().sorted()))
+        sendMediaList()
+    }
+
+    /// Question pictures this device has. Sent only when the library uses pictures (older versions don't know the message).
+    private func localMedia() -> Set<String> {
+        guard let store else { return [] }
+        return MediaStore.shared.present(store.library.mediaNames)
+    }
+
+    private func sendMediaList() {
+        guard let store, !store.library.mediaNames.isEmpty else { return }
+        send(.mediaList(localMedia().sorted()))
+    }
 
     func didDisconnect() {
         connected = false
@@ -95,6 +109,18 @@ final class SyncLink {
                 linkLog.info("sync: sending \(missing.count, privacy: .public) scans")
                 for path in missing.sorted() {
                     if let data = try? Data(contentsOf: TestScanStore.url(for: path)) { send(.scanImage(path: path, data: data)) }
+                }
+            case let .mediaList(theirs):
+                let missing = localMedia().subtracting(theirs)
+                linkLog.info("sync: sending \(missing.count, privacy: .public) pictures")
+                for name in missing.sorted() {
+                    if let data = MediaStore.shared.data(name) { send(.mediaFile(name: name, data: data)) }
+                }
+            case let .mediaFile(name, data):
+                if (try? MediaStore.shared.write(data, name: name)) != nil {
+                    MediaRevision.shared.bump()
+                    received += 1
+                    status = .synced(changes: received, at: Date())
                 }
             case let .slideFile(path, data):
                 // Slide pictures only come when the other device's teacher sends them.

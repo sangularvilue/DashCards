@@ -448,6 +448,7 @@ struct GradingResultsView: View {
                         HStack(spacing: 10) {
                             Text("\(i + 1)").font(.system(size: 13, weight: .bold)).frame(width: 22, alignment: .leading)
                             Text(item.prompt.isEmpty ? item.kind.name : item.prompt).font(.system(size: 13)).lineLimit(1)
+                            if let img = item.image { QuestionImageThumb(image: img, side: 22) }
                             Spacer(minLength: 8)
                             Text("\(TestResults.gradedCount(item, in: subs)) of \(ctx.students.count) graded")
                                 .font(.system(size: 12)).foregroundStyle(Theme.textFaint).lineLimit(1).fixedSize()

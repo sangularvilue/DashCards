@@ -124,8 +124,11 @@ struct GradeByQuestionView: View {
                 .accessibilityLabel("Keyboard shortcuts")
                 .popover(isPresented: $showKeys, arrowEdge: .bottom) { KeyHelp(rows: keyRows(m, item)) }
             }
-            ExpandablePrompt(text: item.prompt.isEmpty ? "No question text" : item.prompt, lines: 2)
-                .id(item.id)
+            HStack(alignment: .top, spacing: 12) {
+                ExpandablePrompt(text: item.prompt.isEmpty ? "No question text" : item.prompt, lines: 2)
+                    .id(item.id)
+                if let img = item.image { QuestionImageThumb(image: img, side: 64) }
+            }
             if !item.kind.isBubbled, !accepted.isEmpty {
                 (Text(item.kind == .shortAnswer ? "Key points  " : "Key  ").fontWeight(.semibold) + Text(accepted.joined(separator: " · ")))
                     .font(.system(size: 13)).foregroundStyle(Theme.textMuted)

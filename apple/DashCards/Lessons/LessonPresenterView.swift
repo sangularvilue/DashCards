@@ -237,7 +237,11 @@ struct LessonPresenterView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(next.quizName.map { "\($0) · \(next.positionInQuiz ?? 1) of \(next.quizCount ?? 1)" } ?? (q.correct == nil ? "Opinion question" : "Question"))
                             .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textFaint)
-                        Text(q.text).font(.system(size: 14, weight: .semibold)).lineLimit(3)
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(q.text).font(.system(size: 14, weight: .semibold)).lineLimit(3)
+                            Spacer(minLength: 0)
+                            if let img = q.image { QuestionImageThumb(image: img, side: 36) }
+                        }
                         ForEach(q.options.indices, id: \.self) { k in
                             HStack(spacing: 6) {
                                 LetterTile(letter: q.letter(k), size: 18)

@@ -19,6 +19,7 @@
 //   data length (UInt64 BE), data
 //     kind 0 = meta (JSON: app, savedAt, counts), 1 = library JSON,
 //     2 = scan ("<submission>/<item>.jpg" or "…-partN.jpg"), 3 = slide ("<lesson>/<file>"),
+//     4 = question picture ("<sha256>.jpg" or ".png", checked against its bytes on restore),
 //     255 = end (a file that stops before it is damaged).
 //
 // Only files the library refers to go in, each once. Paths are checked again on restore.
@@ -29,20 +30,28 @@ import Foundation
 public enum BackupFileKind: UInt8, Sendable {
     case scan = 2
     case slide = 3
+    case media = 4
 }
 
 /// Where the files live on this device.
 public struct BackupFolders: Sendable {
     public var scans: URL
     public var slides: URL
+    /// Question pictures (by default "Media" beside the slides folder).
+    public var media: URL
 
-    public init(scans: URL, slides: URL) {
+    public init(scans: URL, slides: URL, media: URL? = nil) {
         self.scans = scans
         self.slides = slides
+        self.media = media ?? slides.deletingLastPathComponent().appendingPathComponent("Media", isDirectory: true)
     }
 
     public func url(_ kind: BackupFileKind, _ path: String) -> URL {
-        (kind == .scan ? scans : slides).appendingPathComponent(path)
+        switch kind {
+        case .scan: scans.appendingPathComponent(path)
+        case .slide: slides.appendingPathComponent(path)
+        case .media: media.appendingPathComponent(path)
+        }
     }
 }
 
@@ -61,6 +70,8 @@ public struct BackupInventory: Sendable {
     public var scans = 0
     /// Lessons with at least one slide file here.
     public var lessons = 0
+    /// Question pictures here.
+    public var pictures = 0
     /// Files the library refers to that aren't on this device (scanned or imported elsewhere).
     public var missing = 0
     public var libraryBytes: Int64 = 0
@@ -75,6 +86,7 @@ public struct BackupInventory: Sendable {
         var parts = [String]()
         if scans > 0 { parts.append("\(scans) scanned answer\(scans == 1 ? "" : "s")") }
         if lessons > 0 { parts.append("\(lessons) presentation\(lessons == 1 ? "'s" : "s'") slides") }
+        if pictures > 0 { parts.append("\(pictures) question picture\(pictures == 1 ? "" : "s")") }
         return "Includes " + parts.joined(separator: " and ") + " · " + size
     }
 }
@@ -93,6 +105,7 @@ public struct RestorePlan: Sendable {
     public let result: Library
     let scans: Set<String>
     let slides: Set<String>
+    let media: Set<String>
     /// Submissions and lessons whose copy from the backup is the one kept: their files overwrite.
     let fromBackup: Set<UUID>
 
@@ -107,6 +120,9 @@ public struct RestorePlan: Sendable {
         case .slide:
             guard SyncMessage.isValidSlidePath(path), slides.contains(path) else { return false }
             owner = path.split(separator: "/")[0]
+        case .media:
+            // Named by content: one already here is the same picture.
+            return MediaName.isValid(path) && media.contains(path) && !existsHere
         }
         guard existsHere, let id = UUID(uuidString: String(owner)) else { return true }
         return fromBackup.contains(id)
@@ -139,7 +155,11 @@ public extension Backup {
 
     /// Is this a path a backup may write? Scans and slides only, in their own folder shapes.
     static func isValidFilePath(_ kind: BackupFileKind, _ p: String) -> Bool {
-        kind == .scan ? scanAnswerPath(p) != nil : SyncMessage.isValidSlidePath(p)
+        switch kind {
+        case .scan: scanAnswerPath(p) != nil
+        case .slide: SyncMessage.isValidSlidePath(p)
+        case .media: MediaName.isValid(p)
+        }
     }
 
     /// The files of this library that are on this device, each once, with sizes.
@@ -183,6 +203,16 @@ public extension Backup {
             }
             if any { inv.lessons += 1 }
         }
+
+        // Question pictures: each once.
+        for name in lib.mediaNames.sorted() {
+            if let s = size(folders.url(.media, name)) {
+                inv.items.append(BackupItem(kind: .media, path: name, size: s))
+                inv.pictures += 1
+            } else {
+                inv.missing += 1
+            }
+        }
         return inv
     }
 
@@ -206,7 +236,7 @@ public extension Backup {
             for l in backup.lessons where afterLessons[l.id] == l && hereLessons[l.id] != l { fromBackup.insert(l.id) }
         }
         let slides = Set(result.lessons.flatMap { l in l.slideFiles.map { "\(l.id.uuidString)/\($0)" } })
-        return RestorePlan(result: result, scans: result.scanImagePaths, slides: slides, fromBackup: fromBackup)
+        return RestorePlan(result: result, scans: result.scanImagePaths, slides: slides, media: result.mediaNames, fromBackup: fromBackup)
     }
 
     /// Write a backup to `url`: locked with `passphrase` (at least 8 characters) or plain, holding the
@@ -246,7 +276,8 @@ public extension Backup {
 
         let scans = Set(files.filter { $0.kind == .scan }.compactMap { scanAnswerPath($0.path) })
         let lessons = Set(files.filter { $0.kind == .slide }.map { $0.path.split(separator: "/")[0] })
-        let meta = Meta(savedAt: Date(), scans: scans.count, lessons: lessons.count, files: files.count, bytes: files.reduce(0) { $0 + $1.size })
+        let meta = Meta(savedAt: Date(), scans: scans.count, lessons: lessons.count, pictures: files.filter { $0.kind == .media }.count,
+                        files: files.count, bytes: files.reduce(0) { $0 + $1.size })
         try w.write(Data("DCAR".utf8))
         try w.record(0, "meta.json", try enc.encode(meta))
         try w.record(1, "library.json", library)
@@ -307,6 +338,8 @@ public final class BackupArchive: @unchecked Sendable {
     /// Scanned answers and lessons with slides it holds (0 for older backups, which hold none).
     public let scans: Int
     public let lessons: Int
+    /// Question pictures it holds.
+    public let pictures: Int
     public let files: Int
     public let fileBytes: Int64
     fileprivate let source: V3Source?
@@ -316,6 +349,7 @@ public final class BackupArchive: @unchecked Sendable {
         savedAt = meta?.savedAt
         scans = meta?.scans ?? 0
         lessons = meta?.lessons ?? 0
+        pictures = meta?.pictures ?? 0
         files = meta?.files ?? 0
         fileBytes = meta?.bytes ?? 0
         self.source = source
@@ -326,6 +360,7 @@ public final class BackupArchive: @unchecked Sendable {
         var parts = [String]()
         if scans > 0 { parts.append("\(scans) scanned answer\(scans == 1 ? "" : "s")") }
         if lessons > 0 { parts.append("\(lessons) presentation\(lessons == 1 ? "'s" : "s'") slides") }
+        if pictures > 0 { parts.append("\(pictures) question picture\(pictures == 1 ? "" : "s")") }
         return parts.isEmpty ? nil : parts.joined(separator: " and ")
     }
 
@@ -357,8 +392,11 @@ public final class BackupArchive: @unchecked Sendable {
                 result.kept += 1
                 continue
             }
+            var bad = false
             try autoreleasepool {
                 let data = try r.read(Int(rec.length))
+                // A picture is only ever written under its own content's name.
+                if kind == .media && !MediaName.matches(data, name: rec.path) { bad = true; return }
                 try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
                 #if os(iOS)
                 try data.write(to: dest, options: [.atomic, .completeFileProtection])
@@ -366,7 +404,7 @@ public final class BackupArchive: @unchecked Sendable {
                 try data.write(to: dest, options: .atomic)
                 #endif
             }
-            result.written += 1
+            if bad { result.rejected += 1 } else { result.written += 1 }
         }
         progress?(1)
         return result
@@ -391,6 +429,8 @@ extension Backup {
         var savedAt: Date
         var scans: Int
         var lessons: Int
+        /// Question pictures (nil in backups from before pictures).
+        var pictures: Int?
         var files: Int
         var bytes: Int64
     }

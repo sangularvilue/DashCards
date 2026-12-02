@@ -349,7 +349,9 @@ public enum TestResultsSheet {
             let x = left + 12 * k
             let tw = tileWidth(n)
             let textX = x + tw + 8
-            let textW = width - (textX - left) - pw - 14
+            // A question with a picture shows a small copy of it beside the points, so the student knows which one it was.
+            let thumb: CGSize? = item.image.map { _ in CGSize(width: 54 * k, height: 40 * k) }
+            let textW = width - (textX - left) - pw - 14 - (thumb.map { $0.width + 10 } ?? 0)
 
             var detail: String?
             if item.kind.isBubbled, let r {
@@ -371,8 +373,13 @@ public enum TestResultsSheet {
             let ph = SheetText.draw(prompt(item), font: textFont, color: P.ink, x: textX, y: 0, width: textW, maxLines: 2, ctx: nil)
             let dh = detail.map { SheetText.draw($0, font: smallFont, color: P.muted, x: textX, y: 0, width: textW, maxLines: 2, ctx: nil) + 2 } ?? 0
             let cl = SheetText.lineHeight(smallFont)
-            room(ph + dh + CGFloat(criteria.count) * cl + 8)
+            let thumbH = thumb.map { $0.height + 4 } ?? 0
+            room(max(ph + dh + CGFloat(criteria.count) * cl, thumbH) + 8)
+            let rowTop = y
             if let ctx {
+                if let img = item.image, let thumb {
+                    TestPageArt.drawThumbnail(img, in: CGRect(x: left + width - pw - 10 - thumb.width, y: y, width: thumb.width, height: thumb.height), ctx: ctx)
+                }
                 _ = tile(n, at: CGPoint(x: x, y: y + (lh - 16 * k) / 2))
                 SheetText.draw(prompt(item), font: textFont, color: P.ink, x: textX, y: y, width: textW, maxLines: 2, ctx: ctx)
                 let full = r?.points.map { $0 >= item.points && item.points > 0 } ?? false
@@ -393,6 +400,7 @@ public enum TestResultsSheet {
                 }
                 y += cl
             }
+            y = max(y, rowTop + thumbH)
             y += 8
         }
     }

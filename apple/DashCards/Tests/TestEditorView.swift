@@ -179,6 +179,7 @@ private struct TestItemEditor: View {
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...8)
                     .focused(focus, equals: .prompt(item.id))
+                QuestionImageEditor(image: $item.image, previewHeight: 80)
                 switch item.kind {
                 case .multipleChoice: choices
                 case .trueFalse: trueFalse
@@ -188,6 +189,8 @@ private struct TestItemEditor: View {
                 }
             }
         }
+        // Drop a picture on the question (or paste one when it isn't being typed in): it prints under the question.
+        .acceptsQuestionImage { item.image = $0 }
     }
 
     private var header: some View {
