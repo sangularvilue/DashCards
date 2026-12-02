@@ -18,7 +18,11 @@ struct QuestionSetEditor: View {
                     ForEach(Array(set.questions.enumerated()), id: \.element.id) { i, q in
                         Button { editing = q } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("\(i + 1). \(q.text)").fontWeight(.semibold)
+                                HStack(alignment: .top, spacing: 10) {
+                                    Text("\(i + 1). \(q.text)").fontWeight(.semibold)
+                                    Spacer(minLength: 0)
+                                    if let img = q.image { QuestionImageThumb(image: img, side: 40) }
+                                }
                                 ForEach(Array(q.options.enumerated()), id: \.offset) { k, o in
                                     HStack(spacing: 8) {
                                         LetterTile(letter: q.letter(k), size: 20, fill: k == q.correct ? Theme.right : Theme.ink)
@@ -86,6 +90,13 @@ struct QuestionEditor: View {
                 Section("Question") {
                     TextField("Question", text: $question.text, axis: .vertical).lineLimit(2...6)
                 }
+                Section {
+                    QuestionImageEditor(image: $question.image)
+                } header: {
+                    Text("Picture (optional)")
+                } footer: {
+                    Text("A diagram, map or photo, shown with the question on the projector. Drop one on this window, or paste one.")
+                }
                 let twoOnly = question.options[2].trimmingCharacters(in: .whitespaces).isEmpty && question.options[3].trimmingCharacters(in: .whitespaces).isEmpty
                 Section {
                     ForEach(0..<4, id: \.self) { i in
@@ -122,6 +133,7 @@ struct QuestionEditor: View {
                 Section("Topics (comma separated, optional)") { TextField("e.g. grammar, vocabulary", text: $tags) }
             }
             .formStyle(.grouped)
+            .acceptsQuestionImage { question.image = $0 }
             .navigationTitle("Question")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

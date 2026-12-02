@@ -48,7 +48,11 @@ struct HistoryView: View {
                         Section("Questions") {
                             ForEach(st.questions) { q in
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(q.question.text)
+                                    HStack(alignment: .top, spacing: 8) {
+                                        Text(q.question.text)
+                                        Spacer(minLength: 0)
+                                        if let img = q.question.image { QuestionImageThumb(image: img, side: 28) }
+                                    }
                                     HStack(spacing: 12) {
                                         Text("asked \(q.timesAsked)×")
                                         Text("\(q.n) answers")

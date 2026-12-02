@@ -123,6 +123,17 @@ struct LessonInspector: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
+                SectionLabel("Picture")
+                QuestionImageEditor(image: Binding(get: { q.image }, set: { img in
+                    var n = edits.lesson?.items.first { $0.id == q.id }?.question ?? q
+                    let name = img == nil ? "Remove Picture" : n.image == nil ? "Add Picture" : n.image?.name == img?.name ? nil : "Replace Picture"
+                    n.image = img
+                    edits.setQuestion(n, undo: name)
+                }), previewHeight: 64)
+                Text("Shown beside the question if it's tall, above the answers if it's wide. You can also drop a picture on the stage or paste one.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 6) {
                 SectionLabel("Topics")
                 TextField("e.g. grammar, vocabulary", text: Binding(get: { q.tags.joined(separator: ", ") }, set: { v in
                     var n = q

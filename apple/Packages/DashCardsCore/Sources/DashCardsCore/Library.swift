@@ -90,14 +90,18 @@ public struct Question: Codable, Identifiable, Hashable, Sendable {
     /// game scores, quiz percentages or team scores (a check for understanding mid-lesson).
     /// nil (older data) = counts.
     public var graded: Bool?
+    /// A picture shown with the question (a diagram, a map, a photo). nil (and older data): none.
+    public var image: QuestionImage?
 
-    public init(id: UUID = UUID(), text: String, options: [String], correct: Int?, tags: [String] = [], graded: Bool? = nil) {
+    public init(id: UUID = UUID(), text: String, options: [String], correct: Int?, tags: [String] = [], graded: Bool? = nil,
+                image: QuestionImage? = nil) {
         self.id = id
         self.text = text
         self.options = options
         self.correct = correct
         self.tags = tags
         self.graded = graded
+        self.image = image
     }
 
     /// Has a right answer and counts toward scores and percentages.

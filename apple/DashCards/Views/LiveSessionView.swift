@@ -164,7 +164,12 @@ struct LiveSessionView: View {
                 } else if let q {
                     Text("Question \(controller.index + 1) of \(controller.total)" + (q.tags.isEmpty ? "" : " · " + q.tags.joined(separator: ", ")))
                         .foregroundStyle(Theme.textFaint)
-                    Text(q.text).font(.system(size: 24, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .top, spacing: 16) {
+                        Text(q.text).font(.system(size: 24, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        // The picture the class sees, small: a reminder, not a second projector.
+                        if let img = q.image { QuestionImageThumb(image: img, side: 72) }
+                    }
                     VStack(spacing: 8) {
                         ForEach(controller.displayOrder, id: \.self) { i in
                             let o = q.options[i]

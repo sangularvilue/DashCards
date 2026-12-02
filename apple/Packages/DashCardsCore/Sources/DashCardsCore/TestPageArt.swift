@@ -63,6 +63,7 @@ public enum TestPageArt {
         ctx.strokePath()
 
         for line in page.lines { draw(line, metrics: layout.metrics, fonts: fonts, ctx: ctx) }
+        for picture in page.pictures { drawPicture(picture, fonts: fonts, ctx: ctx) }
 
         for region in page.regions {
             for b in region.bubbles {
@@ -110,6 +111,44 @@ public enum TestPageArt {
         let c = CGPoint(x: TestLayout.pageSize.width / 2, y: TestLayout.pageSize.height / 2)
         drawMark(in: CGRect(x: c.x - 10, y: c.y - 34, width: 20, height: 20), ctx: ctx)
         drawCentered("This page is intentionally blank.", font: systemFont(10, bold: false), color: Palette.muted, center: c, ctx: ctx)
+    }
+
+    // MARK: Pictures
+
+    /// A question's picture, filling its rect (the layout kept its aspect), decoded for 300 dpi print, with a hairline
+    /// edge so a white diagram doesn't float. A picture that isn't on this device prints as a labelled empty frame.
+    static func drawPicture(_ p: TestLayout.Picture, fonts: Fonts, ctx: CGContext, label: Bool = true) {
+        let r = p.rect
+        let pixels = Int(min(CGFloat(MediaImport.maxLongSide), max(r.width, r.height) * 300 / 72))
+        ctx.saveGState()
+        if let image = MediaStore.shared.image(p.image.name, maxPixels: pixels) {
+            ctx.saveGState()
+            // The page is drawn top-down; pictures are drawn bottom-up.
+            ctx.translateBy(x: r.minX, y: r.maxY)
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.interpolationQuality = .high
+            ctx.draw(image, in: CGRect(origin: .zero, size: r.size))
+            ctx.restoreGState()
+        } else {
+            setFill(Palette.wash, ctx)
+            ctx.fill(r)
+            if label { drawCentered("Picture not on this device", font: fonts.text(9, bold: false), color: Palette.faint,
+                         center: CGPoint(x: r.midX, y: r.midY), ctx: ctx) }
+        }
+        setStroke(Palette.hairline, ctx)
+        ctx.setLineWidth(0.6)
+        ctx.stroke(r.insetBy(dx: 0.3, dy: 0.3))
+        ctx.restoreGState()
+    }
+
+    /// A small copy of a question's picture, as big as fits in `box` (top right of it), for results sheets. Returns where it went.
+    @discardableResult
+    static func drawThumbnail(_ img: QuestionImage, in box: CGRect, ctx: CGContext) -> CGRect {
+        let k = min(box.width / CGFloat(max(1, img.width)), box.height / CGFloat(max(1, img.height)))
+        let size = CGSize(width: CGFloat(img.width) * k, height: CGFloat(img.height) * k)
+        let r = CGRect(x: box.maxX - size.width, y: box.minY, width: size.width, height: size.height)
+        drawPicture(TestLayout.Picture(itemId: UUID(), image: img, rect: r), fonts: Fonts(style: .standard), ctx: ctx, label: false)
+        return r
     }
 
     // MARK: Codes and the mark

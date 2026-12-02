@@ -10,6 +10,9 @@
 //   dashcards.json            the manifest (below)
 //   files/<folder>/<name>     files an item carries: a presentation's slide PDF(s)
 //                             and pictures, in that presentation's own folder
+//   media/<sha256>.jpg|png    question pictures, named by their content; a question's
+//                             "image": { "name": "<sha256>.png", "width": …, "height": … }
+//                             refers to one (checked against its bytes when read)
 //
 //   {
 //     "format": "dashcards", "version": 1,
@@ -220,6 +223,7 @@ public struct SharedFile: Codable, Hashable, Sendable {
     public static let currentVersion = 1
     static let manifestPath = "dashcards.json"
     static let filesFolder = "files/"
+    static let mediaFolder = "media/"
 
     public var format = SharedFile.formatName
     public var version = SharedFile.currentVersion
@@ -230,6 +234,10 @@ public struct SharedFile: Codable, Hashable, Sendable {
     public var author: String?
     public var license: String
     public var contents: [SharedContent]
+    /// Question pictures by media name. Kept in the archive ("media/…"), not the manifest.
+    public var media: [String: Data] = [:]
+
+    enum CodingKeys: String, CodingKey { case format, version, title, summary, subject, level, author, license, contents }
 
     public init(title: String, summary: String? = nil, subject: String? = nil, level: String? = nil, author: String? = nil,
                 license: String = "CC BY 4.0", contents: [SharedContent]) {
@@ -249,7 +257,17 @@ public struct SharedFile: Codable, Hashable, Sendable {
     /// An older module file (JSON) as a `.dashcards` file, so both open the same way.
     public init(module m: DashModule) {
         var contents = m.parsedQuizzes().filter { !$0.questions.isEmpty }.map { SharedContent.quiz(SharedQuiz(name: $0.name, questions: $0.questions)) }
-        contents += (m.tests ?? []).map(SharedContent.test)
+        // A module is plain JSON: it can't carry pictures, so any it names are left off.
+        contents += (m.tests ?? []).map { t in
+            var t = t
+            for i in t.items.indices { t.items[i].image = nil }
+            return SharedContent.test(t)
+        }
+        contents = contents.map { c in
+            guard case .quiz(var q) = c else { return c }
+            for i in q.questions.indices { q.questions[i].image = nil }
+            return .quiz(q)
+        }
         self.init(title: m.title, summary: m.summary, subject: m.subject, level: m.level, author: m.author, license: m.license, contents: contents)
     }
 
@@ -266,6 +284,54 @@ public struct SharedFile: Codable, Hashable, Sendable {
         return parts.count == 1 ? last : parts.dropLast().joined(separator: ", ") + " and " + last
     }
 
+    // MARK: Pictures
+
+    /// Every question picture the contents name.
+    public var mediaNames: Set<String> {
+        var names = Set<String>()
+        func add(_ qs: [Question]) { for q in qs { if let i = q.image { names.insert(i.name) } } }
+        for c in contents {
+            switch c {
+            case .quiz(let q): add(q.questions)
+            case .test(let t): for item in t.items { if let i = item.image { names.insert(i.name) } }
+            case .presentation(let p):
+                add(p.items.compactMap(\.question))
+                for q in p.quizzes { add(q.questions) }
+            case .unsupported: break
+            }
+        }
+        return names
+    }
+
+    /// Calls `change` on every picture reference in the contents.
+    mutating func editImages(_ change: (inout QuestionImage?) -> Void) {
+        func fix(_ qs: inout [Question]) { for i in qs.indices { change(&qs[i].image) } }
+        for k in contents.indices {
+            switch contents[k] {
+            case .quiz(var q): fix(&q.questions); contents[k] = .quiz(q)
+            case .test(var t):
+                for i in t.items.indices { change(&t.items[i].image) }
+                contents[k] = .test(t)
+            case .presentation(var p):
+                for i in p.items.indices { if var q = p.items[i].question { change(&q.image); p.items[i].question = q } }
+                for i in p.quizzes.indices { fix(&p.quizzes[i].questions) }
+                contents[k] = .presentation(p)
+            case .unsupported: break
+            }
+        }
+    }
+
+    /// Puts the pictures the contents name into the file, read with `data` (nil: not on this device,
+    /// so that question goes without its picture).
+    public mutating func attachMedia(_ data: (String) -> Data?) {
+        var found = [String: Data]()
+        for name in mediaNames.sorted() where MediaName.isValid(name) {
+            if let d = media[name] ?? data(name), MediaName.matches(d, name: name) { found[name] = d }
+        }
+        media = found
+        editImages { img in if let n = img?.name, found[n] == nil { img = nil } }
+    }
+
     // MARK: Writing
 
     /// The `.dashcards` file's bytes.
@@ -280,6 +346,11 @@ public struct SharedFile: Codable, Hashable, Sendable {
                 guard Self.isValidFileName(name) else { throw SharedFileError.badPath(name) }
                 entries.append(("\(Self.filesFolder)\(p.folder)/\(name)", p.files[name]!))
             }
+        }
+        for name in mediaNames.sorted() {
+            guard MediaName.isValid(name) else { throw SharedFileError.badPath(name) }
+            guard let d = media[name] else { throw SharedFileError.missingFile("\(Self.mediaFolder)\(name)") }
+            entries.append(("\(Self.mediaFolder)\(name)", d))
         }
         let total = entries.reduce(0) { $0 + $1.data.count + 200 }
         guard total < Int(UInt32.max), entries.count < 65_535 else { throw SharedFileError.tooBig }
@@ -313,6 +384,15 @@ public struct SharedFile: Codable, Hashable, Sendable {
                 p.files[f] = try zip.read(entry)
             }
             file.contents[k] = .presentation(p)
+        }
+        // Question pictures: only media names, each the hash of its own bytes.
+        for name in file.mediaNames.sorted() {
+            guard MediaName.isValid(name) else { throw SharedFileError.badPath(name) }
+            let path = "\(mediaFolder)\(name)"
+            guard let entry = zip.entry(path) else { throw SharedFileError.missingFile(path) }
+            let d = try zip.read(entry)
+            guard MediaName.matches(d, name: name) else { throw SharedFileError.badPath(path) }
+            file.media[name] = d
         }
         return file
     }

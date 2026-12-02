@@ -1,4 +1,5 @@
 import SwiftUI
+import DashCardsCore
 
 /// What the class sees (design bible §7, "Projector"). Always light. Never
 /// shows who has or hasn't answered; counts appear only after the lock.
@@ -28,7 +29,7 @@ struct ProjectorView: View {
                         drainingTimer(ends: ends, total: st.timerSec, h: h)
                     }
                     // The question area takes all the room between the top line and the footer.
-                    content(st, h: h).frame(maxHeight: .infinity, alignment: .top)
+                    content(st, h: h, w: geo.size.width - h * 0.2).frame(maxHeight: .infinity, alignment: .top)
                     // The footer always shows in full; the question above it sizes itself to what's left.
                     footer(st, h: h).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                 }
@@ -154,7 +155,7 @@ struct ProjectorView: View {
     // MARK: Content
 
     @ViewBuilder
-    private func content(_ st: ProjectorState, h: CGFloat) -> some View {
+    private func content(_ st: ProjectorState, h: CGFloat, w: CGFloat) -> some View {
         switch st.phase {
         case .idle:
             centered("DashCards", sub: "Waiting for the teacher to start…", h: h)
@@ -176,7 +177,7 @@ struct ProjectorView: View {
             let k: CGFloat = n > 24 ? 0.66 : n > 12 ? 0.78 : n > 6 ? 0.9 : 1
             if let waiting {
                 VStack(alignment: .leading, spacing: h * 0.05 * k) {
-                    questionBlock(st, h: h, k: k)
+                    questionBlock(st, h: h, w: w, k: k, roomy: false)
                     waitingList(waiting, h: h)
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -185,7 +186,7 @@ struct ProjectorView: View {
                 // completely above the footer (measured, so nothing is ever cut off).
                 FirstThatFits {
                     ForEach([2.0, 1.75, 1.5, 1.3, 1.15, 1.0, 0.88, 0.76, 0.66, 0.56] as [CGFloat], id: \.self) { s in
-                        questionBlock(st, h: h, k: s)
+                        questionBlock(st, h: h, w: w, k: s)
                     }
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -193,19 +194,53 @@ struct ProjectorView: View {
         }
     }
 
-    private func questionBlock(_ st: ProjectorState, h: CGFloat, k: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: h * 0.05 * k) {
-            Text(st.question ?? "")
-                .font(Theme.display(h * (st.game && st.phase == .open ? 0.085 : 0.094) * k)).tracking(-h * 0.0025 * k)
-                .fixedSize(horizontal: false, vertical: true)
-            options(st, h: h, k: k)
+    /// The question and its answers at size `k`, with its picture if it has one (see QuestionPictureLayout).
+    /// `roomy`: the picture may take most of the height (false while the "still to answer" list shares the screen).
+    @ViewBuilder
+    private func questionBlock(_ st: ProjectorState, h: CGFloat, w: CGFloat, k: CGFloat, roomy: Bool = true) -> some View {
+        let text = Text(st.question ?? "")
+            .font(Theme.display(h * (st.game && st.phase == .open ? 0.085 : 0.094) * k)).tracking(-h * 0.0025 * k)
+            .fixedSize(horizontal: false, vertical: true)
+        if let img = st.image {
+            let layout = QuestionPictureLayout(image: img, options: st.options, h: h, w: w, k: k, roomy: roomy)
+            switch layout.place {
+            case .beside:
+                HStack(alignment: .top, spacing: layout.gap) {
+                    VStack(alignment: .leading, spacing: h * 0.05 * k) {
+                        text
+                        options(st, h: h, k: k, columns: 1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    QuestionImageView(image: img, cornerRadius: h * 0.012).frame(width: layout.size.width, height: layout.size.height)
+                }
+            case .besideAnswers:
+                VStack(alignment: .leading, spacing: h * 0.05 * k) {
+                    text
+                    HStack(alignment: .top, spacing: layout.gap) {
+                        QuestionImageView(image: img, cornerRadius: h * 0.012).frame(width: layout.size.width, height: layout.size.height)
+                        options(st, h: h, k: k, columns: 1).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            case .above:
+                VStack(alignment: .leading, spacing: h * 0.04 * k) {
+                    text
+                    QuestionImageView(image: img, cornerRadius: h * 0.012).frame(width: layout.size.width, height: layout.size.height)
+                    options(st, h: h, k: k)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: h * 0.05 * k) {
+                text
+                options(st, h: h, k: k)
+            }
         }
     }
 
-    private func options(_ st: ProjectorState, h: CGFloat, k: CGFloat = 1) -> some View {
+    private func options(_ st: ProjectorState, h: CGFloat, k: CGFloat = 1, columns: Int = 2) -> some View {
         let total = max(1, st.counts.reduce(0, +))
         let showCounts = st.phase == .results || st.phase == .reveal
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: h * 0.05), GridItem(.flexible())], alignment: .leading, spacing: h * 0.028 * k) {
+        let grid = columns == 1 ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: h * 0.05), GridItem(.flexible())]
+        return LazyVGrid(columns: grid, alignment: .leading, spacing: h * 0.028 * k) {
             ForEach(Array(st.options.enumerated()), id: \.offset) { i, o in
                 let right = st.phase == .reveal && st.correct == i
                 let dim = st.phase == .reveal && st.correct != nil && st.correct != i
@@ -391,6 +426,35 @@ struct ProjectorView: View {
 
 extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+/// Where a question's picture goes on the projector (and the stage, which copies it), so the question, the
+/// picture and the answers all read from the back of the room:
+/// - upright or square: beside the question and its answers (the screen is wide, so it can be tall there)
+/// - wide, with short answers: under the question, the answers in a column beside it
+/// - wide, with long answers: between the question and the answers
+/// Sized from the screen height `h`, the content width `w` and the text size `k`, so the projector's
+/// measured fit shrinks it with the text when results need the room.
+struct QuestionPictureLayout {
+    enum Place { case beside, besideAnswers, above }
+    let place: Place
+    let size: CGSize
+    let gap: CGFloat
+
+    init(image: QuestionImage, options: [String], h: CGFloat, w: CGFloat, k: CGFloat, roomy: Bool = true) {
+        gap = h * 0.05
+        let longest = options.map(\.count).max() ?? 0
+        if image.aspect < 1.25 {
+            place = .beside
+            size = image.fitted(in: CGSize(width: w * 0.44, height: h * (roomy ? min(0.62, 0.52 * k) : 0.3)))
+        } else if longest <= 28 {
+            place = .besideAnswers
+            size = image.fitted(in: CGSize(width: w * 0.56, height: h * (roomy ? min(0.56, 0.46 * k) : 0.26)))
+        } else {
+            place = .above
+            size = image.fitted(in: CGSize(width: w, height: h * (roomy ? min(0.38, 0.3 * k) : 0.2)))
+        }
+    }
 }
 
 /// Shows the first child that fits the available height when laid out at the available width

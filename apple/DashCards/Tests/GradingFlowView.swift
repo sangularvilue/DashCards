@@ -357,8 +357,11 @@ struct BubbleCheckView: View {
             if !decided {
                 Text(BubbleMarks.reading(r)).font(.system(size: 13)).foregroundStyle(Theme.wrong)
             }
-            ExpandablePrompt(text: item.prompt.isEmpty ? "No question text" : item.prompt, size: 15, lines: 2)
-                .id(item.id)
+            HStack(alignment: .top, spacing: 12) {
+                ExpandablePrompt(text: item.prompt.isEmpty ? "No question text" : item.prompt, size: 15, lines: 2)
+                    .id(item.id)
+                if let img = item.image { QuestionImageThumb(image: img, side: 64) }
+            }
             VStack(spacing: 8) {
                 ForEach(item.options.indices, id: \.self) { k in
                     optionRow(tile: AnyView(LetterTile(letter: optionLetter(item, k), size: 30)), text: item.options[k],

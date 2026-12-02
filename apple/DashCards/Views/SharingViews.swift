@@ -35,6 +35,9 @@ enum SharedFiles {
     /// Writes a shared file to a temporary folder, named for its title.
     static func write(_ file: SharedFile, name: String) async throws -> URL {
         try await Task.detached(priority: .userInitiated) {
+            // Question pictures go in the file; one that isn't on this device is left off its question.
+            var file = file
+            file.attachMedia { MediaStore.shared.data($0) }
             let data = try file.archive()
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Share-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -426,6 +429,8 @@ struct OpenSharedSheet: View {
     private static func stage(_ f: SharedFile) async -> [Int: UUID] {
         await Task.detached(priority: .userInitiated) {
             var out = [Int: UUID]()
+            // Question pictures are named by their content, so writing them now is harmless (and previews show them).
+            for (name, data) in f.media { try? MediaStore.shared.write(data, name: name) }
             for (k, c) in f.contents.enumerated() {
                 guard case .presentation(let p) = c else { continue }
                 let id = UUID()
@@ -507,7 +512,11 @@ struct QuestionsPreview: View {
     var body: some View {
         ForEach(Array(questions.enumerated()), id: \.offset) { i, q in
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(i + 1). \(q.text)").fontWeight(.medium)
+                HStack(alignment: .top, spacing: 8) {
+                    Text("\(i + 1). \(q.text)").fontWeight(.medium)
+                    Spacer(minLength: 0)
+                    if let img = q.image { QuestionImageThumb(image: img, side: 40) }
+                }
                 ForEach(Array(q.options.enumerated()), id: \.offset) { k, o in
                     HStack(spacing: 8) {
                         LetterTile(letter: q.letter(k), size: 20, fill: k == q.correct ? Theme.right : Theme.ink)
@@ -529,7 +538,11 @@ struct TestPreview: View {
         if let ins = test.instructions, !ins.isEmpty { Text(ins).foregroundStyle(Theme.textMuted) }
         ForEach(Array(test.items.enumerated()), id: \.offset) { i, item in
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(i + 1). \(item.prompt)").fontWeight(.medium)
+                HStack(alignment: .top, spacing: 8) {
+                    Text("\(i + 1). \(item.prompt)").fontWeight(.medium)
+                    Spacer(minLength: 0)
+                    if let img = item.image { QuestionImageThumb(image: img, side: 40) }
+                }
                 Text("\(item.kind.name) · \(formatPoints(item.points)) point\(item.points == 1 ? "" : "s")")
                     .font(.caption).foregroundStyle(Theme.textFaint)
                 if item.kind.isBubbled {
