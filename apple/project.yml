@@ -52,6 +52,22 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [dashcardsbackup]
+          # Shared between teachers: quizzes, tests, presentations and modules of them (SharedFile in core).
+          - UTTypeIdentifier: xyz.grannis.dashcards.share
+            UTTypeDescription: DashCards File
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [dashcards]
+              public.mime-type: [application/x-dashcards]
+        # DashCards opens .dashcards files: double-click / Open With on a Mac; Files, AirDrop
+        # and Mail ("Open in DashCards") on iPad and iPhone.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: DashCards File
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [xyz.grannis.dashcards.share]
+        # Opened files are read once where they are (security-scoped), never edited; Mail and AirDrop copies land in Inbox.
+        LSSupportsOpeningDocumentsInPlace: true
         CFBundleURLTypes:
           - CFBundleURLName: xyz.grannis.dashcards.pair
             CFBundleURLSchemes: [dashcards]

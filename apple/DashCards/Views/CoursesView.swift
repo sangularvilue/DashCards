@@ -16,6 +16,7 @@ struct CoursesView: View {
     @State private var newQuizFor: UUID?
     @State private var newLessonFor: UUID?
     @State private var action: CourseAction?
+    @State private var sharing: ShareChoice?
 
     var body: some View {
         let lib = store.library
@@ -40,6 +41,7 @@ struct CoursesView: View {
                                     Label(set.name, systemImage: "list.bullet.rectangle")
                                 }
                             }
+                            .contextMenu { Button { sharing = .quiz(set.id) } label: { Label("Share…", systemImage: "square.and.arrow.up") } }
                         }
                         ForEach(lib.tests(in: course.id)) { test in
                             NavigationLink(value: Route.test(test.id)) {
@@ -49,6 +51,7 @@ struct CoursesView: View {
                                     Label(test.displayName, systemImage: "doc.text")
                                 }
                             }
+                            .contextMenu { Button { sharing = .test(test.id) } label: { Label("Share…", systemImage: "square.and.arrow.up") } }
                         }
                         ForEach(lib.lessons(in: course.id)) { lesson in
                             NavigationLink(value: Route.lesson(lesson.id)) {
@@ -58,9 +61,11 @@ struct CoursesView: View {
                                     Label(lesson.name, systemImage: "rectangle.on.rectangle")
                                 }
                             }
+                            .contextMenu { Button { sharing = .presentation(lesson.id) } label: { Label("Share…", systemImage: "square.and.arrow.up") } }
                         }
                         Button { newQuizFor = course.id } label: { Label("New quiz", systemImage: "plus") }
                         Button { newLessonFor = course.id } label: { Label("New presentation", systemImage: "plus") }
+                        OpenSharedFileButton(courseId: course.id)
                         NavigationLink(value: Route.course(course.id)) {
                             Label("Course settings and classes", systemImage: "gearshape")
                         }
@@ -113,6 +118,12 @@ struct CoursesView: View {
             }
             .sheet(item: $newLessonFor) { courseId in
                 NewLessonSheet(courseId: courseId) { path.append(Route.lesson($0)) }
+            }
+            .shareSheet($sharing, library: lib)
+            .onChange(of: AppNavigator.shared.lessonToOpen, initial: true) { _, t in
+                guard let t else { return }
+                path.append(Route.lesson(t.lessonId))
+                AppNavigator.shared.lessonToOpen = nil
             }
         }
     }
@@ -178,7 +189,7 @@ struct CourseDetailView: View {
             .navigationDestination(item: $openSet) { QuestionSetEditor(setId: $0) }
             .navigationDestination(item: $openTest) { TestPage(testId: $0) }
             .sheet(isPresented: $showNewQuiz) { NewQuizSheet(courseId: courseId) { id, _ in openSet = id } }
-            .sheet(isPresented: $sharing) { ShareModuleSheet(courseId: courseId) }
+            .sheet(isPresented: $sharing) { ShareSheet(courseId: courseId) }
             .confirmationDialog("Delete \(course.name), its classes, quizzes, tests and history?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     dismiss()

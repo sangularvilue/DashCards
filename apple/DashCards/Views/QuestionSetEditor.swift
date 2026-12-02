@@ -6,6 +6,7 @@ struct QuestionSetEditor: View {
     let setId: UUID
     @State private var editing: Question?
     @State private var showPaste = false
+    @State private var sharing: ShareChoice?
 
     var body: some View {
         if let set = store.library.questionSets.first(where: { $0.id == setId }) {
@@ -42,7 +43,10 @@ struct QuestionSetEditor: View {
             .navigationTitle(set.name)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    ShareLink(item: QuestionsText.text(for: set.questions)) { Label("Copy as text", systemImage: "square.and.arrow.up") }
+                    Menu {
+                        Button { sharing = .quiz(set.id) } label: { Label("Share quiz…", systemImage: "doc.badge.plus") }
+                        ShareLink(item: QuestionsText.text(for: set.questions)) { Label("Copy as text", systemImage: "doc.on.doc") }
+                    } label: { Label("Share", systemImage: "square.and.arrow.up") }
                         .disabled(set.questions.isEmpty)
                 }
             }
@@ -53,6 +57,7 @@ struct QuestionSetEditor: View {
                     store.update { $0.save(s) }
                 }
             }
+            .shareSheet($sharing, library: store.library)
             .sheet(isPresented: $showPaste) {
                 PasteQuestionsSheet { qs in var s = set; s.questions += qs; store.update { $0.save(s) } }
             }

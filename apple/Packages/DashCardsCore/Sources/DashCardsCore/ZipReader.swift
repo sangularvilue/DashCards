@@ -105,7 +105,8 @@ public struct ZipReader: Sendable {
 
     public func read(_ e: Entry) throws -> Data {
         if e.flags & 1 != 0 { throw ZipError.unsupported("encryption") }
-        guard e.size <= Self.maxEntrySize else { throw ZipError.unsupported("an entry over 200 MB") }
+        // Stored entries are no bigger than the file itself; only inflating needs a cap.
+        guard e.method == 0 || e.size <= Self.maxEntrySize else { throw ZipError.unsupported("an entry over 200 MB") }
         let h = e.localHeaderOffset
         guard h + 30 <= data.count else { throw ZipError.corrupt("local header out of range") }
         let start = data.startIndex
@@ -141,7 +142,8 @@ public struct ZipReader: Sendable {
     }
 }
 
-/// Writes simple ZIP archives (stored entries only). Used by tests to build fixtures.
+/// Writes simple ZIP archives (stored entries only, no ZIP64, so under 4 GB): shared presentation
+/// files, and fixtures in tests.
 public enum ZipWriter {
     public static func archive(_ files: [(path: String, data: Data)]) -> Data {
         var out = Data()
@@ -176,7 +178,11 @@ enum CRC32 {
     }
     static func checksum(_ d: Data) -> UInt32 {
         var c: UInt32 = 0xFFFF_FFFF
-        for b in d { c = table[Int((c ^ UInt32(b)) & 0xFF)] ^ (c >> 8) }
+        table.withUnsafeBufferPointer { t in
+            d.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+                for b in bytes { c = t[Int((c ^ UInt32(b)) & 0xFF)] ^ (c >> 8) }
+            }
+        }
         return c ^ 0xFFFF_FFFF
     }
 }

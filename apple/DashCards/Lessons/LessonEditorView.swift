@@ -14,6 +14,7 @@ struct CourseLessonList: View {
     @State private var showNew = false
     @State private var presenting: UUID?
     @State private var deleting: Lesson?
+    @State private var sharing: ShareChoice?
 
     var body: some View {
         let lib = store.library
@@ -28,6 +29,8 @@ struct CourseLessonList: View {
                                 .font(.system(size: 13)).foregroundStyle(Theme.textMuted)
                         }
                         Spacer()
+                        OpenSharedFileButton(title: "Open a shared file…", courseId: courseId, secondary: true).fixedSize()
+                            .help("Add a presentation (or quizzes and tests) from a .dashcards file another teacher sent you")
                         Button { showNew = true } label: { Label("New presentation", systemImage: "plus") }
                             .buttonStyle(PrimaryButtonStyle(compact: true)).fixedSize()
                     }
@@ -37,7 +40,8 @@ struct CourseLessonList: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 280, maximum: 420), spacing: 20)], spacing: 20) {
                             ForEach(lessons) { l in
                                 LessonCard(lesson: l, lastPresented: lastPresented(l, in: lib),
-                                           open: { path = [l.id] }, present: { presenting = l.id }, delete: { deleting = l })
+                                           open: { path = [l.id] }, present: { presenting = l.id }, share: { sharing = .presentation(l.id) },
+                                           delete: { deleting = l })
                             }
                             Button { showNew = true } label: {
                                 VStack(spacing: 8) {
@@ -62,6 +66,13 @@ struct CourseLessonList: View {
             .navigationDestination(for: UUID.self) { LessonEditorView(lessonId: $0) }
             .sheet(isPresented: $showNew) { NewLessonSheet(courseId: courseId) { path = [$0] } }
             .sheet(item: $presenting) { PresentLessonSheet(lessonId: $0) }
+            .shareSheet($sharing, library: lib)
+            // A presentation just added from a shared file.
+            .onChange(of: AppNavigator.shared.lessonToOpen, initial: true) { _, t in
+                guard let t, t.courseId == courseId else { return }
+                path = [t.lessonId]
+                AppNavigator.shared.lessonToOpen = nil
+            }
             .confirmationDialog("Delete \(deleting?.name ?? "this presentation")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
                 Button("Delete presentation", role: .destructive) {
                     if let id = deleting?.id {
@@ -81,6 +92,8 @@ struct CourseLessonList: View {
             Text("Import a deck, then drop a quiz at the start and a few questions along the way. You present it all from DashCards.")
                 .font(.system(size: 14)).foregroundStyle(Theme.textMuted).multilineTextAlignment(.center).frame(maxWidth: 440)
             Button("Import a deck…") { showNew = true }.buttonStyle(PrimaryButtonStyle(compact: true)).fixedSize()
+            Text("Another teacher sent you a .dashcards file? Open a shared file… adds their presentation here.")
+                .font(.system(size: 12)).foregroundStyle(Theme.textFaint).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 60)
@@ -100,6 +113,7 @@ struct LessonCard: View {
     let lastPresented: String?
     let open: () -> Void
     let present: () -> Void
+    let share: () -> Void
     let delete: () -> Void
     @State private var hovering = false
 
@@ -140,6 +154,7 @@ struct LessonCard: View {
                     Menu {
                         Button("Edit", action: open)
                         Button("Present…", action: present)
+                        Button("Share…", action: share)
                         Divider()
                         Button("Delete…", role: .destructive, action: delete)
                     } label: { Image(systemName: "ellipsis").frame(width: 24, height: 24).contentShape(Rectangle()) }
@@ -160,6 +175,7 @@ struct LessonCard: View {
         .contextMenu {
             Button("Edit", action: open)
             Button("Present…", action: present)
+            Button("Share…", action: share)
             Divider()
             Button("Delete…", role: .destructive, action: delete)
         }
@@ -201,6 +217,7 @@ struct LessonEditorView: View {
     @State private var pickingQuizAt: InsertPoint?
     @State private var picking: FilePurpose?
     @State private var presenting = false
+    @State private var sharing: ShareChoice?
     @State private var error: String?
     @State private var editingQuiz: UUID?
     /// Below the width where the inspector fits beside the stage: shown on request.
@@ -247,6 +264,7 @@ struct LessonEditorView: View {
                 #endif
             }
             .sheet(isPresented: $presenting) { PresentLessonSheet(lessonId: lessonId) }
+            .shareSheet($sharing, library: store.library)
             .fileImporter(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }),
                           allowedContentTypes: { if case .replace = picking { [.pdf, .image] } else { [.pdf] } }()) { result in
                 let purpose = picking
@@ -355,6 +373,12 @@ struct LessonEditorView: View {
                 .foregroundStyle(showInspector ? Theme.accentText : Theme.textMuted)
                 .help(showInspector ? "Hide details" : "Show details")
             }
+            Button { sharing = .presentation(lesson.id) } label: { Label("Share presentation…", systemImage: "square.and.arrow.up") }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .foregroundStyle(Theme.textMuted)
+                .help("Share this presentation with another teacher as a DashCards file")
+                .disabled(lesson.items.isEmpty)
             Button { presenting = true } label: {
                 Label(compact ? "Present" : "Present…", systemImage: "play.fill")
             }
