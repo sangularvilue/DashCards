@@ -208,10 +208,13 @@ struct StageQuestionEditor: View {
     private func options(k: CGFloat) -> some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: h * 0.05), GridItem(.flexible())], alignment: .leading, spacing: h * 0.028 * k) {
             ForEach(question.options.indices, id: \.self) { i in option(i, k: k) }
-            if question.options.count < 4 {
+            // True or false has exactly two answers (cards A and C); otherwise up to four.
+            if question.options.count < 4 && question.options != ["True", "False"] {
                 Button { add() } label: {
                     HStack(spacing: h * 0.027) {
-                        Text("+ \(question.nextLetter)")
+                        // With two answers the letters are A and C (card up / upside down); a third makes them
+                        // A, B, C, so the button doesn't promise a letter it can't keep.
+                        Text(question.options.count == 2 ? "+" : "+ \(question.nextLetter)")
                             .font(Theme.display(h * 0.089 * k * 0.42))
                             .foregroundStyle(muted)
                             .frame(width: h * 0.089 * k, height: h * 0.089 * k)

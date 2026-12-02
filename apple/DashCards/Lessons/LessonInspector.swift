@@ -73,14 +73,24 @@ struct LessonInspector: View {
                 Text("Click a letter on the stage to make it the right answer.")
                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
             }
-            if q.options.count != 2 || q.options != ["True", "False"] {
-                Button("Make it true / false") {
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("True or false", isOn: Binding(get: { q.options == ["True", "False"] }, set: { on in
                     var n = q
-                    n.options = ["True", "False"]
-                    if let c = n.correct, c > 1 { n.correct = 0 }
-                    edits.setQuestion(n, undo: "Make True / False")
+                    if on {
+                        n.options = ["True", "False"]
+                        if let c = n.correct, c > 1 { n.correct = 0 }
+                    } else {
+                        // Back to lettered answers: keep these two, with room for two more.
+                        n.options = ["", "", "", ""]
+                        if n.correct != nil { n.correct = 0 }
+                    }
+                    edits.setQuestion(n, undo: on ? "Make True or False" : "Make Multiple Choice")
+                }))
+                .toggleStyle(.switch)
+                if q.options == ["True", "False"] {
+                    Text("Students hold the card with A up for True and C up for False, so nobody can tell from the side.")
+                        .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(.borderless).foregroundStyle(Theme.accentText)
             }
             VStack(alignment: .leading, spacing: 6) {
                 SectionLabel("Topics")
