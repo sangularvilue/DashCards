@@ -167,12 +167,19 @@ public struct ResultRow: Sendable {
     public var submission: TestSubmission?
     /// How their results sheet is printed (large print, OpenDyslexic): the same as their test.
     public var printStyle: StudentPrintStyle
+    /// Their grade on the teacher's scale (after any curve), once fully graded.
+    public var grade: String?
+    /// Their percent after a curve, if the class was curved.
+    public var curvedPercent: Double?
 
-    public init(name: String, card: Int, submission: TestSubmission?, printStyle: StudentPrintStyle = .standard) {
+    public init(name: String, card: Int, submission: TestSubmission?, printStyle: StudentPrintStyle = .standard,
+                grade: String? = nil, curvedPercent: Double? = nil) {
         self.name = name
         self.card = card
         self.submission = submission
         self.printStyle = printStyle
+        self.grade = grade
+        self.curvedPercent = curvedPercent
     }
 }
 
@@ -204,11 +211,38 @@ public enum TestResults {
         test.items.filter { s?.responses[$0.id]?.points == nil }.count
     }
 
-    /// One row per student, a column per question, then the total and percent.
-    public static func csv(_ test: PaperTest, rows: [ResultRow]) -> String {
+    /// A student's percent, if every question has a score (the grades and statistics only count finished tests).
+    public static func percent(_ test: PaperTest, _ s: TestSubmission?) -> Double? {
+        guard let s, test.totalPoints > 0 else { return nil }
+        let sc = s.score(on: test)
+        return sc.graded ? sc.points / test.totalPoints * 100 : nil
+    }
+
+    /// Every fully graded student's percent, by enrollment.
+    public static func percents(_ test: PaperTest, in subs: [TestSubmission]) -> [(id: UUID, percent: Double)] {
+        subs.compactMap { s in percent(test, s).map { (s.enrollmentId, $0) } }
+    }
+
+    /// A student's curved percent, if the class was curved and their score hasn't changed since.
+    public static func curvedPercent(_ test: PaperTest, _ s: TestSubmission?, curve: TestCurve?) -> Double? {
+        guard let s, let curve, let p = percent(test, s), let o = curve.original[s.enrollmentId], abs(o - p) < 0.0001 else { return nil }
+        return curve.final[s.enrollmentId]
+    }
+
+    /// A student's grade as it stands: curved if the class was curved, else their own percent.
+    public static func finalPercent(_ test: PaperTest, _ s: TestSubmission?, curve: TestCurve?) -> Double? {
+        curvedPercent(test, s, curve: curve) ?? percent(test, s)
+    }
+
+    /// One row per student, a column per question, then the total and percent; with a scale, the grade;
+    /// with a curve, the curved percent and grade too.
+    public static func csv(_ test: PaperTest, rows: [ResultRow], scale: GradingScale? = nil, curve: TestCurve? = nil) -> String {
         let total = test.totalPoints
-        var lines = [(["Student", "Card"] + test.items.indices.map { "Q\($0 + 1) (\(formatPoints(test.items[$0].points)))" }
-                      + ["Total (\(formatPoints(total)))", "Percent", "Fully graded"]).map(csvField).joined(separator: ",")]
+        var head = ["Student", "Card"] + test.items.indices.map { "Q\($0 + 1) (\(formatPoints(test.items[$0].points)))" }
+            + ["Total (\(formatPoints(total)))", "Percent", "Fully graded"]
+        if scale != nil { head.append("Grade") }
+        if curve != nil { head += ["Curved percent", "Curved grade"] }
+        var lines = [head.map(csvField).joined(separator: ",")]
         for r in rows {
             var cells = [r.name, "\(r.card)"]
             cells += test.items.map { item in r.submission?.responses[item.id]?.points.map(formatPoints) ?? "" }
@@ -217,6 +251,12 @@ public enum TestResults {
                 cells += [formatPoints(sc.points), total > 0 ? formatPoints((sc.points / total * 1000).rounded() / 10) : "", sc.graded ? "yes" : "no"]
             } else {
                 cells += ["", "", "no"]
+            }
+            if let scale { cells.append(percent(test, r.submission).map { scale.label(for: $0) } ?? "") }
+            if curve != nil {
+                let c = curvedPercent(test, r.submission, curve: curve)
+                cells.append(c.map { formatPoints(($0 * 10).rounded() / 10) } ?? "")
+                cells.append(c.flatMap { c in scale.map { $0.label(for: c) } } ?? "")
             }
             lines.append(cells.map(csvField).joined(separator: ","))
         }

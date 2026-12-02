@@ -7,6 +7,8 @@ public struct Course: Codable, Identifiable, Hashable, Sendable {
     public var id = UUID()
     public var name: String
     public var createdAt = Date()
+    /// How percents become grades on this course's tests (nil: the standard A–F with + and −). See GradingScale.
+    public var gradingScale: GradingScale?
 }
 
 /// One period or section of a course, e.g. "3rd Period" of "Latin II".

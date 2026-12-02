@@ -46,14 +46,21 @@ enum TestMarkSheetPDF {
         return CGImageSourceCreateImageAtIndex(src, 0, nil)
     }
 
-    /// The system print dialog for a PDF, in colour (right and wrong are coloured).
+    /// The system print dialog for a PDF, in colour (right and wrong are coloured). `actualSize` prints at 100%
+    /// instead of fitting the page to the printable area, for marks that must land on printed paper.
     @MainActor
-    static func print(_ url: URL, jobName: String) {
+    static func print(_ url: URL, jobName: String, actualSize: Bool = false) {
         #if os(macOS)
         guard let doc = PDFDocument(url: url) else { return }
         let info = NSPrintInfo.shared.copy() as? NSPrintInfo ?? NSPrintInfo.shared
         info.topMargin = 0; info.bottomMargin = 0; info.leftMargin = 0; info.rightMargin = 0
-        guard let op = doc.printOperation(for: info, scalingMode: .pageScaleToFit, autoRotate: false) else { return }
+        if actualSize {
+            // The tests were printed on US Letter; the marks must land where the questions are.
+            info.paperSize = NSSize(width: 612, height: 792)
+            info.isHorizontallyCentered = false
+            info.isVerticallyCentered = false
+        }
+        guard let op = doc.printOperation(for: info, scalingMode: actualSize ? .pageScaleNone : .pageScaleToFit, autoRotate: false) else { return }
         op.jobTitle = jobName
         op.showsPrintPanel = true
         if let window = NSApp.keyWindow {

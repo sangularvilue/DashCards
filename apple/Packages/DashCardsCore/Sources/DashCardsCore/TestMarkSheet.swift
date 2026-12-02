@@ -22,6 +22,10 @@ public struct TestMarkSheet {
     public let submission: TestSubmission?
     public let studentName: String?
     public let className: String?
+    /// Shows the key under each question: the right bubble, accepted answers, the model answer (for handing back).
+    public var includeKey = false
+    /// The grade under the score on page 1, e.g. "B+" or "Curved to 88% · B+".
+    public var gradeLine: String?
 
     public static let pageSize = TestLayout.pageSize
     public var pageCount: Int { layout.pageCount }
@@ -326,6 +330,68 @@ public struct TestMarkSheet {
             }
             y += rect.height + 2
         }
+        if let r, let transcript = r.transcript, let marks = r.notes, !marks.isEmpty {
+            y += 4
+            y += Self.transcriptNotes(marks, transcript: transcript, fonts: fonts, k: k, x: x, y: y, width: w, ctx: ctx)
+        }
+        if includeKey { y += key(item, x: x, y: y, width: w, ctx: ctx) }
+        return y - top
+    }
+
+    /// The key for a question, small and muted: what earns the points.
+    private func key(_ item: TestItem, x: CGFloat, y top: CGFloat, width w: CGFloat, ctx: CGContext?) -> CGFloat {
+        let k = noteScale
+        var lines = [(String, Int)]()
+        switch item.kind {
+        case .multipleChoice, .trueFalse:
+            // Shown above when they missed it; say it once when they left it or got it right without a scan.
+            if submission == nil, let c = item.correct, let l = TestLayout.labels(for: item)[markSheetSafe: c] { lines.append(("Answer: \(l)", 2)) }
+        case .fillInBlank, .shortAnswer, .essay:
+            let accepted = item.acceptedAnswers.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            if !accepted.isEmpty { lines.append(((accepted.count == 1 ? "Answer: " : "Answers: ") + accepted.joined(separator: " / "), 3)) }
+            if let m = item.modelAnswer?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty { lines.append(("Model answer: " + m, 8)) }
+        }
+        guard !lines.isEmpty else { return 0 }
+        var y = top + 3
+        for (text, max) in lines {
+            y += SheetText.draw(text, font: fonts.text(8 * k, bold: false), color: TestPageArt.Palette.muted, x: x, y: y, width: w, maxLines: max, ctx: ctx) + 1
+        }
+        return y - top
+    }
+
+    /// The teacher's comments and corrections on a written answer's transcript: the marked words
+    /// (struck through for a correction) and what the teacher wrote. Returns the height.
+    @discardableResult
+    static func transcriptNotes(_ marks: [AnswerNote], transcript: String, fonts: TestPageArt.Fonts, k: CGFloat,
+                                x: CGFloat, y top: CGFloat, width w: CGFloat, ctx: CGContext?) -> CGFloat {
+        let P = TestPageArt.Palette.self
+        var y = top
+        for n in marks.sorted(by: { $0.location < $1.location }) {
+            let quote = n.quote(in: transcript).trimmingCharacters(in: .whitespacesAndNewlines)
+            let start = y
+            let inset: CGFloat = 7
+            let qf = fonts.text(8 * k, bold: false)
+            switch n.kind {
+            case .correction:
+                if !quote.isEmpty {
+                    y += SheetText.drawLine(quote, font: qf, color: P.wrong, x: x + inset, y: y, maxWidth: w - inset, strike: true, ctx: ctx)
+                }
+                let fix = n.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                y += SheetText.draw(fix.isEmpty ? "→ leave this out" : "→ " + fix, font: fonts.text(8.5 * k, bold: true), color: P.ink,
+                                    x: x + inset, y: y, width: w - inset, maxLines: 4, ctx: ctx)
+            case .comment:
+                if !quote.isEmpty {
+                    y += SheetText.drawLine("“" + quote + "”", font: qf, color: P.muted, x: x + inset, y: y, maxWidth: w - inset, strike: false, ctx: ctx)
+                }
+                y += SheetText.draw(n.text, font: fonts.text(8.5 * k, bold: false), color: P.ink, x: x + inset, y: y, width: w - inset, maxLines: 6, ctx: ctx)
+            }
+            if let ctx {
+                // A thin bar ties the words to the remark: orange for a correction, teal for a comment.
+                ctx.setFillColor(n.kind == .correction ? P.wrong : P.teal)
+                ctx.fill(CGRect(x: x + 1, y: start + 2, width: 1.5, height: max(4, y - start - 4)))
+            }
+            y += 4
+        }
         return y - top
     }
 
@@ -446,6 +512,10 @@ public struct TestMarkSheet {
         }
         TestPageArt.drawText(detail, font: fonts.text(10 * k, bold: true), color: P.muted, at: CGPoint(x: left, y: y + 36 * k), boxHeight: 14 * k,
                              maxWidth: Self.scoreBlockWidth - 10, ctx: ctx)
+        if let gradeLine, !gradeLine.isEmpty {
+            TestPageArt.drawText(gradeLine, font: fonts.text(10 * k, bold: true), color: P.teal, at: CGPoint(x: left, y: y + 50 * k), boxHeight: 14 * k,
+                                 maxWidth: Self.scoreBlockWidth - 10, ctx: ctx)
+        }
 
         // Points per section.
         let chipsX = left + Self.scoreBlockWidth
@@ -545,6 +615,34 @@ enum SheetText {
             }
         }
         return out
+    }
+
+    /// One line, cut short with an ellipsis if it's too wide, optionally struck through; returns its height.
+    @discardableResult
+    static func drawLine(_ s: String, font: CTFont, color: CGColor, x: CGFloat, y: CGFloat, maxWidth: CGFloat, strike: Bool, ctx: CGContext?) -> CGFloat {
+        let flat = s.replacingOccurrences(of: "\n", with: " ")
+        let full = CTLineCreateWithAttributedString(attributed(flat, font: font, color: color))
+        let token = CTLineCreateWithAttributedString(attributed("…", font: font, color: color))
+        let line = CTLineCreateTruncatedLine(full, Double(maxWidth), .end, token) ?? full
+        let lh = lineHeight(font)
+        if let ctx {
+            let cap = CTFontGetCapHeight(font)
+            let baseline = y + lh / 2 + cap / 2
+            ctx.saveGState()
+            ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+            ctx.textPosition = CGPoint(x: x, y: baseline)
+            CTLineDraw(line, ctx)
+            ctx.restoreGState()
+            if strike {
+                let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+                ctx.setStrokeColor(color)
+                ctx.setLineWidth(max(0.7, CTFontGetSize(font) / 11))
+                ctx.move(to: CGPoint(x: x, y: baseline - cap * 0.42))
+                ctx.addLine(to: CGPoint(x: x + w, y: baseline - cap * 0.42))
+                ctx.strokePath()
+            }
+        }
+        return lh
     }
 
     /// Draws `s` wrapped to `width` with its top at `y` (or just measures it without a context); returns its height.

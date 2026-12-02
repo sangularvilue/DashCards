@@ -69,7 +69,9 @@ public enum TestResultsSheet {
                 guard let p = response(item)?.points else { return false }
                 return item.points > 0 && p >= item.points
             }
-            let comments = numbered.filter { _, item in !(response(item)?.comment?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty }
+            let comments = numbered.filter { _, item in
+                !(response(item)?.comment?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty || !marks(item).isEmpty
+            }
 
             if !right.isEmpty {
                 heading("What you got right")
@@ -155,6 +157,8 @@ public enum TestResultsSheet {
                 if let score, total > 0 {
                     detail = "\(Int((score.points / total * 100).rounded()))%"
                     if !score.graded { detail += " so far: some questions aren't graded yet" }
+                    if let c = row.curvedPercent { detail += "  ·  curved to \(formatPoints((c * 10).rounded() / 10))%" }
+                    if let g = row.grade, score.graded { detail += "  ·  \(g)" }
                 } else {
                     detail = row.submission == nil ? "Not marked yet" : "Not graded yet"
                 }
@@ -240,9 +244,40 @@ public enum TestResultsSheet {
             y += h + 6
         }
 
-        /// The question, then the teacher's words in a soft teal note.
+        /// The teacher's comments and corrections on the transcript of a written answer.
+        func marks(_ item: TestItem) -> [AnswerNote] {
+            guard let r = response(item), r.transcript != nil else { return [] }
+            return r.notes ?? []
+        }
+
+        /// The question, then the teacher's words in a soft teal note, then their marks on the answer's words.
         mutating func commentBlock(_ n: Int, _ item: TestItem) {
+            commentNote(n, item)
+            let ms = marks(item)
+            guard !ms.isEmpty, let transcript = response(item)?.transcript else { return }
+            let x = left + tileWidth(n) + 8, w = width - tileWidth(n) - 8
+            let h = TestMarkSheet.transcriptNotes(ms, transcript: transcript, fonts: fonts, k: k * 1.15, x: x, y: 0, width: w, ctx: nil)
+            if response(item)?.comment?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
+                // No comment box above: name the question first.
+                let promptFont = fonts.text(9.5 * k, bold: false)
+                let ph = SheetText.lineHeight(promptFont)
+                room(ph + 4 + h)
+                if let ctx {
+                    _ = tile(n, at: CGPoint(x: left, y: y + (ph - 16 * k) / 2))
+                    SheetText.draw(prompt(item), font: promptFont, color: P.muted, x: x, y: y, width: w, maxLines: 1, ctx: ctx)
+                }
+                y += ph + 4
+            } else {
+                y -= 4
+                room(h)
+            }
+            TestMarkSheet.transcriptNotes(ms, transcript: transcript, fonts: fonts, k: k * 1.15, x: x, y: y, width: w, ctx: ctx)
+            y += h + 10
+        }
+
+        mutating func commentNote(_ n: Int, _ item: TestItem) {
             let comment = response(item)?.comment?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !comment.isEmpty else { return }
             let promptFont = fonts.text(9.5 * k, bold: false)
             let commentFont = fonts.text(11 * k, bold: false)
             let lh = SheetText.lineHeight(promptFont)

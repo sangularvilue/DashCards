@@ -97,6 +97,8 @@ public struct PaperTest: Codable, Hashable, Identifiable, Sendable {
     public var number: Int?
     /// How the class copies were last printed; the scanner lays pages out the same way.
     public var printSettings: TestPrintSettings?
+    /// Curves applied with the Curv-o-matic, by class (see TestCurve in GradeCurve.swift).
+    public var curves: [UUID: TestCurve]?
 
     public init(id: UUID = UUID(), courseId: UUID, name: String, instructions: String = "", items: [TestItem] = []) {
         self.id = id
