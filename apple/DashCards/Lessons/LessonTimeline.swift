@@ -19,6 +19,8 @@ struct LessonTimeline<InsertMenu: View>: View {
 
     @State private var dragging: UUID?
     @State private var beforeDrag: Lesson?
+    /// Carrying a dragged card past the visible part of the timeline.
+    @State private var edgeScroll: Task<Void, Never>?
 
     private var thumbH: CGFloat { compact ? 54 : 72 }
     private var thumbW: CGFloat { thumbH * 16 / 9 }
@@ -41,6 +43,10 @@ struct LessonTimeline<InsertMenu: View>: View {
                 guard let id else { return }
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id) }
             }
+            // Edge zones: hold a dragged card near either end and it keeps moving that way,
+            // scrolling the timeline with it, so any card can go anywhere in one drag.
+            .overlay(alignment: .leading) { edgeZone(-1, proxy: proxy) }
+            .overlay(alignment: .trailing) { edgeZone(1, proxy: proxy) }
         }
         .overlay {
             if lesson.items.isEmpty {
@@ -207,12 +213,54 @@ struct LessonTimeline<InsertMenu: View>: View {
         }
     }
 
+    private func edgeZone(_ direction: Int, proxy: ScrollViewProxy) -> some View {
+        Color.clear
+            .frame(width: compact ? 40 : 56)
+            .contentShape(Rectangle())
+            .allowsHitTesting(dragging != nil)
+            .onDrop(of: [.text], delegate: EdgeDrop(
+                start: { startEdgeScroll(direction, proxy: proxy) },
+                stop: { edgeScroll?.cancel(); edgeScroll = nil },
+                finish: { edgeScroll?.cancel(); edgeScroll = nil; finishDrag() }))
+    }
+
+    /// Moves the dragged card one place toward the edge, again and again (faster the longer it's held).
+    private func startEdgeScroll(_ direction: Int, proxy: ScrollViewProxy) {
+        edgeScroll?.cancel()
+        edgeScroll = Task { @MainActor in
+            var delay = 0.32
+            while !Task.isCancelled, let d = dragging {
+                guard let l = edits.lesson, let i = l.items.firstIndex(where: { $0.id == d }),
+                      l.items.indices.contains(i + direction) else { break }
+                withAnimation(.easeOut(duration: 0.15)) {
+                    edits.update { $0.nudge(d, by: direction) }
+                    proxy.scrollTo(d, anchor: direction > 0 ? .trailing : .leading)
+                }
+                try? await Task.sleep(for: .seconds(delay))
+                delay = max(0.1, delay * 0.85)
+            }
+        }
+    }
+
     private func finishDrag() {
+        edgeScroll?.cancel()
+        edgeScroll = nil
         if let beforeDrag { edits.registerUndo(restoring: beforeDrag, name: "Move") }
         if let dragging { selection = dragging }
         dragging = nil
         beforeDrag = nil
     }
+}
+
+/// The timeline's ends while dragging: entering starts carrying the card that way, leaving stops.
+private struct EdgeDrop: DropDelegate {
+    let start: () -> Void
+    let stop: () -> Void
+    let finish: () -> Void
+    func dropEntered(info: DropInfo) { start() }
+    func dropExited(info: DropInfo) { stop() }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func performDrop(info: DropInfo) -> Bool { finish(); return true }
 }
 
 /// Live reordering: the dragged item moves into place as it passes over the others.
