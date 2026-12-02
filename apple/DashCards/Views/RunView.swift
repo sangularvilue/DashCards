@@ -14,7 +14,7 @@ struct RunView: View {
                 } else if let controller = runner.controller, runner.inSession {
                     LiveSessionView(controller: controller) { runner.end() }
                 } else {
-                    SessionSetupView(finished: runner.finished) { runner.start($0) }
+                    SessionSetupView(finished: runner.finished) { runner.start($0) }.phoneRootPage()
                 }
             }
             .navigationTitle("Run")
@@ -60,104 +60,31 @@ struct SessionSetupView: View {
     @AppStorage("run.shuffle") private var shuffleAnswers = false
     @State private var editingSet: UUID?
     @State private var newQuizFor: UUID?
+    @State private var showOptions = false
 
     var body: some View {
         let lib = store.library
         let cls = lib.classGroup(UUID(uuidString: classId) ?? UUID()) ?? lib.classes.first
         let sets = cls.map { lib.questionSets(in: $0.courseId) } ?? []
         let set = sets.first { $0.id.uuidString == setId } ?? sets.first
-        Form {
-            Section {
-                Wordmark(size: 20)
+        PhonePage {
+            HStack {
+                Wordmark(size: 22)
+                Spacer()
             }
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 4))
-            #if os(iOS)
-            // On a phone the main job is being the Mac's camera, so that comes first.
-            if UIDevice.current.userInterfaceIdiom == .phone { PhoneCameraSection() }
-            #endif
-            if let done = finished, done.endedAt != nil {
-                Section {
-                    let answered = done.asked.reduce(0) { $0 + $1.responses.count }
-                    let possible = done.asked.reduce(0) { $0 + $1.rosterIds.count }
-                    Label("Session saved: \(done.asked.count) questions, \(answered) of \(possible) possible answers.", systemImage: "checkmark.circle")
-                }
-            }
+            .padding(.top, 6)
+            // On a phone the main job is often being the Mac's camera, so that comes first.
+            if Device.isPhone { PhoneCameraCard(connectFirst: true) }
+            if let done = finished, done.endedAt != nil { savedBanner(done) }
             if lib.classes.isEmpty {
-                #if os(iOS)
-                if UIDevice.current.userInterfaceIdiom != .phone { PhoneCameraSection() }
-                #endif
-                Section {
-                    ContentUnavailableView("Add a course first", systemImage: "books.vertical", description: Text("Under Courses, create a course, paste in your students' names, and add some questions."))
-                }
+                emptyHero
             } else {
-                Section("Class and questions") {
-                    Picker("Class", selection: Binding(get: { cls?.id.uuidString ?? "" }, set: { classId = $0 })) {
-                        ForEach(lib.courses) { course in
-                            ForEach(lib.classes(in: course.id)) { c in
-                                Text("\(lib.displayName(c)) (\(lib.roster(c.id).count))").tag(c.id.uuidString)
-                            }
-                        }
-                    }
-                    Picker("Quiz", selection: Binding(get: { set?.id.uuidString ?? "" }, set: { setId = $0 })) {
-                        if sets.isEmpty { Text("No quizzes in this course yet").tag("") }
-                        ForEach(sets) { s in Text("\(s.name) (\(s.questions.count))").tag(s.id.uuidString) }
-                    }
-                    if let set {
-                        Button { editingSet = set.id } label: {
-                            Label(set.questions.isEmpty ? "Add questions to \(set.name)" : "Edit \(set.name)", systemImage: "square.and.pencil")
-                        }
-                    }
-                    if let cls {
-                        Button { newQuizFor = cls.courseId } label: { Label("New quiz", systemImage: "plus") }
-                    }
-                }
-                Section {
-                    Picker("Camera", selection: $mode) {
-                        Text("Hold and sweep").tag(ScanMode.sweep.rawValue)
-                        Text("On a stand").tag(ScanMode.stand.rawValue)
-                    }
-                    Picker("Countdown", selection: $timerSec) {
-                        Text("Off (I'll lock answers)").tag(0)
-                        ForEach([10, 15, 20, 30, 45, 60, 90], id: \.self) { Text("\($0) seconds").tag($0) }
-                    }
-                    Toggle("Show who hasn't answered on the projector", isOn: $showWaiting)
-                    Toggle("Shuffle answers (new letters each time)", isOn: $shuffleAnswers)
-                    Toggle("Game mode (scores on the projector)", isOn: $game)
-                    Toggle("Bonus for answering fast", isOn: Binding(get: { speedBonus && timerSec > 0 }, set: { on in
-                        speedBonus = on
-                        // The bonus is measured against the countdown, so it needs one.
-                        if on && timerSec == 0 { timerSec = 20 }
-                    }))
-                    .disabled(!game)
-                    if game { TeamGameOptions(classId: cls?.id) }
-                } footer: {
-                    Text((mode == ScanMode.sweep.rawValue
-                         ? "Point the phone at the class and move it slowly across the room. Each card counts after a few clear frames."
-                         : "Put the device on a stand facing the class. A card counts once it's held steady for half a second.")
-                         + (timerSec > 0 ? " When the countdown ends, answers lock." : ""))
-                }
-                Section {
-                    Button {
-                        if let config = SessionSetupView.savedConfig(store.library) { onStart(config) }
-                    } label: {
-                        Text(set.map { "Start \($0.name)" } ?? "Start")
-                    }
-                    .buttonStyle(PrimaryButtonStyle(large: true))
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                    .disabled(cls == nil || set == nil || set?.questions.isEmpty != false || lib.roster(cls?.id ?? UUID()).isEmpty)
-                } footer: {
-                    ProjectorDestination()
-                }
+                nextUp(lib, cls: cls, sets: sets, set: set)
+                projectorNote.padding(.top, -8)
+                recent(lib)
             }
-            #if os(iOS)
-            if !lib.classes.isEmpty && UIDevice.current.userInterfaceIdiom != .phone { PhoneCameraSection() }
-            #else
-            if !lib.classes.isEmpty { PhoneCameraSection() }
-            #endif
+            if !Device.isPhone { PhoneCameraCard(connectFirst: false) }
         }
-        .formStyle(.grouped)
         .sheet(item: $newQuizFor) { courseId in
             NewQuizSheet(courseId: courseId) { id, _ in
                 setId = id.uuidString
@@ -172,6 +99,337 @@ struct SessionSetupView: View {
             #if os(macOS)
             .frame(minWidth: 600, minHeight: 560)
             #endif
+        }
+    }
+
+    // MARK: Next up
+
+    private func nextUp(_ lib: Library, cls: ClassGroup?, sets: [QuestionSet], set: QuestionSet?) -> some View {
+        let rosterCount = cls.map { lib.roster($0.id).count } ?? 0
+        return VStack(alignment: .leading, spacing: 14) {
+            SectionLabel("Next up")
+            // The class: a big row that opens a menu of every class.
+            Menu {
+                Picker("Class", selection: Binding(get: { cls?.id.uuidString ?? "" }, set: { classId = $0 })) {
+                    ForEach(lib.courses) { course in
+                        Section(course.name) {
+                            ForEach(lib.classes(in: course.id)) { c in
+                                Text("\(c.name) · \(lib.roster(c.id).count) students").tag(c.id.uuidString)
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(cls?.name ?? "Choose a class").font(Theme.displayScaled(26, relativeTo: .title)).tracking(-0.5)
+                            .foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+                        Text([cls.flatMap { lib.course($0.courseId)?.name }, "\(rosterCount) student\(rosterCount == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " · "))
+                            .font(.subheadline).foregroundStyle(Theme.textFaint)
+                    }
+                    Spacer(minLength: 6)
+                    Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textFaint)
+                }
+                .frame(minHeight: Theme.touch)
+                .contentShape(Rectangle())
+            }
+            .plainMenu()
+            .accessibilityLabel("Class: \(cls.map(lib.displayName) ?? "none")")
+
+            // The quiz: name, size and a peek at its questions.
+            VStack(alignment: .leading, spacing: 0) {
+                Menu {
+                    Picker("Quiz", selection: Binding(get: { set?.id.uuidString ?? "" }, set: { setId = $0 })) {
+                        if sets.isEmpty { Text("No quizzes in this course yet").tag("") }
+                        ForEach(sets) { s in Text("\(s.name) · \(s.questions.count)").tag(s.id.uuidString) }
+                    }
+                } label: {
+                    PhoneRow(title: set?.name ?? "No quizzes yet",
+                             subtitle: set.map { "\($0.questions.count) question\($0.questions.count == 1 ? "" : "s")" } ?? "Write one for this course",
+                             chevron: false) {
+                        SymbolTile(systemImage: "list.bullet.rectangle", size: 34)
+                    } trailing: {
+                        Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textFaint)
+                    }
+                }
+                .plainMenu()
+                .accessibilityLabel("Quiz: \(set?.name ?? "none")")
+                if let set, !set.questions.isEmpty {
+                    RowDivider().padding(.vertical, 4)
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(set.questions.prefix(3).enumerated()), id: \.element.id) { i, q in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text("\(i + 1)").font(Theme.displayScaled(14, relativeTo: .subheadline)).monospacedDigit()
+                                    .foregroundStyle(Theme.textFaint).frame(width: 18, alignment: .trailing)
+                                Text(q.text).font(.subheadline).foregroundStyle(Theme.textMuted).lineLimit(2)
+                            }
+                        }
+                        if set.questions.count > 3 {
+                            Text("and \(set.questions.count - 3) more").font(.footnote).foregroundStyle(Theme.textFaint).padding(.leading, 28)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).fill(Theme.canvas))
+
+            HStack(spacing: 10) {
+                if let set {
+                    Button(set.questions.isEmpty ? "Add questions" : "Edit quiz") { editingSet = set.id }
+                        .buttonStyle(PhoneSecondaryButtonStyle())
+                }
+                if let cls {
+                    Button { newQuizFor = cls.courseId } label: { Label("New quiz", systemImage: "plus") }
+                        .buttonStyle(PhoneSecondaryButtonStyle())
+                }
+            }
+
+            options(cls: cls)
+
+            VStack(spacing: 8) {
+                Button {
+                    if let config = SessionSetupView.savedConfig(store.library) { onStart(config) }
+                } label: {
+                    Label(set.map { "Start \($0.name)" } ?? "Start", systemImage: "play.fill")
+                }
+                .buttonStyle(PrimaryButtonStyle(large: true))
+                .disabled(cls == nil || set == nil || set?.questions.isEmpty != false || rosterCount == 0)
+                Text(startHint(set: set, rosterCount: rosterCount))
+                    .font(.footnote).foregroundStyle(Theme.textFaint).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.top, 2)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).fill(Theme.window))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).strokeBorder(Theme.line))
+    }
+
+    /// Where the class view will show (a TV, or how to reach one).
+    private var projectorNote: some View {
+        ProjectorDestination().font(.footnote).foregroundStyle(Theme.textFaint)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
+    }
+
+    /// The options, folded under one line that says what's set.
+    private func options(cls: ClassGroup?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(.snappy) { showOptions.toggle() } } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Options").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                        Text(optionsSummary).font(.footnote).foregroundStyle(Theme.textFaint).lineLimit(2)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textFaint)
+                        .rotationEffect(.degrees(showOptions ? 180 : 0))
+                }
+                .frame(minHeight: Theme.touch)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(showOptions ? "Hides the options" : "Shows the options")
+            if showOptions {
+                VStack(alignment: .leading, spacing: 0) {
+                    optionRow("Camera") {
+                        Picker("Camera", selection: $mode) {
+                            Text("Hold and sweep").tag(ScanMode.sweep.rawValue)
+                            Text("On a stand").tag(ScanMode.stand.rawValue)
+                        }
+                    }
+                    RowDivider()
+                    optionRow(timerSec > 0 ? "Countdown (locks answers)" : "Countdown") {
+                        Picker("Countdown", selection: $timerSec) {
+                            Text("Off").tag(0)
+                            ForEach([10, 15, 20, 30, 45, 60, 90], id: \.self) { Text("\($0) seconds").tag($0) }
+                        }
+                    }
+                    RowDivider()
+                    Toggle("Show who hasn't answered on the projector", isOn: $showWaiting).frame(minHeight: Theme.touch)
+                    RowDivider()
+                    Toggle("Shuffle answers (new letters each time)", isOn: $shuffleAnswers).frame(minHeight: Theme.touch)
+                    RowDivider()
+                    Toggle("Game mode (scores on the projector)", isOn: $game).frame(minHeight: Theme.touch)
+                    RowDivider()
+                    Toggle("Bonus for answering fast", isOn: Binding(get: { speedBonus && timerSec > 0 }, set: { on in
+                        speedBonus = on
+                        // The bonus is measured against the countdown, so it needs one.
+                        if on && timerSec == 0 { timerSec = 20 }
+                    }))
+                    .frame(minHeight: Theme.touch)
+                    .disabled(!game)
+                    if game { TeamGameOptions(classId: cls?.id).padding(.vertical, 8) }
+                    Text((mode == ScanMode.sweep.rawValue
+                         ? "Point the phone at the class and move it slowly across the room. Each card counts after a few clear frames."
+                         : "Put the device on a stand facing the class. A card counts once it's held steady for half a second.")
+                         + (timerSec > 0 ? " When the countdown ends, answers lock." : ""))
+                        .font(.footnote).foregroundStyle(Theme.textFaint).padding(.vertical, 8)
+                }
+                .font(.subheadline)
+                .toggleStyle(.switch)
+                .tint(Theme.accent)
+            }
+        }
+        .padding(.horizontal, 12)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).strokeBorder(Theme.line))
+    }
+
+    private func optionRow<C: View>(_ label: String, @ViewBuilder control: () -> C) -> some View {
+        HStack {
+            Text(label)
+            Spacer(minLength: 8)
+            control().labelsHidden().pickerStyle(.menu).fixedSize()
+        }
+        .frame(minHeight: Theme.touch)
+    }
+
+    private var optionsSummary: String {
+        var parts = [mode == ScanMode.sweep.rawValue ? "Hold and sweep" : "On a stand"]
+        parts.append(timerSec > 0 ? "\(timerSec) s countdown" : "no countdown")
+        if game { parts.append(speedBonus && timerSec > 0 ? "game, fast bonus" : "game") }
+        if shuffleAnswers { parts.append("shuffled") }
+        if showWaiting { parts.append("shows who's left") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func startHint(set: QuestionSet?, rosterCount: Int) -> String {
+        if rosterCount == 0 { return "Add students to this class first, under Courses." }
+        guard let set else { return "Write a quiz for this course first." }
+        if set.questions.isEmpty { return "Add questions to \(set.name) first." }
+        return "A phone's volume button moves to the next step, like a clicker."
+    }
+
+    // MARK: Other cards
+
+    private var emptyHero: some View {
+        Panel(padding: 20) {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionLabel("Next up")
+                Text("Add a course first").font(Theme.displayScaled(24, relativeTo: .title)).foregroundStyle(Theme.text)
+                Text("Under Courses, create a course, paste in your students' names, and add some questions.")
+                    .font(.subheadline).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
+                Button("Try it with sample data") { store.replace(with: .sample()) }
+                    .buttonStyle(PhoneSecondaryButtonStyle())
+            }
+        }
+    }
+
+    private func savedBanner(_ done: Session) -> some View {
+        let answered = done.asked.reduce(0) { $0 + $1.responses.count }
+        let possible = done.asked.reduce(0) { $0 + $1.rosterIds.count }
+        return HStack(spacing: 12) {
+            Image(systemName: "checkmark").font(.body.weight(.bold)).foregroundStyle(.white)
+                .frame(width: 30, height: 30).background(Circle().fill(Theme.right))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Session saved").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                Text("\(done.asked.count) questions · \(answered) of \(possible) possible answers").font(.footnote).foregroundStyle(Theme.textMuted)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.accentSoft))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.accentLine))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The last few sessions, any class: what, when, and how the class did.
+    @ViewBuilder private func recent(_ lib: Library) -> some View {
+        let sessions = lib.sessions.filter { $0.endedAt != nil && !$0.asked.isEmpty }.sorted { $0.startedAt > $1.startedAt }.prefix(4)
+        if !sessions.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionLabel("Recent").padding(.leading, 4)
+                Panel(padding: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(sessions.enumerated()), id: \.element.id) { i, s in
+                            if i > 0 { RowDivider(inset: 16) }
+                            PhoneRow(title: s.setName,
+                                     subtitle: "\(lib.classGroup(s.classId).map(lib.displayName) ?? "Removed class") · \(s.startedAt.formatted(.relative(presentation: .named)))",
+                                     chevron: false) {
+                                SymbolTile(systemImage: s.lessonId != nil ? "rectangle.on.rectangle" : s.game ? "trophy" : "list.bullet.rectangle", size: 34)
+                            } trailing: {
+                                ScoreChip(fraction: Trends.share(of: s))
+                            }
+                            .padding(.horizontal, 16)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The phone camera: connect this iPhone to a Mac or iPad, or pair another iPhone as this device's camera.
+struct PhoneCameraCard: View {
+    @Environment(RemoteCameraHost.self) private var host
+    /// On a phone, being the Mac's camera is the main job: its button comes first.
+    var connectFirst: Bool
+    @State private var showHost = false
+    @AppStorage("accessoryMode") private var accessoryMode = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if connectFirst {
+                Button { accessoryMode = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "camera.viewfinder").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.accent)
+                            .frame(width: 34, height: 34).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Connect to a Mac or iPad").font(.body.weight(.semibold)).foregroundStyle(Theme.text)
+                            Text("Be its camera and clicker. Only card numbers and answers go over Bluetooth.")
+                                .font(.footnote).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.lineStrong)
+                    }
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                RowDivider()
+            }
+            Button { withAnimation(.snappy) { showHost.toggle() } } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "iphone").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.accent)
+                        .frame(width: 34, height: 34).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(hostTitle).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                        Text("Use another iPhone as this device's camera").font(.footnote).foregroundStyle(Theme.textFaint)
+                    }
+                    Spacer(minLength: 4)
+                    Circle().fill(host.isConnected ? Theme.right : Theme.lineStrong).frame(width: 8, height: 8).accessibilityHidden(true)
+                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textFaint)
+                        .rotationEffect(.degrees(showHost ? 180 : 0))
+                }
+                .frame(minHeight: Theme.touch)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if showHost {
+                VStack(alignment: .leading, spacing: 10) {
+                    RemoteCameraPanel(host: host).onAppear { host.start() }
+                    Text("Connected over Bluetooth, the phone is the camera for the device running the session: it sends only card numbers and answers. Courses, quizzes and results also sync both ways, with no server.")
+                        .font(.footnote).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.bottom, 14)
+            }
+        }
+        .padding(.horizontal, 14)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.window))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.line))
+        .onAppear { if host.isConnected { showHost = true } }
+    }
+
+    private var hostTitle: String {
+        switch host.link {
+        case .connected(let name): "\(name) · camera ready"
+        case .reconnecting(let name): "\(name) · reconnecting"
+        case .notPaired: "No phone camera"
+        case .unavailable: "Bluetooth unavailable"
         }
     }
 }
@@ -191,43 +449,6 @@ struct ProjectorHint: View {
         } else {
             Label("To show questions on a TV, turn on Screen Mirroring in Control Center (or plug in an HDMI adapter). DashCards shows the class view there and keeps your controls here.", systemImage: "tv.slash")
         }
-        #endif
-    }
-}
-
-/// Pairing a phone as the camera (on a Mac or iPad), or making this phone the camera.
-struct PhoneCameraSection: View {
-    @Environment(RemoteCameraHost.self) private var host
-    #if os(iOS)
-    @State private var showHost = false
-    @AppStorage("accessoryMode") private var accessoryMode = false
-    #endif
-
-    var body: some View {
-        #if os(macOS)
-        Section {
-            RemoteCameraPanel(host: host)
-        } header: {
-            Text("Camera")
-        } footer: {
-            Text("Without a phone, DashCards uses this Mac's camera.")
-        }
-        #else
-        Section {
-            if UIDevice.current.userInterfaceIdiom == .phone {
-                Button { accessoryMode = true } label: {
-                    Label("Connect to a Mac or iPad", systemImage: "camera.viewfinder")
-                }
-            }
-            DisclosureGroup("Use an iPhone as this device's camera", isExpanded: $showHost) {
-                RemoteCameraPanel(host: host).onAppear { host.start() }
-            }
-        } header: {
-            Text("Phone camera")
-        } footer: {
-            Text("Connected over Bluetooth, the phone is the camera for the device running the session: it sends only card numbers and answers. Courses, quizzes and results also sync both ways, with no server.")
-        }
-        .onAppear { if host.isConnected { showHost = true } }
         #endif
     }
 }

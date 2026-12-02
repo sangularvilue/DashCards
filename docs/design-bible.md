@@ -479,15 +479,37 @@ During a question, the camera card shows "Read so far: 20 cards seen ·
 
 ### iPhone (full app)
 
-The same tokens on top of standard iOS forms and lists, so it still feels
-native:
-- **Tint:** teal everywhere.
-- **Run screen:** the wordmark at the top. On a phone, "Connect to a Mac or
-  iPad" comes first. Start is the teal primary button, named for the quiz
-  ("Start Week 3 review").
-- **Pieces:** card numbers are card chips; quiz answers use letter tiles,
-  with the right one green.
-- **Live session and projector:** the same views as on the Mac.
+The Mac's pieces at phone size: Panel cards on the canvas instead of grey
+grouped forms, so it reads as the same app. (`Design/PhoneKit.swift`.)
+- **Tint:** teal everywhere. Navigation titles are Space Grotesk.
+- **Tab pages** (Run, Courses, Students, History) draw their own header: a
+  Space Grotesk title (30 pt, scales with Dynamic Type) with a muted line
+  under it, and round 44 pt buttons on the right (teal "+" for the one way
+  to add, white "⋯" for the rest). Pushed pages keep a small bar with Back.
+- **Run:** the wordmark at the top, then "Connect to a Mac or iPad" (the
+  phone's other job) with the phone-camera row under it. Then the **Next
+  up** card: the class in big Space Grotesk (tap for every class), the quiz
+  with its first questions, Edit quiz / New quiz, the options folded under
+  one summary line ("Hold and sweep · 20 s countdown · game"), and the teal
+  Start, named for the quiz. Where the class view will show sits under it,
+  then **Recent**: the last sessions, each with the class's share right.
+- **Courses:** a card per course: its name, count pills (classes, students,
+  quizzes, tests, presentations), its classes (student count, card range),
+  quizzes, tests and presentations as rows, "+ Quiz" and "+ Presentation",
+  then "Open a DashCards file…" and "Course settings and tests".
+- **Class page:** the course as a label, the class as the title, "24
+  students · cards 1–24"; action tiles (Take attendance, Check the room,
+  Print cards, Teams, Attendance history, Scan paper tests); the roster as
+  rows with card chips (tap to edit, touch and hold to remove).
+- **Students and History:** rows with card chips, a sparkline (share right
+  per session, teal) and a score chip ("72%", teal on soft teal, never
+  coloured by how good it is). History opens with the class's share right in
+  big Space Grotesk and its trend; most-common-wrong answers are letter tiles.
+- **Live session:** the same view as the Mac's, stacked: a two-line header
+  (mark, class and quiz, End; question pills that scroll, the phone menu),
+  the Answered card first, and the next-step button pinned at the bottom.
+- **Touch:** every row and button is at least 44 pt tall. Text uses text
+  styles, so Dynamic Type works.
 
 ## 8. Words
 

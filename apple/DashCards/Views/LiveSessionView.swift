@@ -13,13 +13,14 @@ struct LiveSessionView: View {
     /// Inside a lesson's presenter view: the lesson has the header and the keyboard.
     var embedded = false
     @State private var picking: Enrollment?
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width > 900
             VStack(spacing: 0) {
                 if !embedded {
-                    header(wide: wide)
+                    if wide { header(wide: wide) } else { compactHeader }
                     Divider().overlay(Theme.line)
                 }
                 ScrollView {
@@ -34,11 +35,26 @@ struct LiveSessionView: View {
                         }
                         .padding(20)
                     } else {
+                        // A phone or a narrow window: the Answered card first, and (outside a lesson) the
+                        // next-step button pinned at the bottom, under the thumb.
                         VStack(spacing: 16) {
                             if !embedded { ProjectorStatus().frame(maxWidth: .infinity, alignment: .leading) }
-                            answeredCard; questionCard; advanceButton; callOnCard; cameraCard; classGrid
+                            answeredCard; questionCard
+                            if embedded { advanceButton }
+                            callOnCard; cameraCard; classGrid
                         }
                             .padding(16)
+                    }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if !wide && !embedded {
+                        VStack(spacing: 0) {
+                            Divider().overlay(Theme.line)
+                            Button(controller.advanceLabel) { controller.advance() }
+                                .buttonStyle(PrimaryButtonStyle(large: true))
+                                .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 6)
+                        }
+                        .background(Theme.window.ignoresSafeArea())
                     }
                 }
             }
@@ -95,6 +111,36 @@ struct LiveSessionView: View {
         .background(Theme.window)
     }
 
+    /// The header on a phone: the mark, the class and quiz, End; then the question pills (they scroll) and the phone menu.
+    private var compactHeader: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                DashCardsMark(size: 26, inverted: colorScheme == .dark)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(controller.config.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(subtitle).font(.caption).foregroundStyle(Theme.textFaint).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Button("End", action: onEnd)
+                    .buttonStyle(PhoneSecondaryButtonStyle(fill: false))
+                    .accessibilityLabel("End session")
+            }
+            HStack(spacing: 8) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        questionPills.padding(.vertical, 2)
+                    }
+                    .onAppear { proxy.scrollTo(controller.index, anchor: .center) }
+                    .onChange(of: controller.index) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
+                }
+                PhoneCameraMenu().fixedSize()
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Theme.window)
+    }
+
     private var subtitle: String {
         var parts = [String]()
         if let g = controller.session.teamGame { parts.append("team game · \(g.rule.name.lowercased())") } else if controller.config.game { parts.append("game on") }
@@ -125,6 +171,7 @@ struct LiveSessionView: View {
                     }
                 }
                 .font(.system(size: 12).monospacedDigit())
+                .id(i)
             }
         }
         .accessibilityElement(children: .combine)
@@ -376,7 +423,8 @@ struct LiveSessionView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("Class").font(.system(size: 16, weight: .bold))
-                Text("Letters appear after you lock. Click a student to enter an answer by hand.")
+                Text(Device.isPhone ? "Letters appear after you lock. Tap a student to enter an answer by hand."
+                                    : "Letters appear after you lock. Click a student to enter an answer by hand.")
                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {

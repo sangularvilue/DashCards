@@ -14,6 +14,12 @@ struct RootView: View {
 
     enum Tab: String, Hashable { case run, courses, students, history, cards }
 
+    init() {
+        #if os(iOS)
+        _ = PhoneAppearance.apply
+        #endif
+    }
+
     var body: some View {
         #if os(macOS)
         HubRootView()

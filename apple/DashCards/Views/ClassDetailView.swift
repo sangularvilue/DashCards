@@ -8,85 +8,73 @@ struct ClassDetailView: View {
     let classId: UUID
     @State private var showAdd = false
     @State private var editing: Enrollment?
-    @State private var confirmDelete = false
+    @State private var removing: Enrollment?
     @State private var showTeams = false
     @State private var checkingRoom = false
     @State private var takingAttendance = false
     @State private var showAttendance = false
     @State private var scanningTests = false
-    @State private var draft: String?
     @State private var action: CourseAction?
 
     var body: some View {
         let lib = store.library
         if let cls = lib.classGroup(classId) {
             let roster = lib.roster(classId)
-            List {
-                Section {
-                    TextField("Class name", text: Binding(get: { draft ?? cls.name }, set: { draft = $0 }))
-                        .onSubmit(saveName)
-                        .onDisappear(perform: saveName)
-                } footer: {
-                    Text("In \(lib.course(cls.courseId)?.name ?? "its course"), which shares its quizzes and tests with its other classes.")
+            let teams = lib.teams(in: classId)
+            PhonePage {
+                PhonePageHeader(title: cls.name, subtitle: subtitle(cls, roster: roster), eyebrow: lib.course(cls.courseId)?.name) {
+                    Menu { ClassMenuItems(classId: classId, action: $action) } label: { RoundIconLabel(systemImage: "ellipsis") }
+                        .plainMenu()
+                        .accessibilityLabel("\(cls.name) options")
                 }
-                Section {
-                    ForEach(roster) { e in
-                        Button { editing = e } label: {
-                            HStack {
-                                CardChip(number: e.card).frame(width: 36, alignment: .leading)
-                                Text(e.name)
-                                if let nick = e.nickname, !nick.isEmpty { Text("“\(nick)”").foregroundStyle(.secondary) }
-                                Spacer()
-                                let others = lib.enrollments(of: e.studentId).filter { $0.classId != classId }.compactMap { lib.classGroup($0.classId) }
-                                if !others.isEmpty {
-                                    Text("also in " + others.map(lib.displayName).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .onDelete { idx in store.update { l in idx.forEach { l.unenroll(roster[$0].id) } } }
-                    Button { showAdd = true } label: { Label("Add students", systemImage: "person.badge.plus") }
+
+                // What a teacher does with a class, as big tiles.
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     if !roster.isEmpty {
-                        Button { takingAttendance = true } label: { Label("Take attendance", systemImage: "person.crop.circle.badge.checkmark") }
-                        Button { checkingRoom = true } label: { Label("Check the room", systemImage: "camera.viewfinder") }
+                        tile("Take attendance", "person.crop.circle.badge.checkmark") { takingAttendance = true }
+                        tile("Check the room", "camera.viewfinder") { checkingRoom = true }
+                        PrintCardsMenu(roster: roster, title: lib.displayName(cls), tile: true)
                     }
-                    Button { showAttendance = true } label: { Label("Attendance history", systemImage: "calendar") }
+                    tile(teams.isEmpty ? "Make teams" : "Teams (\(teams.count))", "person.3") { showTeams = true }
+                    tile("Attendance history", "calendar") { showAttendance = true }
                     if !roster.isEmpty && !lib.tests(in: cls.courseId).isEmpty {
-                        Button { scanningTests = true } label: { Label("Scan paper tests", systemImage: "doc.viewfinder") }
+                        tile("Scan paper tests", "doc.viewfinder") { scanningTests = true }
                     }
-                    Button { showTeams = true } label: {
-                        Label(lib.teams(in: classId).isEmpty ? "Make teams" : "Teams (\(lib.teams(in: classId).count))", systemImage: "person.3")
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        SectionLabel("Roster")
+                        Spacer()
+                        Text("Tap to edit").font(.footnote).foregroundStyle(Theme.textFaint)
                     }
-                } header: {
-                    Text("\(roster.count) students · card number and name")
-                } footer: {
-                    Text("Removing a student keeps their past answers in History.")
+                    .padding(.horizontal, 4)
+                    Panel(padding: 0) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(roster.enumerated()), id: \.element.id) { i, e in
+                                if i > 0 { RowDivider(inset: 58) }
+                                Button { editing = e } label: { studentRow(e, lib: lib, teams: teams) }
+                                    .buttonStyle(PressableStyle())
+                                    .contextMenu {
+                                        Button("Edit…", systemImage: "pencil") { editing = e }
+                                        Button("Remove from class", systemImage: "person.badge.minus", role: .destructive) { removing = e }
+                                    }
+                                    .accessibilityAction(named: "Remove from class") { removing = e }
+                            }
+                            if !roster.isEmpty { RowDivider() }
+                            AddRow(title: "Add students", systemImage: "person.badge.plus") { showAdd = true }
+                                .padding(.horizontal, 14)
+                        }
+                    }
+                    Text("Removing a student keeps their past answers in History. Touch and hold a student to remove them.")
+                        .font(.footnote).foregroundStyle(Theme.textFaint).padding(.horizontal, 4)
                 }
                 if !roster.isEmpty {
-                    Section {
-                        printMenu(roster: roster, title: lib.displayName(cls))
-                    } footer: {
-                        Text("One page per student puts each name under its card, so students can find their own.")
-                    }
-                }
-                Section {
-                    if lib.courses.count > 1 {
-                        Button { action = .moveClass(classId) } label: { Label("Move to another course…", systemImage: "arrow.right.square") }
-                    }
-                    if lib.hasCallOnCounts(classId) {
-                        Button { action = .resetCallOns(classId) } label: { Label("Reset call-on counts…", systemImage: "arrow.counterclockwise") }
-                    }
-                    Button("Delete class", role: .destructive) { confirmDelete = true }
+                    Text("Print cards: one page per student puts each name under its card, so students can find their own.")
+                        .font(.footnote).foregroundStyle(Theme.textFaint).padding(.horizontal, 4)
                 }
             }
-            .navigationTitle(lib.displayName(cls))
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    if !roster.isEmpty { printMenu(roster: roster, title: lib.displayName(cls)) }
-                }
-            }
+            .phonePushedPage()
             .sheet(isPresented: $showAdd) { AddStudentsSheet(classId: classId) }
             .sheet(isPresented: $showTeams) { TeamsEditor(classId: classId) }
             .sheet(isPresented: $checkingRoom) { RoomCheckView(classId: classId) }
@@ -95,24 +83,47 @@ struct ClassDetailView: View {
             .sheet(isPresented: $scanningTests) { TestScanView(courseId: cls.courseId, classId: classId) }
             .sheet(item: $editing) { e in EditEnrollmentSheet(enrollment: e) }
             .courseActions($action)
-            .confirmationDialog("Delete this class and its history?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    dismiss()
-                    store.update { $0.deleteClass(classId) }
+            .confirmationDialog("Remove \(removing?.name ?? "this student") from \(cls.name)?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+                Button("Remove", role: .destructive) {
+                    if let id = removing?.id { store.update { $0.unenroll(id) } }
+                    removing = nil
                 }
-            }
+            } message: { Text("Their past answers stay in History.") }
+        } else {
+            // Deleted (from its ⋯ menu): back to the list.
+            Color.clear.onAppear { dismiss() }
         }
     }
 
-    private func printMenu(roster: [Enrollment], title: String) -> some View {
-        PrintCardsMenu(roster: roster, title: title)
+    private func subtitle(_ cls: ClassGroup, roster: [Enrollment]) -> String {
+        let cards = roster.map(\.card)
+        var parts = ["\(roster.count) student\(roster.count == 1 ? "" : "s")"]
+        if let lo = cards.min(), let hi = cards.max() { parts.append(lo == hi ? "card \(lo)" : "cards \(lo)–\(hi)") }
+        return parts.joined(separator: " · ")
     }
 
-    /// Saves the name typed, unless it's empty (then the old name stays).
-    private func saveName() {
-        guard let draft else { return }
-        if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { store.update { try $0.renameClass(classId, to: draft) } }
-        self.draft = nil
+    private func tile(_ title: String, _ systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { ActionTile(title: title, systemImage: systemImage) }.buttonStyle(PressableStyle())
+    }
+
+    private func studentRow(_ e: Enrollment, lib: Library, teams: [Team]) -> some View {
+        let others = lib.enrollments(of: e.studentId).filter { $0.classId != classId }.compactMap { lib.classGroup($0.classId) }
+        var details = [String]()
+        if let nick = e.nickname, !nick.isEmpty { details.append("“\(nick)”") }
+        if let team = teams.first(where: { $0.id == e.teamId }) { details.append(team.name) }
+        if !others.isEmpty { details.append("also in " + others.map(lib.displayName).joined(separator: ", ")) }
+        return HStack(spacing: 12) {
+            CardChip(number: e.card).frame(width: 32, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(e.name).font(.body.weight(.medium)).foregroundStyle(Theme.text)
+                if !details.isEmpty { Text(details.joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.textFaint).lineLimit(2) }
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.lineStrong).accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 9)
+        .frame(minHeight: Theme.touch + 6)
+        .contentShape(Rectangle())
     }
 }
 
@@ -120,8 +131,14 @@ struct ClassDetailView: View {
 struct PrintCardsMenu: View {
     let roster: [Enrollment]
     let title: String
+    /// The phone's class page: an action tile.
+    var tile = false
 
     var body: some View {
+        if tile { menu.buttonStyle(PressableStyle()) } else { menu }
+    }
+
+    private var menu: some View {
         // A click prints one student per page; the menu has the smaller size and Save PDF.
         Menu {
             Section("One student per page (8 in)") {
@@ -132,7 +149,9 @@ struct PrintCardsMenu: View {
                 Button("Print…", systemImage: "printer") { printCards(.standard) }
                 saveButton(.standard)
             }
-        } label: { Label("Print cards", systemImage: "printer") } primaryAction: { printCards(.large) }
+        } label: {
+            if tile { ActionTile(title: "Print cards", systemImage: "printer") } else { Label("Print cards", systemImage: "printer") }
+        } primaryAction: { printCards(.large) }
         .disabled(roster.isEmpty)
     }
 
