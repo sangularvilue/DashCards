@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import UniformTypeIdentifiers
 import DashCardsCore
@@ -155,7 +156,18 @@ enum DeckImporter {
         // Notes are a bonus: a failure here doesn't stop the import.
         let outline = (try? await download(GoogleSlidesLink.exportURL(deckId: id, format: "pptx"), format: "pptx")).flatMap { try? PPTXOutline.read($0) }
         let pdfDeck = try PDFDeck(data: pdfData)
-        let name = pdfDeck.titles().first.flatMap { $0 } ?? "Google Slides deck"
+        // Google puts the deck's own name in the PDF's title; the first slide's first line is the fallback.
+        let docTitle = CGPDFDocument(CGDataProvider(data: pdfData as CFData)!)?.info.flatMap { info -> String? in
+            var raw: CGPDFStringRef?
+            guard CGPDFDictionaryGetString(info, "Title", &raw), let raw, let t = CGPDFStringCopyTextString(raw) as String? else { return nil }
+            var trimmed = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Decks uploaded to Drive keep their file name ("01. Intro.ppt"): drop the extension.
+            for ext in [".pptx", ".ppt", ".key", ".pdf", ".odp"] where trimmed.lowercased().hasSuffix(ext) {
+                trimmed = String(trimmed.dropLast(ext.count)).trimmingCharacters(in: .whitespaces)
+            }
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        let name = docTitle ?? outline?.slides.first?.title ?? pdfDeck.titles().first.flatMap { $0 } ?? "Google Slides deck"
         return try pdf(pdfData, name: name, lessonId: lessonId, kind: .google, outline: outline)
     }
 
