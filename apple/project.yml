@@ -45,6 +45,13 @@ targets:
         NSCameraUsageDescription: DashCards uses the camera to read students' answer cards. Video never leaves this device.
         NSBluetoothAlwaysUsageDescription: DashCards uses Bluetooth to send card answers between your phone and your Mac or iPad. Only card numbers and answers are sent.
         UILaunchScreen: {}
+        # Complete backups (library, scans and slides): a streamed archive, not JSON.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: xyz.grannis.dashcards.backup
+            UTTypeDescription: DashCards Backup
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [dashcardsbackup]
         CFBundleURLTypes:
           - CFBundleURLName: xyz.grannis.dashcards.pair
             CFBundleURLSchemes: [dashcards]

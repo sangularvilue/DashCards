@@ -85,6 +85,15 @@ final class SlideStore: @unchecked Sendable {
         }
     }
 
+    /// Forget drawn and opened pictures (a restore may have replaced the files).
+    func forgetPictures() {
+        lock.withLock {
+            decks.removeAll()
+            rasters.removeAll()
+        }
+        cache.removeAllObjects()
+    }
+
     func deleteLesson(_ lessonId: UUID) {
         try? FileManager.default.removeItem(at: lessonFolder(lessonId))
     }

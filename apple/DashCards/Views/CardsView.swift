@@ -61,7 +61,7 @@ struct CardsView: View {
                     Button { savingBackup = true } label: { Label("Save a backup…", systemImage: "lock.doc") }
                     Button { importing = true } label: { Label("Restore or import a backup…", systemImage: "arrow.counterclockwise") }
                 } header: { Text("Backup") } footer: {
-                    Text("Your classes, quizzes and results live on your own devices. Lock a backup with a passphrase and it's safe to keep in iCloud Drive, Google Drive or email: without the passphrase nobody, including you, can open it. Also in the DashCards menu.")
+                    Text("Your classes, quizzes, results, scanned answers and slides live on your own devices. A backup holds all of them. Lock it with a passphrase and it's safe to keep in iCloud Drive, Google Drive or email: without the passphrase nobody, including you, can open it. Also in the DashCards menu.")
                 }
             }
             .formStyle(.grouped)
@@ -100,15 +100,15 @@ struct CardThumbnail: View {
 }
 
 struct LockedFile: Identifiable {
-    let data: Data
-    var id: Int { data.hashValue }
+    let url: URL
+    var id: URL { url }
 }
 
 /// Ask for the passphrase of an encrypted backup.
 struct UnlockBackupSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let data: Data
-    let onOpen: (Library) -> Void
+    let file: URL
+    let onOpen: (BackupArchive) -> Void
     @State private var pass = ""
     @State private var error: String?
     @State private var working = false
@@ -133,11 +133,11 @@ struct UnlockBackupSheet: View {
 
     private func open() {
         working = true
-        let data = self.data, pass = self.pass
+        let file = self.file, pass = self.pass
         Task.detached {
             do {
-                let lib = try Backup.open(data, passphrase: pass)
-                await MainActor.run { working = false; onOpen(lib) }
+                let archive = try Backup.read(at: file, passphrase: pass)
+                await MainActor.run { working = false; onOpen(archive) }
             } catch {
                 await MainActor.run { self.error = error.localizedDescription; working = false }
             }

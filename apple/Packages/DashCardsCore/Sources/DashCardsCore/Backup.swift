@@ -6,8 +6,10 @@
 //     "kdf": { "name": "PBKDF2", "hash": "SHA-256", "iterations": 310000, "salt": "…" },
 //     "iv": "…", "data": "…" }       // data = ciphertext followed by the 16-byte tag
 //
-// Version 2 holds this app's library. Unencrypted library files (older
-// backups) still open without a passphrase.
+// Version 2 holds this app's library. Version 3 (BackupArchive.swift) holds the
+// library and the scan and slide files beside it, streamed in sealed chunks.
+// Unencrypted library files (older backups, and plain backups without files)
+// still open without a passphrase.
 
 import CommonCrypto
 import CryptoKit
@@ -17,12 +19,14 @@ public enum BackupError: LocalizedError, Equatable {
     case wrongPassphrase
     case notABackup
     case tooShort
+    case damaged
 
     public var errorDescription: String? {
         switch self {
         case .wrongPassphrase: "That passphrase doesn't open this backup."
         case .notABackup: "That file isn't a DashCards backup."
         case .tooShort: "Use at least 8 characters."
+        case .damaged: "This backup is damaged or incomplete, so it can't be restored."
         }
     }
 }
@@ -63,11 +67,14 @@ public enum Backup {
 
     /// Does this file need a passphrase?
     public static func isEncrypted(_ data: Data) -> Bool {
-        (try? JSONDecoder().decode(Envelope.self, from: data))?.format == "dashcards-backup"
+        if let (h, _) = v3Header(data.prefix(64 << 10)) { return h.encrypted }
+        return (try? JSONDecoder().decode(Envelope.self, from: data))?.format == "dashcards-backup"
     }
 
-    /// Open a backup: encrypted (needs the passphrase) or an older unencrypted library file.
+    /// Open a backup's library: encrypted (needs the passphrase) or an older unencrypted library file.
+    /// For version 3 files on disk, `read(at:passphrase:)` streams and brings the files too.
     public static func open(_ data: Data, passphrase: String?) throws -> Library {
+        if let lib = try openV3(data, passphrase: passphrase) { return lib }
         guard let env = try? JSONDecoder().decode(Envelope.self, from: data), env.format == "dashcards-backup" else {
             if let lib = try? Library.decode(data) { return lib }
             throw BackupError.notABackup
