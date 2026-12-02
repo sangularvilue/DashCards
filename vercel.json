@@ -1,3 +1,9 @@
 {
-  "cleanUrls": true
+  "cleanUrls": true,
+  "git": {
+    "deploymentEnabled": {
+      "ios-v1": false
+    }
+  },
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- index.html privacy.html support.html modules.html src public modules scripts package.json package-lock.json vite.config.ts vercel.json"
 }

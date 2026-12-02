@@ -1,0 +1,11 @@
+# Only the website goes to Vercel (it builds from source: npm run build).
+apple
+content
+study
+docs
+dist
+node_modules
+.claude
+.github
+.env.local
+test
