@@ -206,6 +206,10 @@ public struct ItemResponse: Codable, Hashable, Sendable {
     public var comment: String?
     /// Marked for a second look.
     public var flagged = false
+    /// The written answer as text: read from the handwriting, then corrected by the teacher if it misread.
+    public var transcript: String?
+    /// The teacher's marks on the transcript, like comments in a shared document.
+    public var notes: [AnswerNote]?
     /// Given full marks because the handwriting clearly read as an accepted answer (never set for a wrong mark).
     /// Cleared when the teacher changes the score or the page is scanned again.
     public var autoGraded: Bool?
@@ -215,6 +219,39 @@ public struct ItemResponse: Codable, Hashable, Sendable {
         self.needsReview = needsReview
         self.image = image
         self.points = points
+    }
+}
+
+/// A mark on part of a written answer's transcript: a comment on it, or a correction of it.
+/// Ranges are in UTF-16 offsets into `ItemResponse.transcript` (what NSRange and text views use).
+public struct AnswerNote: Codable, Hashable, Identifiable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        /// A remark about the selected words.
+        case comment
+        /// The selected words should read `text` instead (an empty `text` means "delete this").
+        case correction
+    }
+    public var id = UUID()
+    public var kind: Kind
+    public var location: Int
+    public var length: Int
+    public var text: String
+
+    public init(id: UUID = UUID(), kind: Kind, location: Int, length: Int, text: String) {
+        self.id = id
+        self.kind = kind
+        self.location = location
+        self.length = length
+        self.text = text
+    }
+
+    /// The marked words in a transcript (empty if the range no longer fits it).
+    public func quote(in transcript: String) -> String {
+        let u = transcript.utf16
+        guard location >= 0, length >= 0, location + length <= u.count,
+              let a = u.index(u.startIndex, offsetBy: location, limitedBy: u.endIndex),
+              let b = u.index(a, offsetBy: length, limitedBy: u.endIndex) else { return "" }
+        return String(transcript[a..<b])
     }
 }
 
