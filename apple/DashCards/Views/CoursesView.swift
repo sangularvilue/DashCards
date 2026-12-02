@@ -21,78 +21,35 @@ struct CoursesView: View {
     var body: some View {
         let lib = store.library
         NavigationStack(path: $path) {
-            List {
-                ForEach(lib.courses.sorted { $0.createdAt < $1.createdAt }) { course in
-                    Section {
-                        ForEach(lib.classes(in: course.id)) { cls in
-                            NavigationLink(value: Route.classGroup(cls.id)) {
-                                LabeledContent(cls.name, value: "\(lib.roster(cls.id).count) students")
-                            }
-                            .contextMenu { ClassMenuItems(classId: cls.id, action: $action) }
-                        }
-                        Button { action = .addClass(course.id) } label: {
-                            Label("Add a class", systemImage: "plus").font(.subheadline).foregroundStyle(Theme.textFaint)
-                        }
-                        ForEach(lib.questionSets(in: course.id)) { set in
-                            NavigationLink(value: Route.questionSet(set.id)) {
-                                LabeledContent {
-                                    Text("\(set.questions.count) questions")
-                                } label: {
-                                    Label(set.name, systemImage: "list.bullet.rectangle")
-                                }
-                            }
-                            .contextMenu { Button { sharing = .quiz(set.id) } label: { Label("Share…", systemImage: "square.and.arrow.up") } }
-                        }
-                        ForEach(lib.tests(in: course.id)) { test in
-                            NavigationLink(value: Route.test(test.id)) {
-                                LabeledContent {
-                                    Text("\(test.items.count) questions")
-                                } label: {
-                                    Label(test.displayName, systemImage: "doc.text")
-                                }
-                            }
-                            .contextMenu { Button { sharing = .test(test.id) } label: { Label("Share…", systemImage: "square.and.arrow.up") } }
-                        }
-                        ForEach(lib.lessons(in: course.id)) { lesson in
-                            NavigationLink(value: Route.lesson(lesson.id)) {
-                                LabeledContent {
-                                    Text("\(lesson.slideCount) slides")
-                                } label: {
-                                    Label(lesson.name, systemImage: "rectangle.on.rectangle")
-                                }
-                            }
-                            .contextMenu { Button { sharing = .presentation(lesson.id) } label: { Label("Share…", systemImage: "square.and.arrow.up") } }
-                        }
-                        Button { newQuizFor = course.id } label: { Label("New quiz", systemImage: "plus") }
-                        Button { newLessonFor = course.id } label: { Label("New presentation", systemImage: "plus") }
-                        OpenSharedFileButton(courseId: course.id)
-                        NavigationLink(value: Route.course(course.id)) {
-                            Label("Course settings and classes", systemImage: "gearshape")
-                        }
-                    } header: {
-                        HStack {
-                            Text(course.name).font(.headline)
-                            Spacer()
-                            Menu { CourseMenuItems(courseId: course.id, action: $action) } label: {
-                                Image(systemName: "ellipsis.circle").font(.body)
-                            }
-                            .accessibilityLabel("\(course.name) options")
-                        }
+            PhonePage {
+                PhonePageHeader(title: "Courses", subtitle: lib.courses.isEmpty ? nil : summary(lib)) {
+                    HStack(spacing: 8) {
+                        Menu {
+                            Button { path.append(ModulesPage()) } label: { Label("Browse modules", systemImage: "square.grid.2x2") }
+                        } label: { RoundIconLabel(systemImage: "ellipsis") }
+                        .plainMenu()
+                        .accessibilityLabel("More")
+                        Button { showNew = true } label: { RoundIconLabel(systemImage: "plus", prominent: true) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("New course")
                     }
                 }
-            }
-            .overlay {
                 if lib.courses.isEmpty {
-                    ContentUnavailableView {
-                        Label("No courses yet", systemImage: "books.vertical")
-                    } description: {
-                        Text("A course (like Latin II) holds your quizzes. Each class period of it has its own roster.")
-                    } actions: {
-                        Button("New course") { showNew = true }.buttonStyle(.borderedProminent)
-                        Button("Try it with sample data") { store.replace(with: .sample()) }
+                    Panel(padding: 20) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("No courses yet").font(Theme.displayScaled(24, relativeTo: .title)).foregroundStyle(Theme.text)
+                            Text("A course (like Latin II) holds your quizzes. Each class period of it has its own roster.")
+                                .font(.subheadline).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
+                            Button("New course") { showNew = true }.buttonStyle(PrimaryButtonStyle())
+                            Button("Try it with sample data") { store.replace(with: .sample()) }.buttonStyle(PhoneSecondaryButtonStyle())
+                        }
                     }
                 }
+                ForEach(lib.courses.sorted { $0.createdAt < $1.createdAt }) { course in
+                    courseCard(course, lib)
+                }
             }
+            .phoneRootPage()
             .navigationTitle("Courses")
             .navigationDestination(for: Route.self) { route in
                 switch route {
@@ -103,14 +60,7 @@ struct CoursesView: View {
                 case .lesson(let id): LessonEditorView(lessonId: id)
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { showNew = true } label: { Label("New course", systemImage: "plus") }
-                }
-                ToolbarItem(placement: .secondaryAction) {
-                    NavigationLink { ModulesView() } label: { Label("Browse modules", systemImage: "square.grid.2x2") }
-                }
-            }
+            .navigationDestination(for: ModulesPage.self) { _ in ModulesView() }
             .sheet(isPresented: $showNew) { NewCourseSheet() }
             .courseActions($action)
             .sheet(item: $newQuizFor) { courseId in
@@ -126,6 +76,148 @@ struct CoursesView: View {
                 AppNavigator.shared.lessonToOpen = nil
             }
         }
+    }
+
+    /// Browse modules, pushed from the ⋯ menu.
+    private struct ModulesPage: Hashable {}
+
+    private func summary(_ lib: Library) -> String {
+        let n = lib.courses.count, c = lib.classes.count
+        return "\(n) course\(n == 1 ? "" : "s") · \(c) class\(c == 1 ? "" : "es") · \(lib.students.count) students"
+    }
+
+    /// A course: its name and counts, its classes, then its quizzes, tests and presentations.
+    private func courseCard(_ course: Course, _ lib: Library) -> some View {
+        let classes = lib.classes(in: course.id)
+        let sets = lib.questionSets(in: course.id)
+        let tests = lib.tests(in: course.id)
+        let lessons = lib.lessons(in: course.id)
+        let students = Set(classes.flatMap { lib.roster($0.id).map(\.studentId) }).count
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(course.name).font(Theme.displayScaled(22, relativeTo: .title2)).tracking(-0.4).foregroundStyle(Theme.text)
+                        .accessibilityAddTraits(.isHeader)
+                    FlowLayout(spacing: 6) {
+                        CountPill(count: classes.count, noun: "class", plural: "classes")
+                        CountPill(count: students, noun: "student")
+                        CountPill(count: sets.count, noun: "quiz", plural: "quizzes")
+                        CountPill(count: tests.count, noun: "test")
+                        CountPill(count: lessons.count, noun: "presentation")
+                    }
+                }
+                Spacer(minLength: 4)
+                Menu { CourseMenuItems(courseId: course.id, action: $action) } label: {
+                    Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(Theme.textMuted)
+                        .frame(width: Theme.touch, height: Theme.touch).contentShape(Rectangle())
+                }
+                .plainMenu()
+                .accessibilityLabel("\(course.name) options")
+                .padding(.top, -8).padding(.trailing, -10)
+            }
+            .padding(.bottom, 12)
+
+            group("Classes") {
+                ForEach(classes) { cls in
+                    let roster = lib.roster(cls.id)
+                    NavigationLink(value: Route.classGroup(cls.id)) {
+                        PhoneRow(title: cls.name, subtitle: cardRange(roster)) {
+                            SymbolTile(systemImage: "person.3", size: 34)
+                        } trailing: {
+                            Text("\(roster.count)").font(Theme.displayScaled(17, relativeTo: .body)).monospacedDigit().foregroundStyle(Theme.textMuted)
+                        }
+                    }
+                    .buttonStyle(PressableStyle())
+                    .contextMenu { ClassMenuItems(classId: cls.id, action: $action) }
+                    RowDivider(inset: 46)
+                }
+                AddRow(title: "Add a class") { action = .addClass(course.id) }
+            }
+            if !sets.isEmpty {
+                group("Quizzes") {
+                    ForEach(Array(sets.enumerated()), id: \.element.id) { i, set in
+                        if i > 0 { RowDivider(inset: 46) }
+                        NavigationLink(value: Route.questionSet(set.id)) {
+                            PhoneRow(title: set.name, subtitle: "\(set.questions.count) question\(set.questions.count == 1 ? "" : "s")") {
+                                SymbolTile(systemImage: "list.bullet.rectangle", size: 34)
+                            } trailing: { EmptyView() }
+                        }
+                        .buttonStyle(PressableStyle())
+                        .contextMenu { Button { sharing = .quiz(set.id) } label: { Label("Share…", systemImage: "square.and.arrow.up") } }
+                    }
+                }
+            }
+            if !tests.isEmpty {
+                group("Tests") {
+                    ForEach(Array(tests.enumerated()), id: \.element.id) { i, test in
+                        if i > 0 { RowDivider(inset: 46) }
+                        NavigationLink(value: Route.test(test.id)) {
+                            PhoneRow(title: test.displayName, subtitle: "\(test.items.count) question\(test.items.count == 1 ? "" : "s")") {
+                                SymbolTile(systemImage: "doc.text", size: 34)
+                            } trailing: { EmptyView() }
+                        }
+                        .buttonStyle(PressableStyle())
+                        .contextMenu { Button { sharing = .test(test.id) } label: { Label("Share…", systemImage: "square.and.arrow.up") } }
+                    }
+                }
+            }
+            if !lessons.isEmpty {
+                group("Presentations") {
+                    ForEach(Array(lessons.enumerated()), id: \.element.id) { i, lesson in
+                        if i > 0 { RowDivider(inset: 46) }
+                        NavigationLink(value: Route.lesson(lesson.id)) {
+                            PhoneRow(title: lesson.name, subtitle: "\(lesson.slideCount) slide\(lesson.slideCount == 1 ? "" : "s")") {
+                                SymbolTile(systemImage: "rectangle.on.rectangle", size: 34)
+                            } trailing: { EmptyView() }
+                        }
+                        .buttonStyle(PressableStyle())
+                        .contextMenu { Button { sharing = .presentation(lesson.id) } label: { Label("Share…", systemImage: "square.and.arrow.up") } }
+                    }
+                }
+            }
+
+            HStack(spacing: 10) {
+                Button { newQuizFor = course.id } label: { Label("Quiz", systemImage: "plus") }
+                    .buttonStyle(PhoneSecondaryButtonStyle())
+                    .accessibilityLabel("New quiz")
+                Button { newLessonFor = course.id } label: { Label("Presentation", systemImage: "plus") }
+                    .buttonStyle(PhoneSecondaryButtonStyle())
+                    .accessibilityLabel("New presentation")
+            }
+            .padding(.top, 14)
+            VStack(spacing: 0) {
+                OpenSharedFileButton(courseId: course.id)
+                    .buttonStyle(.plain)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.accentText)
+                    .frame(maxWidth: .infinity, minHeight: Theme.touch, alignment: .leading)
+                RowDivider()
+                NavigationLink(value: Route.course(course.id)) {
+                    PhoneRow(title: "Course settings and tests", chevron: true) {
+                        Image(systemName: "gearshape").font(.body).foregroundStyle(Theme.textMuted).frame(width: 20)
+                    } trailing: { EmptyView() }
+                }
+                .buttonStyle(PressableStyle())
+            }
+            .padding(.top, 6)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).fill(Theme.window))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).strokeBorder(Theme.line))
+        .contextMenu { CourseMenuItems(courseId: course.id, action: $action) }
+    }
+
+    private func group<C: View>(_ title: String, @ViewBuilder rows: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionLabel(title).padding(.top, 10).padding(.bottom, 2)
+            rows()
+        }
+    }
+
+    private func cardRange(_ roster: [Enrollment]) -> String {
+        let cards = roster.map(\.card)
+        guard let lo = cards.min(), let hi = cards.max() else { return "No students yet" }
+        return lo == hi ? "Card \(lo)" : "Cards \(lo)–\(hi)"
     }
 }
 
@@ -184,6 +276,7 @@ struct CourseDetailView: View {
                 }
             }
             .formStyle(.grouped)
+            .phoneFormStyle()
             .navigationTitle(course.name)
             .sheet(isPresented: $showAddClass) { AddClassSheet(courseId: courseId) }
             .courseActions($action)

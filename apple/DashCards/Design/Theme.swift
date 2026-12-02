@@ -108,9 +108,11 @@ struct DashCardsMark: View {
 
 struct Wordmark: View {
     var size: CGFloat = 18
+    /// On dark, the mark is a white card with ink bars (design bible §2).
+    @Environment(\.colorScheme) private var colorScheme
     var body: some View {
         HStack(spacing: size * 0.45) {
-            DashCardsMark(size: size * 1.4)
+            DashCardsMark(size: size * 1.4, inverted: colorScheme == .dark)
             Text("DashCards").font(Theme.display(size)).tracking(-0.02 * size).foregroundStyle(Theme.text)
         }
         .accessibilityElement(children: .ignore)

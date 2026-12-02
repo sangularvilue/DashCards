@@ -13,6 +13,187 @@ struct StudentsView: View {
     @State private var showHouses = false
 
     var body: some View {
+        if Device.isPhone { phoneBody } else { listBody }
+    }
+
+    // MARK: iPhone
+
+    /// The phone: Panel cards per class on the canvas, each student with their score and a sparkline.
+    private var phoneBody: some View {
+        let lib = store.library
+        let students = lib.students
+            .filter { search.isEmpty || ([$0.name] + lib.enrollments(of: $0.id).map(\.name)).contains { $0.localizedCaseInsensitiveContains(search) } }
+            .sorted { NameOrder.precedes($0.name, $1.name) }
+        let owner = Dictionary(lib.enrollments.map { ($0.id, $0.studentId) }, uniquingKeysWith: { a, _ in a })
+        let trends = Trends.perSession(lib.sessions) { owner[$0] }
+        return NavigationStack {
+            PhonePage(spacing: 16) {
+                PhonePageHeader(title: merging ? "Pick two to merge" : "Students",
+                                subtitle: merging ? "\(selection.count) of 2 picked" : "\(students.count) student\(students.count == 1 ? "" : "s"), by surname") {
+                    if !merging {
+                        Menu {
+                            Button("Merge…", systemImage: "arrow.triangle.merge") { merging = true }.disabled(lib.students.count < 2)
+                            Button("Houses…", systemImage: "house") { showHouses = true }
+                        } label: { RoundIconLabel(systemImage: "ellipsis") }
+                        .plainMenu()
+                        .accessibilityLabel("More")
+                    }
+                }
+                if lib.students.isEmpty {
+                    Panel(padding: 20) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("No students yet").font(Theme.displayScaled(22, relativeTo: .title2)).foregroundStyle(Theme.text)
+                            Text("Add students to a class under Courses.").font(.subheadline).foregroundStyle(Theme.textMuted)
+                        }
+                    }
+                } else {
+                    PhoneSearchField(prompt: "Search students", text: $search)
+                    Picker("Show", selection: $order) {
+                        ForEach(Order.allCases, id: \.self) { Text($0.title) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+                if merging {
+                    Text("Pick two entries that are the same person (for example Will Thomas in Latin II and William C. Thomas in Greek I). Each class keeps its own name and card.")
+                        .font(.footnote).foregroundStyle(Theme.textFaint).padding(.horizontal, 4)
+                }
+                ForEach(groups(students, lib), id: \.id) { group in
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let title = group.title {
+                            HStack {
+                                SectionLabel(title)
+                                Spacer()
+                                Text("\(group.students.count)").font(.footnote.monospacedDigit()).foregroundStyle(Theme.textFaint)
+                            }
+                            .padding(.horizontal, 4)
+                        }
+                        Panel(padding: 0) {
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(group.students.enumerated()), id: \.element.id) { i, s in
+                                    if i > 0 { RowDivider(inset: group.classId == nil ? 14 : 58) }
+                                    phoneRow(s, lib, group: group, trend: trends[s.id] ?? [])
+                                }
+                            }
+                        }
+                    }
+                }
+                if !lib.merges.isEmpty && !merging {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionLabel("Recent merges").padding(.horizontal, 4)
+                        Panel(padding: 0) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(lib.merges.suffix(5).reversed().enumerated()), id: \.element.id) { i, m in
+                                    if i > 0 { RowDivider(inset: 14) }
+                                    HStack {
+                                        Text("\(m.removed.name) → \(lib.student(m.kept)?.name ?? "?")").font(.subheadline)
+                                        Spacer()
+                                        Button("Undo") { store.update { $0.undoMerge(m.id) } }
+                                            .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accentText)
+                                            .frame(minHeight: Theme.touch)
+                                    }
+                                    .padding(.horizontal, 14)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if merging {
+                    HStack(spacing: 10) {
+                        Button("Cancel") { merging = false; selection = [] }.buttonStyle(PhoneSecondaryButtonStyle())
+                        Button("Merge") { mergePair = lib.students.filter { selection.contains($0.id) } }
+                            .buttonStyle(PrimaryButtonStyle())
+                            .disabled(selection.count != 2)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Theme.window.ignoresSafeArea())
+                }
+            }
+            .phoneRootPage()
+            .navigationTitle("Students")
+            .navigationDestination(for: UUID.self) { StudentHistoryView(studentId: $0) }
+            .sheet(isPresented: $showHouses) { HousesEditor() }
+            .modifier(mergeDialog(lib))
+        }
+    }
+
+    @ViewBuilder private func phoneRow(_ s: Student, _ lib: Library, group: ClassSection, trend: [Double]) -> some View {
+        let card = group.classId.flatMap { c in lib.roster(c).first { $0.studentId == s.id }?.card }
+        let row = HStack(spacing: 12) {
+            if merging {
+                Image(systemName: selection.contains(s.id) ? "checkmark.circle.fill" : "circle")
+                    .font(.title3).foregroundStyle(selection.contains(s.id) ? Theme.accent : Theme.lineStrong)
+            }
+            if let card { CardChip(number: card).frame(width: 32, alignment: .leading) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(s.name).font(.body.weight(.medium)).foregroundStyle(Theme.text)
+                let line = phoneDetail(s, lib, in: group.classId)
+                if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(Theme.textFaint).lineLimit(2) }
+            }
+            Spacer(minLength: 4)
+            if !merging && !trend.isEmpty {
+                Sparkline(values: trend.suffix(8).map { $0 }, width: 44, height: 18)
+                ScoreChip(fraction: trend.reduce(0, +) / Double(trend.count))
+            }
+            if !merging {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.lineStrong).accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 9)
+        .frame(minHeight: Theme.touch + 6)
+        .contentShape(Rectangle())
+        if merging {
+            Button {
+                if selection.contains(s.id) { selection.remove(s.id) } else if selection.count < 2 { selection.insert(s.id) }
+            } label: { row }
+            .buttonStyle(PressableStyle())
+            .accessibilityAddTraits(selection.contains(s.id) ? .isSelected : [])
+        } else {
+            NavigationLink(value: s.id) { row }.buttonStyle(PressableStyle())
+        }
+    }
+
+    /// Under a class: "as Bill · also in Greek I · 4th Period". In the A–Z list: each class, on one line.
+    private func phoneDetail(_ s: Student, _ lib: Library, in classId: UUID?) -> String {
+        let all = lib.enrollments(of: s.id).compactMap { e in lib.classGroup(e.classId).map { (e: e, c: $0) } }
+        if let classId, let here = all.first(where: { $0.c.id == classId }) {
+            var parts = [String]()
+            if here.e.name != s.name { parts.append("as \(here.e.name)") }
+            let others = all.filter { $0.c.id != classId }
+            if !others.isEmpty { parts.append("also in " + others.map { lib.displayName($0.c) }.joined(separator: ", ")) }
+            return parts.joined(separator: " · ")
+        }
+        return all.map { "\(lib.displayName($0.c)), card \($0.e.card)" }.joined(separator: " · ")
+    }
+
+    private func mergeDialog(_ lib: Library) -> MergeDialog {
+        MergeDialog(mergePair: $mergePair) { keep, remove in
+            store.update { try $0.mergeStudents(keep: keep.id, remove: remove.id) }
+            selection = []
+            mergePair = []
+            merging = false
+        }
+    }
+
+    private struct MergeDialog: ViewModifier {
+        @Binding var mergePair: [Student]
+        let merge: (Student, Student) -> Void
+        func body(content: Content) -> some View {
+            content.confirmationDialog("Which name should they go by?", isPresented: Binding(get: { mergePair.count == 2 }, set: { if !$0 { mergePair = [] } }), titleVisibility: .visible) {
+                ForEach(mergePair) { keep in
+                    Button("Keep “\(keep.name)”") { merge(keep, mergePair.first { $0.id != keep.id }!) }
+                }
+            } message: {
+                Text("Their classes and history come together as one student. You can undo this.")
+            }
+        }
+    }
+
+    // MARK: Mac and iPad
+
+    @ViewBuilder private var listBody: some View {
         let lib = store.library
         let students = lib.students
             .filter { search.isEmpty || ([$0.name] + lib.enrollments(of: $0.id).map(\.name)).contains { $0.localizedCaseInsensitiveContains(search) } }
@@ -207,6 +388,27 @@ struct StudentHistoryView: View {
             let keyed = rows.filter { $0.question.countsTowardScores }
             let right = keyed.filter { $0.response.answer == $0.question.correct }.count
             List {
+                if !keyed.isEmpty {
+                    Section {
+                        let trend = Trends.perSession(lib.sessions) { mine.contains($0) ? studentId : nil }[studentId] ?? []
+                        HStack(alignment: .center, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text("\(Int((100 * Double(right) / Double(keyed.count)).rounded()))%")
+                                    .font(Theme.displayScaled(44, relativeTo: .largeTitle)).monospacedDigit().foregroundStyle(Theme.text)
+                                Text("\(right) of \(keyed.count) right").font(.subheadline).foregroundStyle(Theme.textFaint)
+                            }
+                            Spacer(minLength: 8)
+                            if trend.count > 1 {
+                                VStack(alignment: .trailing, spacing: 4) {
+                                    Sparkline(values: trend, width: 120, height: 40)
+                                    Text("last \(trend.count) sessions").font(.caption).foregroundStyle(Theme.textFaint)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 6)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
                 Section {
                     TextField("Name", text: Binding(get: { student.name }, set: { v in store.update { l in
                         if let i = l.students.firstIndex(where: { $0.id == studentId }) { l.students[i].name = v }
@@ -265,6 +467,7 @@ struct StudentHistoryView: View {
                 } header: { Text("Answers, newest first") }
             }
             .navigationTitle(student.name)
+            .onPhone { $0.phoneFormStyle() }
         } else {
             ContentUnavailableView("Student removed", systemImage: "person.slash")
         }

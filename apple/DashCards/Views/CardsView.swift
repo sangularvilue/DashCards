@@ -65,6 +65,7 @@ struct CardsView: View {
                 }
             }
             .formStyle(.grouped)
+            .onPhone { $0.phoneFormStyle() }
             .navigationTitle("Cards & backup")
             .alert("One card per student", isPresented: Binding(get: { unifyResult != nil }, set: { if !$0 { unifyResult = nil } })) {
                 Button("OK") { unifyResult = nil }
