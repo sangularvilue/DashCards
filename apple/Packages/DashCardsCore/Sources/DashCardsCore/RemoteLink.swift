@@ -68,6 +68,9 @@ public enum CameraMessage: Equatable, Sendable {
     case frame(reads: [CardRead], fps: Int)
     /// The teacher pressed a button on the phone.
     case control(RemoteControl)
+    /// The laser pointer: where the dot is on the projector, or that it's off.
+    /// Added later (type 4); older hosts don't know the type and ignore it.
+    case pointer(LaserPoint)
 
     public func encoded() -> Data {
         var d = Data()
@@ -87,6 +90,9 @@ public enum CameraMessage: Equatable, Sendable {
         case let .control(c):
             d.append(3)
             d.append(c.rawValue)
+        case let .pointer(p):
+            d.append(4)
+            d.append(contentsOf: p.encoded())
         }
         return d
     }
@@ -107,6 +113,9 @@ public enum CameraMessage: Equatable, Sendable {
         case 3:
             guard b.count >= 2, let c = RemoteControl(rawValue: b[1]) else { return nil }
             self = .control(c)
+        case 4:
+            guard let p = LaserPoint(b[1...]) else { return nil }
+            self = .pointer(p)
         default:
             return nil
         }
@@ -121,6 +130,48 @@ public enum RemoteControl: UInt8, Sendable {
     case back = 3
     /// Suggest someone (else) to call on. Sent only to hosts whose status has a teacher view that offers it.
     case callOn = 4
+    /// Black the projector out, and bring it back. Sent only to hosts whose companion info offers it
+    /// (older hosts don't know these values and ignore the message).
+    case blankOn = 5
+    case blankOff = 6
+}
+
+/// Where the phone's laser pointer is on the projector: 0…1 across (left → right) and
+/// down (top → bottom) the whole projector picture. 5 bytes: [on][x: 2 bytes][y: 2 bytes].
+public struct LaserPoint: Equatable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var on: Bool
+
+    public init(x: Double, y: Double, on: Bool = true) {
+        self.x = min(1, max(0, x.isFinite ? x : 0.5))
+        self.y = min(1, max(0, y.isFinite ? y : 0.5))
+        self.on = on
+    }
+
+    /// The pointer let go (where it was doesn't matter).
+    public static func off(at x: Double = 0.5, _ y: Double = 0.5) -> LaserPoint { LaserPoint(x: x, y: y, on: false) }
+
+    /// The same point after a trip over the link (16 bits a side), for comparing.
+    public var quantized: LaserPoint {
+        LaserPoint(x: Double(Self.q(x)) / 65535, y: Double(Self.q(y)) / 65535, on: on)
+    }
+
+    private static func q(_ v: Double) -> UInt16 { UInt16((min(1, max(0, v)) * 65535).rounded()) }
+
+    func encoded() -> [UInt8] {
+        let qx = Self.q(x), qy = Self.q(y)
+        return [on ? 1 : 0, UInt8(qx >> 8), UInt8(qx & 0xFF), UInt8(qy >> 8), UInt8(qy & 0xFF)]
+    }
+
+    /// Reads the first 5 bytes; anything after them is for a later version.
+    init?<B: Collection>(_ bytes: B) where B.Element == UInt8 {
+        let b = Array(bytes)
+        guard b.count >= 5 else { return nil }
+        on = b[0] & 1 != 0
+        x = Double(UInt16(b[1]) << 8 | UInt16(b[2])) / 65535
+        y = Double(UInt16(b[3]) << 8 | UInt16(b[4])) / 65535
+    }
 }
 
 public struct CardRead: Equatable, Sendable {
@@ -155,6 +206,9 @@ public struct HostStatus: Equatable, Sendable {
     /// A compact teacher's view of the question, for a phone used as camera and clicker.
     /// nil from hosts that don't send one (older versions): the phone shows only the camera.
     public var teacher: TeacherView?
+    /// What the phone shows a teacher walking the room (now, next, notes, the countdown) and the
+    /// extra controls the host takes (laser pointer, blank screen). nil from older hosts.
+    public var companion: CompanionInfo?
 
     public init(accepted: Bool = false, active: Bool = false, roster: [Int] = [], counted: Set<Int> = [], answered: Int = 0, expected: Int = 0,
                 button: String = "", caption: String = "", inSession: Bool = false) {
@@ -191,6 +245,9 @@ public struct HostStatus: Equatable, Sendable {
         }
         // Added later, at the end: older phones stop reading after the caption.
         if let teacher { d.append(contentsOf: teacher.encoded()) }
+        // Added later still, after the teacher view. Phones that know only the teacher view stop
+        // reading at its end; with no teacher view, they see a different marker and skip it.
+        if let companion { d.append(contentsOf: companion.encoded()) }
         return d
     }
 
@@ -215,7 +272,11 @@ public struct HostStatus: Equatable, Sendable {
         }
         button = texts[0]
         caption = texts[1]
-        if i < b.count { teacher = TeacherView(b[i...]) }
+        if i < b.count, b[i] == TeacherView.marker, let (t, end) = TeacherView.decode(b, from: i) {
+            teacher = t
+            i = end
+        }
+        if i < b.count, b[i] == CompanionInfo.marker { companion = CompanionInfo.decode(b, from: i) }
     }
 }
 
@@ -282,29 +343,125 @@ public struct TeacherView: Equatable, Sendable {
         return d
     }
 
+    /// Reads the block at the start of `bytes`; anything after it is ignored (as phones from
+    /// before the companion info did).
     init?<B: Collection>(_ bytes: B) where B.Element == UInt8 {
-        let b = Array(bytes)
-        guard b.count >= 6, b[0] == Self.marker, let p = Phase(rawValue: b[1]) else { return nil }
-        let n = Int(b[5])
-        guard n <= 4, b.count >= 6 + 2 * n + 3 else { return nil }
-        phase = p
-        number = Int(b[2])
-        total = Int(b[3])
-        canCallOn = b[4] & 1 != 0
-        letters = (0..<n).map { Int(b[6 + 2 * $0]) }
-        let hasCounts = b[6 + 2 * n] == 1
-        counts = hasCounts ? (0..<n).map { Int(b[7 + 2 * $0]) } : []
-        key = b[7 + 2 * n] == 255 ? nil : Int(b[7 + 2 * n])
-        callOnAnswer = b[8 + 2 * n] == 255 ? nil : Int(b[8 + 2 * n])
-        var i = 9 + 2 * n
+        guard let (v, _) = Self.decode(Array(bytes), from: 0) else { return nil }
+        self = v
+    }
+
+    /// The block starting at `s`, and where it ends (so a later block can follow it).
+    static func decode(_ b: [UInt8], from s: Int) -> (TeacherView, Int)? {
+        guard s >= 0, b.count >= s + 6, b[s] == Self.marker, let p = Phase(rawValue: b[s + 1]) else { return nil }
+        let n = Int(b[s + 5])
+        guard n <= 4, b.count >= s + 6 + 2 * n + 3 else { return nil }
+        var v = TeacherView(phase: p, number: Int(b[s + 2]), total: Int(b[s + 3]), canCallOn: b[s + 4] & 1 != 0)
+        v.letters = (0..<n).map { Int(b[s + 6 + 2 * $0]) }
+        let hasCounts = b[s + 6 + 2 * n] == 1
+        v.counts = hasCounts ? (0..<n).map { Int(b[s + 7 + 2 * $0]) } : []
+        v.key = b[s + 7 + 2 * n] == 255 ? nil : Int(b[s + 7 + 2 * n])
+        v.callOnAnswer = b[s + 8 + 2 * n] == 255 ? nil : Int(b[s + 8 + 2 * n])
+        var i = s + 9 + 2 * n
         var texts = [String]()
         for _ in 0..<2 {
-            guard i < b.count, i + 1 + Int(b[i]) <= b.count else { texts.append(""); continue }
+            guard i < b.count, i + 1 + Int(b[i]) <= b.count else { texts.append(""); i = b.count; continue }
             texts.append(String(decoding: b[(i + 1)..<(i + 1 + Int(b[i]))], as: UTF8.self))
             i += 1 + Int(b[i])
         }
-        callOn = texts[0]
-        callOnNote = texts[1]
+        v.callOn = texts[0]
+        v.callOnNote = texts[1]
+        return (v, i)
+    }
+}
+
+/// What a phone used as camera and clicker shows a teacher walking the room, and which extra
+/// controls the host takes (host → phone, after the teacher view in HostStatus). Versioned:
+/// later additions go at the end, and readers skip what they don't know.
+///
+/// [0x43 "C"][version][features][flags][tenths of a second left: 2 bytes, 0xFFFF = no countdown]
+/// [now: 1-byte length + UTF-8][next: same][notes: 2-byte length + UTF-8]
+public struct CompanionInfo: Equatable, Sendable {
+    public struct Features: OptionSet, Equatable, Sendable {
+        public let rawValue: UInt8
+        public init(rawValue: UInt8) { self.rawValue = rawValue }
+        /// The projector shows the phone's laser pointer (CameraMessage.pointer).
+        public static let pointer = Features(rawValue: 1)
+        /// The projector can be blacked out from the phone (RemoteControl.blankOn / blankOff).
+        public static let blank = Features(rawValue: 2)
+    }
+
+    public var features: Features
+    /// The projector is blacked out.
+    public var blanked: Bool
+    /// When the question's countdown runs out. Crosses the link as the time left, so the
+    /// two devices' clocks needn't agree.
+    public var endsAt: Date?
+    /// What's on the projector now ("3. Photosynthesis", or the question) and what comes next.
+    public var now: String
+    public var next: String
+    /// The slide's speaker notes (cut to `notesBudget` bytes).
+    public var notes: String
+
+    public static let currentVersion: UInt8 = 1
+    /// Longest now / next line and notes, in UTF-8 bytes: the status is resent on every counted
+    /// card, so it stays a few Bluetooth packets.
+    public static let textBudget = 60
+    public static let notesBudget = 300
+
+    public init(features: Features = [], blanked: Bool = false, endsAt: Date? = nil, now: String = "", next: String = "", notes: String = "") {
+        self.features = features
+        self.blanked = blanked
+        self.endsAt = endsAt
+        self.now = now
+        self.next = next
+        self.notes = notes
+    }
+
+    static let marker: UInt8 = 0x43 // "C"
+
+    /// `clock` is the sender's now, for the time left.
+    func encoded(clock: Date = Date()) -> Data {
+        var d = Data([Self.marker, Self.currentVersion, features.rawValue, blanked ? 1 : 0])
+        let left: UInt16 = endsAt.map { UInt16(clamping: Int((max(0, $0.timeIntervalSince(clock)) * 10).rounded())) } ?? 0xFFFF
+        d.append(contentsOf: [UInt8(left >> 8), UInt8(left & 0xFF)])
+        for text in [now, next] {
+            let t = Array(Self.clip(text, to: Self.textBudget).utf8)
+            d.append(UInt8(t.count))
+            d.append(contentsOf: t)
+        }
+        let n = Array(Self.clip(notes, to: Self.notesBudget).utf8)
+        d.append(contentsOf: [UInt8(n.count >> 8), UInt8(n.count & 0xFF)])
+        d.append(contentsOf: n)
+        return d
+    }
+
+    /// `clock` is the receiver's now: the countdown ends that long after it.
+    static func decode(_ b: [UInt8], from s: Int, clock: Date = Date()) -> CompanionInfo? {
+        guard s >= 0, b.count >= s + 6, b[s] == marker, b[s + 1] >= 1 else { return nil }
+        var c = CompanionInfo(features: Features(rawValue: b[s + 2]), blanked: b[s + 3] & 1 != 0)
+        let left = UInt16(b[s + 4]) << 8 | UInt16(b[s + 5])
+        c.endsAt = left == 0xFFFF ? nil : clock.addingTimeInterval(Double(left) / 10)
+        var i = s + 6
+        func text(lengthBytes: Int) -> String {
+            guard i + lengthBytes <= b.count else { i = b.count; return "" }
+            let n = lengthBytes == 1 ? Int(b[i]) : Int(b[i]) << 8 | Int(b[i + 1])
+            i += lengthBytes
+            guard i + n <= b.count else { i = b.count; return "" }
+            defer { i += n }
+            return String(decoding: b[i..<(i + n)], as: UTF8.self)
+        }
+        c.now = text(lengthBytes: 1)
+        c.next = text(lengthBytes: 1)
+        c.notes = text(lengthBytes: 2)
+        return c
+    }
+
+    /// At most `bytes` of UTF-8, cut on a character boundary with "…" when cut.
+    public static func clip(_ text: String, to bytes: Int) -> String {
+        guard text.utf8.count > bytes else { return text }
+        var t = text
+        while t.utf8.count > bytes - 3, !t.isEmpty { t.removeLast() }
+        return t + "…"
     }
 }
 

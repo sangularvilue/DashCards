@@ -249,6 +249,24 @@ hidden until the lock), then a bar per letter with the right one green and
 ✓ after Reveal, and "Call on" with a name and "Another". Back sits beside
 the big button in a presentation. The ••• menu can hide it.
 
+On a slide the card shows the slide's name, NEXT and the slide's notes
+instead. A row of big tools sits above the clicker:
+- **Hide camera:** the picture goes away but the camera keeps reading. The
+  screen turns black and dims, showing one calm line ("Reading cards · 18 of
+  26 answered") with a teal dot that pulses each time a card counts. The
+  choice is remembered.
+- **Laser:** hold it and move the phone, and a red dot moves on the
+  projector. Each press carries on from where the dot was last. Letting go
+  hides it. You can also point by dragging, and pick a pointer speed, in •••.
+- **Blank:** blacks out the projector. The button turns teal ("Show
+  screen") and the phone shows a PROJECTOR BLANK tag. The Mac's preview
+  says so, with "Show it again". The projector comes back on its own when the
+  session ends or the phone disconnects.
+- The countdown shows top right. The phone gives a light tap for each card
+  that counts and when the step changes.
+Older Macs and iPads don't send these extras, so the phone shows only what
+they send.
+
 ### Projector
 
 White. The mark and "Question 2 of 3" top left, the timer top right. The

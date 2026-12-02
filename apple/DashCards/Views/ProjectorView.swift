@@ -39,6 +39,7 @@ struct ProjectorView: View {
             }
             .foregroundStyle(ink)
         }
+        .overlay { ProjectorOverlay() } // the phone's laser pointer and blank screen
         .environment(\.colorScheme, .light)
         .onChange(of: feed.state.waiting) { old, new in
             guard let old, let new else { leaving = []; return }

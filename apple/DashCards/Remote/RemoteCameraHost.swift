@@ -73,6 +73,7 @@ final class RemoteCameraHost: NSObject {
         save()
         sync.onReadyToSend = { [weak self] in self?.pump() }
         sync.mayRun = { [weak self] in !(self?.status.active ?? false) }
+        ProjectorOverlayFeed.shared.onBlankChanged = { [weak self] in self?.sendStatus() }
     }
 
     func attach(_ store: LibraryStore) { sync.attach(store) }
@@ -105,10 +106,11 @@ final class RemoteCameraHost: NSObject {
 
     /// What the phone should know. Sent only when something changed.
     func update(roster: Set<Int>, active: Bool, counted: Set<Int>, button: String, caption: String, inSession: Bool, canGoBack: Bool = false,
-                answered: Int? = nil, teacher: TeacherView? = nil) {
+                answered: Int? = nil, teacher: TeacherView? = nil, companion: CompanionInfo? = nil) {
         var s = status
         s.canGoBack = canGoBack
         s.teacher = teacher
+        s.companion = companion
         s.button = button
         s.caption = caption
         s.inSession = inSession
@@ -118,8 +120,14 @@ final class RemoteCameraHost: NSObject {
         s.answered = answered ?? counted.count
         s.expected = roster.count
         guard s != status else { return }
+        let ended = status.inSession && !s.inSession
         status = s
-        sendStatus()
+        if ended, ProjectorOverlayFeed.shared.blanked {
+            // A session ended: the projector comes back if the phone had blanked it (and the phone hears).
+            ProjectorOverlayFeed.shared.setBlanked(false)
+        } else {
+            sendStatus()
+        }
     }
 
     private func save() {
@@ -137,6 +145,11 @@ final class RemoteCameraHost: NSObject {
         guard isConnected else { return }
         var s = status
         s.accepted = true
+        // What the phone may do here (older phones skip this block), and whether the projector is black.
+        var c = s.companion ?? CompanionInfo()
+        c.features = [.pointer, .blank]
+        c.blanked = ProjectorOverlayFeed.shared.blanked
+        s.companion = c
         enqueue(s.encoded())
     }
 
@@ -170,6 +183,8 @@ final class RemoteCameraHost: NSObject {
         cardsInView = 0
         fps = 0
         sync.didDisconnect()
+        // No phone, no pointer, and never a projector left black with no way back from the phone.
+        ProjectorOverlayFeed.shared.reset()
     }
 
     private func handle(_ packet: Data) {
@@ -201,7 +216,14 @@ final class RemoteCameraHost: NSObject {
         case let .control(c):
             guard isConnected else { return }
             linkLog.info("host: control \(c.rawValue, privacy: .public) from the phone")
-            onControl?(c)
+            switch c {
+            case .blankOn: ProjectorOverlayFeed.shared.setBlanked(true) // tells the phone back
+            case .blankOff: ProjectorOverlayFeed.shared.setBlanked(false)
+            default: onControl?(c)
+            }
+        case let .pointer(p):
+            guard isConnected else { return }
+            ProjectorOverlayFeed.shared.point(p)
         }
     }
 }

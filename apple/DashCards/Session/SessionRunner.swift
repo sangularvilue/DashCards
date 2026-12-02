@@ -125,12 +125,14 @@ final class SessionRunner {
             }
             remoteHost.update(roster: c.rosterCards, active: c.phase == .open && !c.parked, counted: c.countedCards,
                               button: l.advanceLabel, caption: caption, inSession: true, canGoBack: true,
-                              answered: l.isAsking ? c.answers().count : 0, teacher: Self.teacherView(c, onSlide: !l.isAsking))
+                              answered: l.isAsking ? c.answers().count : 0, teacher: Self.teacherView(c, onSlide: !l.isAsking),
+                              companion: Self.companionInfo(c, lesson: l))
         } else {
             remoteHost.update(roster: c.rosterCards, active: c.phase == .open, counted: c.countedCards,
                               button: c.advanceLabel,
                               caption: c.phase == .ready ? c.config.title : "Question \(c.index + 1) of \(c.total)" + timeUp,
-                              inSession: true, answered: c.answers().count, teacher: Self.teacherView(c, onSlide: false))
+                              inSession: true, answered: c.answers().count, teacher: Self.teacherView(c, onSlide: false),
+                              companion: Self.companionInfo(c, lesson: nil))
         }
     }
 
@@ -161,6 +163,26 @@ final class SessionRunner {
             v.callOnNote = nobody
         }
         return v
+    }
+
+    /// For the phone walking the room with the teacher: what's on the projector, what comes next,
+    /// the slide's notes and the countdown. (The host adds what the phone may control.)
+    static func companionInfo(_ c: SessionController, lesson l: LessonController?) -> CompanionInfo {
+        var info = CompanionInfo()
+        let asking = c.phase == .open && !(l != nil && c.parked)
+        if asking { info.endsAt = c.endsAt }
+        if let l {
+            info.now = l.step.map(l.shortName) ?? ""
+            info.next = l.nextStep.map(l.shortName) ?? "End of the presentation"
+            // Notes only while no question is open: the status goes out on every counted card then.
+            if !asking { info.notes = l.notes ?? "" }
+        } else {
+            let qs = c.config.set.questions
+            info.now = c.phase == .ready ? c.config.title : (c.question?.text ?? "")
+            let n = c.phase == .ready ? c.index : c.index + 1
+            info.next = qs.indices.contains(n) ? qs[n].text : "End of the quiz"
+        }
+        return info
     }
 
     func end() {
@@ -243,6 +265,8 @@ final class SessionRunner {
         case .callOn:
             guard inSession, let c = controller, c.canCallOn else { return }
             if c.callOn == nil { c.callOnSomeone() } else { c.callOnAnother() }
+        case .blankOn, .blankOff:
+            break // RemoteCameraHost blanks the projector itself
         }
     }
 }

@@ -7,66 +7,47 @@ import AVKit
 /// The phone as an accessory to a Mac or iPad: its camera and its clicker.
 /// The Mac or iPad is the hub; this screen only reads cards and moves the
 /// session on. Pairs with the first DashCards QR code it sees, with no other step.
+/// Once connected it's the companion screen (CompanionScreen): the camera picture can hide
+/// while the camera keeps reading, the phone is a laser pointer, and it can blank the projector.
 struct BeCameraView: View {
     @Environment(CameraScanner.self) private var scanner
     @Environment(RemoteCameraClient.self) private var client
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("accessoryMode") private var accessoryMode = false
     @State private var scanningTests = false
     /// The compact teacher view under the camera (counts, call on); the teacher can hide it.
     @AppStorage("phoneTeacherView") private var showTeacherView = true
+    /// The camera picture is hidden (the camera keeps reading); remembered.
+    @AppStorage("companion.hideCamera") private var cameraHidden = false
+    @AppStorage("companion.pointerSensitivity") private var sensitivity = LaserPointerDriver.Sensitivity.normal.rawValue
+    /// Move the dot by dragging on the Laser button instead of moving the phone.
+    @AppStorage("companion.pointerByTouch") private var pointerByTouch = false
+    @State private var pointer = LaserPointerDriver()
+    /// The screen's brightness before it was dimmed for a hidden camera.
+    @State private var brightnessBefore: CGFloat?
+
+    private var connected: Bool { client.state == .connected }
+    private var touchPointer: Bool { pointerByTouch || !pointer.motionAvailable }
 
     var body: some View {
-        let status = client.status
-        ZStack(alignment: .top) {
-            CameraPreview(scanner: scanner, counted: client.state == .connected && status.active ? status.counted : nil)
-                .ignoresSafeArea()
-            VStack(spacing: 8) {
-                banner
-                Spacer()
-                if client.state == .connected, status.inSession, showTeacherView, let t = status.teacher, t.phase != .slide, t.phase != .ready {
-                    // The Mac or iPad drives the slides; the phone keeps the teacher's view in hand.
-                    PhoneTeacherPanel(view: t, answered: status.answered, expected: status.expected) { client.sendControl(.callOn) }
+        Group {
+            if connected {
+                CompanionScreen(status: client.status, cardsInView: scanner.detections.count, syncSummary: client.sync.summary,
+                                cameraHidden: $cameraHidden, showTeacherView: showTeacherView,
+                                pointing: pointer.pointing, touchPointer: touchPointer, actions: actions) {
+                    CameraPreview(scanner: scanner, counted: client.status.active ? client.status.counted : nil)
+                } menu: {
+                    menuItems
                 }
-                if client.state == .connected, !status.button.isEmpty {
-                    // Drives the session on the Mac or iPad, like a presentation clicker.
-                    VStack(spacing: 6) {
-                        // In a lesson, Back sits beside it (the volume buttons still go on and back too).
-                        PhoneClickerButtons(title: status.button, canGoBack: status.canGoBack,
-                                            onAdvance: { client.sendControl(.advance) }, onBack: { client.sendControl(.back) })
-                        Text(client.status.canGoBack ? "or press a volume button (one goes on, the other goes back)" : "or press a volume button").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.6), radius: 3)
-                    }
-                }
-                HStack {
-                    Spacer()
-                    if client.code != nil {
-                        Menu {
-                            if client.state == .connected && status.inSession {
-                                Button("End the session", role: .destructive) { client.sendControl(.endSession) }
-                            }
-                            if client.state == .connected && status.teacher != nil {
-                                Toggle("Show the teacher view", isOn: $showTeacherView)
-                            }
-                            Button("Scan paper tests…") { scanningTests = true }
-                            Button("Pair with a different Mac or iPad", role: .destructive) { client.forget() }
-                            Button("Use this phone on its own") { accessoryMode = false }
-                        } label: {
-                            Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
-                                .frame(width: 44, height: 44).background(Circle().fill(Theme.window))
-                        }
-                        .accessibilityLabel("More")
-                    } else {
-                        Button("Use this phone on its own") { accessoryMode = false }.buttonStyle(SecondaryButtonStyle())
-                    }
-                }
+            } else {
+                pairing
             }
-            .padding()
         }
         .sheet(isPresented: $scanningTests, onDismiss: { Task { await scanner.start() } }) { PhoneTestScanPicker() }
         .background {
             // The volume buttons are the clicker, so the teacher can keep their eyes on the class.
             // In a lesson, one volume button goes on and the other goes back; otherwise both go on.
-            if client.state == .connected {
+            if connected {
                 HardwareButtons(action: { client.sendControl(.advance) },
                                 secondary: { client.sendControl(client.status.canGoBack ? .back : .advance) })
                     .frame(width: 1, height: 1)
@@ -82,6 +63,7 @@ struct BeCameraView: View {
                 scanner?.setRoster(s.accepted && !s.roster.isEmpty ? Set(s.roster) : nil)
                 scanner?.setActive(s.accepted && s.active)
             }
+            pointer.send = { [weak client] p in client?.sendPointer(p) }
             scanner.setRoster(nil)
             scanner.setActive(false)
             client.start()
@@ -90,8 +72,17 @@ struct BeCameraView: View {
         }
         .onChange(of: client.state, initial: true) { _, state in
             scanner.lookForQRCodes = state != .connected
+            // A new or returning host: the pointer starts in the middle, and nothing is held.
+            if state != .connected { pointer.end(); pointer.recenter() }
         }
+        .onChange(of: client.status.inSession) { _, now in if now { pointer.recenter() } }
+        .onChange(of: sensitivity, initial: true) { _, s in pointer.sensitivity = .init(rawValue: s) ?? .normal }
+        // Dim while the camera is hidden; back to full brightness when it shows, or when leaving.
+        .onChange(of: cameraHidden && connected, initial: true) { _, dim in setDimmed(dim && scenePhase == .active) }
+        .onChange(of: scenePhase) { _, phase in setDimmed(phase == .active && cameraHidden && connected) }
         .onDisappear {
+            pointer.end()
+            setDimmed(false)
             scanner.stop()
             scanner.onReads = nil
             scanner.onQRCode = nil
@@ -101,44 +92,100 @@ struct BeCameraView: View {
         }
     }
 
-    @ViewBuilder private var banner: some View {
+    private var actions: CompanionActions {
+        CompanionActions(
+            advance: { client.sendControl(.advance) },
+            back: { client.sendControl(.back) },
+            callOn: { client.sendControl(.callOn) },
+            setBlank: { client.sendControl($0 ? .blankOn : .blankOff) },
+            pointerDown: { pointer.begin(useMotion: !touchPointer) },
+            pointerDrag: { if touchPointer { pointer.drag($0) } },
+            pointerUp: { pointer.end() })
+    }
+
+    @ViewBuilder private var menuItems: some View {
         let status = client.status
-        if client.state == .connected && status.inSession {
-            // The same black Answered card as on the Mac.
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    DashCardsMark(size: 18, inverted: true)
-                    Text(status.caption).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.inkLine).lineLimit(2)
-                    Spacer()
-                }
-                if status.active || status.answered > 0 {
-                    (Text("\(status.answered)").foregroundStyle(.white) + Text("/\(status.expected)").foregroundStyle(Theme.inkMuted))
-                        .font(Theme.display(56)).monospacedDigit()
-                        .accessibilityLabel("\(status.answered) of \(status.expected) answered")
-                }
-                Text(status.active ? "Sweep slowly across the room. Green cards have counted; yellow ones need another look."
-                                   : "\(scanner.detections.count) cards in view.")
-                    .font(.system(size: 13)).foregroundStyle(Theme.inkLine)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).fill(Theme.ink))
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    DashCardsMark(size: 20)
-                    Text(headline).font(.system(size: 16, weight: .semibold))
-                }
-                if let detail = detailText { Text(detail).font(.system(size: 13)).foregroundStyle(Theme.textMuted) }
-                if client.state == .connected, let sync = client.sync.summary {
-                    Label(sync, systemImage: "arrow.triangle.2.circlepath").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
-                }
-                if let err = scanner.errorMessage { Text(err).font(.system(size: 13)).foregroundStyle(Theme.wrong) }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).fill(Theme.window))
+        if status.inSession {
+            Button("End the session", role: .destructive) { client.sendControl(.endSession) }
         }
+        if status.teacher != nil {
+            Toggle("Show the teacher view", isOn: $showTeacherView)
+        }
+        Toggle("Hide the camera picture", isOn: $cameraHidden)
+        if status.companion?.features.contains(.pointer) == true {
+            Section("Laser pointer") {
+                Picker("Pointer speed", selection: $sensitivity) {
+                    ForEach(LaserPointerDriver.Sensitivity.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                if pointer.motionAvailable {
+                    Toggle("Point by dragging instead", isOn: $pointerByTouch)
+                }
+                Button("Put the dot in the middle") { pointer.recenter() }
+            }
+        }
+        Section {
+            Button("Scan paper tests…") { scanningTests = true }
+            Button("Pair with a different Mac or iPad", role: .destructive) { client.forget() }
+            Button("Use this phone on its own") { accessoryMode = false }
+        }
+    }
+
+    /// Dims the screen to save the battery while the camera picture is hidden.
+    private func setDimmed(_ dim: Bool) {
+        let scene = UIApplication.shared.connectedScenes.first { $0 is UIWindowScene } as? UIWindowScene
+        guard let screen = scene?.screen else { return }
+        if dim {
+            guard brightnessBefore == nil else { return }
+            brightnessBefore = screen.brightness
+            screen.brightness = max(0.08, screen.brightness * 0.4)
+        } else if let before = brightnessBefore {
+            screen.brightness = before
+            brightnessBefore = nil
+        }
+    }
+
+    // MARK: Pairing (before the host connects)
+
+    private var pairing: some View {
+        ZStack(alignment: .top) {
+            CameraPreview(scanner: scanner, counted: nil)
+                .ignoresSafeArea()
+            VStack(spacing: 8) {
+                banner
+                Spacer()
+                HStack {
+                    Spacer()
+                    if client.code != nil {
+                        Menu {
+                            Button("Scan paper tests…") { scanningTests = true }
+                            Button("Pair with a different Mac or iPad", role: .destructive) { client.forget() }
+                            Button("Use this phone on its own") { accessoryMode = false }
+                        } label: {
+                            Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                                .frame(width: 44, height: 44).background(Circle().fill(Theme.window))
+                        }
+                        .accessibilityLabel("More")
+                    } else {
+                        Button("Use this phone on its own") { accessoryMode = false }.buttonStyle(SecondaryButtonStyle())
+                    }
+                }
+            }
+            .padding()
+        }
+    }
+
+    private var banner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                DashCardsMark(size: 20)
+                Text(headline).font(.system(size: 16, weight: .semibold))
+            }
+            if let detail = detailText { Text(detail).font(.system(size: 13)).foregroundStyle(Theme.textMuted) }
+            if let err = scanner.errorMessage { Text(err).font(.system(size: 13)).foregroundStyle(Theme.wrong) }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.answered, style: .continuous).fill(Theme.window))
     }
 
     private var headline: String {

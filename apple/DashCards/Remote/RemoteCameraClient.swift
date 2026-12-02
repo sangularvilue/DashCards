@@ -40,12 +40,17 @@ final class RemoteCameraClient: NSObject {
     @ObservationIgnored private var host: CBCentral?
     @ObservationIgnored private var out = OutQueue()
     @ObservationIgnored private var joiner = PacketJoiner()
+    /// The newest laser pointer update not yet sent. One slot: a newer one replaces it, so pointer
+    /// updates never queue up behind each other (or ahead of card reads).
+    @ObservationIgnored private var pendingPointer: Data?
+    /// The teacher is holding the pointer: syncing waits, so the dot keeps up.
+    @ObservationIgnored private var pointing = false
     private static let codeKey = "remote.hostCode"
 
     override init() {
         super.init()
         sync.onReadyToSend = { [weak self] in self?.pump() }
-        sync.mayRun = { [weak self] in !(self?.status.active ?? false) }
+        sync.mayRun = { [weak self] in !(self?.status.active ?? false) && !(self?.pointing ?? false) }
         if let data = UserDefaults.standard.data(forKey: Self.codeKey), let saved = try? JSONDecoder().decode(PairingCode.self, from: data) {
             code = saved
         }
@@ -102,6 +107,15 @@ final class RemoteCameraClient: NSObject {
         enqueue(CameraMessage.control(c).encoded())
     }
 
+    /// The laser pointer moved (or was let go). Sent at once if the link has room; otherwise it waits
+    /// in a single slot, replacing any older update, and goes ahead of sync chunks.
+    func sendPointer(_ p: LaserPoint) {
+        guard state == .connected, status.companion?.features.contains(.pointer) == true else { return }
+        pointing = p.on
+        pendingPointer = CameraMessage.pointer(p).encoded()
+        pump() // after a release, syncing may go on again here too
+    }
+
     private func enqueue(_ plain: Data) {
         guard let code, let host else { return }
         out.add(code.seal(plain), maxLength: host.maximumUpdateValueLength)
@@ -113,8 +127,13 @@ final class RemoteCameraClient: NSObject {
         guard let manager, let toHost, let host, let code else { return }
         while true {
             if out.isEmpty {
-                guard state == .connected, let chunk = sync.nextChunk() else { return }
-                out.add(code.seal(chunk), maxLength: host.maximumUpdateValueLength)
+                if let p = pendingPointer, state == .connected {
+                    pendingPointer = nil
+                    out.add(code.seal(p), maxLength: host.maximumUpdateValueLength)
+                } else {
+                    guard state == .connected, let chunk = sync.nextChunk() else { return }
+                    out.add(code.seal(chunk), maxLength: host.maximumUpdateValueLength)
+                }
             }
             guard let packet = out.first else { return }
             guard manager.updateValue(packet, for: toHost, onSubscribedCentrals: [host]) else { return } // resumes in peripheralManagerIsReady
@@ -139,6 +158,8 @@ final class RemoteCameraClient: NSObject {
         sync.didDisconnect()
         host = nil
         out.clear()
+        pendingPointer = nil
+        pointing = false
         joiner.reset()
         status = HostStatus()
         onStatus?(status)
