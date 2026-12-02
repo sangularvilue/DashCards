@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import ImageIO
 import DashCardsCore
 
 // MARK: - A course's lessons
@@ -62,424 +63,402 @@ struct LessonRow: View {
 
 // MARK: - Editor
 
-/// A lesson: a filmstrip of slides, questions and quizzes (drag to reorder), the selected one
-/// beside it with its speaker notes, Insert, and Present.
+/// A lesson, laid out like the projector it's made for: the selected item big on a stage
+/// (exactly as the class will see it, questions edited in place), its settings in an inspector
+/// on the right, and the whole lesson along a timeline at the bottom (drag to reorder, + to insert).
 struct LessonEditorView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(SessionRunner.self) private var runner
-    @Environment(RemoteCameraHost.self) private var remoteHost
+    @Environment(\.undoManager) private var undoManager
     let lessonId: UUID
     /// What's selected when it opens (the first slide or question otherwise).
     var initialSelection: UUID? = nil
     @State private var selection: UUID?
-    @State private var editing: EditingQuestion?
-    @State private var pickingQuizAfter: InsertPoint?
-    @State private var pdfPurpose: PDFPurpose?
+    @State private var pickingQuizAt: InsertPoint?
+    @State private var picking: FilePurpose?
     @State private var presenting = false
     @State private var error: String?
-    @State private var sent: String?
-    @State private var compactDetail: UUID?
+    @State private var editingQuiz: UUID?
+    /// Below the width where the inspector fits beside the stage: shown on request.
+    @State private var showInspector = false
+    @FocusState private var focus: LessonEditorFocus?
 
-    struct EditingQuestion: Identifiable {
-        var question: Question
-        /// Nil when editing one that's already in the lesson.
-        var insertAfter: InsertPoint?
-        var id: UUID { question.id }
-    }
-    struct InsertPoint: Identifiable { var after: UUID?; var id: String { after?.uuidString ?? "end" } }
-    enum PDFPurpose { case addPictures, appendSlides }
+    struct InsertPoint: Identifiable { var index: Int; var id: Int { index } }
+    enum FilePurpose: Equatable { case appendSlides(at: Int), addPictures, replace(UUID) }
+    enum NewQuestion { case opinion, answer, quickCheck }
+
+    private var edits: LessonEdits { LessonEdits(store: store, lessonId: lessonId, undoManager: undoManager) }
 
     var body: some View {
         if let lesson = store.library.lesson(lessonId) {
             GeometryReader { geo in
-                if geo.size.width > 720 {
-                    HStack(spacing: 0) {
-                        VStack(spacing: 0) {
-                            header(lesson)
-                            Divider().overlay(Theme.line)
-                            filmstrip(lesson)
-                        }
-                        .frame(width: min(360, geo.size.width * 0.36))
-                        .background(Theme.canvas)
-                        Divider().overlay(Theme.line)
-                        detail(lesson)
-                    }
+                if geo.size.width < 600 {
+                    stacked(lesson, compact: true)
+                } else if geo.size.width < 980 && geo.size.height > geo.size.width {
+                    stacked(lesson, compact: false) // iPad portrait: the settings go under the stage
                 } else {
-                    VStack(spacing: 0) {
-                        header(lesson)
-                        filmstrip(lesson)
-                    }
+                    regular(lesson, inspectorBeside: geo.size.width >= 980)
                 }
             }
             .background(Theme.window)
+            .background { shortcuts(lesson) }
             .navigationTitle(lesson.name)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar { toolbar(lesson) }
-            .sheet(item: $editing) { e in
-                QuestionEditor(question: e.question) { saved in
-                    update { l in
-                        if let at = e.insertAfter { l.insert([.question(saved)], after: at.after) } else { l.replace(.question(saved)) }
-                    }
-                    selection = saved.id
-                }
-            }
-            .sheet(item: $pickingQuizAfter) { at in
+            .sheet(item: $pickingQuizAt) { at in
                 QuizPickerSheet(courseId: lesson.courseId) { setId in
                     let item = LessonItem.quiz(id: UUID(), setId: setId)
-                    update { $0.insert([item], after: at.after) }
+                    edits.insert([item], at: at.index, name: "Insert Quiz")
                     selection = item.id
                 }
             }
-            .sheet(isPresented: $presenting) { PresentLessonSheet(lessonId: lessonId) }
-            .sheet(item: $compactDetail) { id in
+            .sheet(item: $editingQuiz) { setId in
                 NavigationStack {
-                    ScrollView { detailContent(lesson, id: id).padding(16) }
-                        .navigationTitle("Slide")
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { compactDetail = nil } } }
+                    QuestionSetEditor(setId: setId)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { editingQuiz = nil } } }
                 }
+                #if os(macOS)
+                .frame(minWidth: 520, minHeight: 600)
+                #endif
             }
-            .fileImporter(isPresented: Binding(get: { pdfPurpose != nil }, set: { if !$0 { pdfPurpose = nil } }), allowedContentTypes: [.pdf]) { result in
-                let purpose = pdfPurpose
-                pdfPurpose = nil
+            .sheet(isPresented: $presenting) { PresentLessonSheet(lessonId: lessonId) }
+            .fileImporter(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }),
+                          allowedContentTypes: { if case .replace = picking { [.pdf, .image] } else { [.pdf] } }()) { result in
+                let purpose = picking
+                picking = nil
                 guard case .success(let url) = result, let purpose else { return }
-                addPDF(url, purpose: purpose, lesson: lesson)
+                addFile(url, purpose: purpose, lesson: lesson)
             }
             .alert("Couldn't add the slides", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK") { error = nil }
             } message: { Text(error ?? "") }
-            .onAppear { if selection == nil { selection = initialSelection ?? lesson.items.first?.id } }
+            .onAppear {
+                if selection == nil { selection = initialSelection ?? lesson.items.first?.id }
+                focus = .timeline
+            }
+            .onChange(of: selection) { old, _ in edits.tidy(old) }
+            .onChange(of: lesson.items.map(\.id)) { _, ids in
+                // Undo or another device removed what was selected.
+                if let s = selection, !ids.contains(s) { selection = ids.first }
+            }
         } else {
             ContentUnavailableView("This lesson was deleted", systemImage: "rectangle.on.rectangle")
         }
     }
 
-    // MARK: Header
+    // MARK: Layouts
 
-    private func header(_ lesson: Lesson) -> some View {
-        let missing = lesson.items.compactMap(\.slide).filter { s in s.file.map { !SlideStore.shared.exists(lesson.id, $0) } ?? false }.count
-        let bytes = SlideStore.shared.bytes(of: lesson)
-        return VStack(alignment: .leading, spacing: 8) {
-            TextField("Lesson name", text: Binding(get: { lesson.name }, set: { v in update { $0.name = v } }))
-                .textFieldStyle(.plain)
-                .font(.system(size: 20, weight: .bold))
-            Text(summary(lesson)).font(.system(size: 12)).foregroundStyle(Theme.textFaint)
-            Button { presenting = true } label: { Label("Present…", systemImage: "play.fill") }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(lesson.items.isEmpty || runner.inSession)
-            Group {
-                if missing > 0 {
-                    Text("\(missing) slide picture\(missing == 1 ? " isn't" : "s aren't") on this device yet. On the device that imported the slides, open this lesson and choose Send slide pictures.")
-                        .foregroundStyle(Theme.wrong)
-                } else if lesson.slideCount > 0 {
-                    Text("Slide pictures stay on this device. The lesson's order, questions and notes sync to your other devices.")
-                        .foregroundStyle(Theme.textFaint)
-                }
-                if remoteHost.isConnected, bytes > 0, case .connected(let name) = remoteHost.state {
-                    Button("Send slide pictures to \(name) (\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)))") {
-                        let n = remoteHost.sync.sendSlides(of: lesson)
-                        // Bluetooth moves roughly 10–20 KB a second.
-                        let minutes = max(1, n / 15_000 / 60)
-                        sent = "Sending. About \(minutes) minute\(minutes == 1 ? "" : "s") over Bluetooth; keep both devices close."
-                    }
-                    .buttonStyle(.borderless).foregroundStyle(Theme.accentText)
-                    if let sent { Text(sent).foregroundStyle(Theme.textMuted) }
+    /// Mac and iPad: top bar, stage with the inspector beside it, timeline along the bottom.
+    private func regular(_ lesson: Lesson, inspectorBeside: Bool) -> some View {
+        VStack(spacing: 0) {
+            topBar(lesson, inspectorToggle: !inspectorBeside)
+            Divider().overlay(Theme.line)
+            HStack(spacing: 0) {
+                stageColumn(lesson).padding(20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.canvas)
+                if inspectorBeside || showInspector {
+                    Divider().overlay(Theme.line)
+                    ScrollView { inspector(lesson).padding(16) }
+                        .frame(width: 280)
+                        .background(Theme.window)
+                        .transition(.move(edge: .trailing))
                 }
             }
-            .font(.system(size: 12))
-            .fixedSize(horizontal: false, vertical: true)
+            Divider().overlay(Theme.line)
+            timeline(lesson, compact: false).frame(height: 150)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// iPhone and iPad portrait: the stage, then its settings, scrolling; the timeline stays at the bottom.
+    private func stacked(_ lesson: Lesson, compact: Bool) -> some View {
+        VStack(spacing: 0) {
+            topBar(lesson, inspectorToggle: false, compact: compact)
+            Divider().overlay(Theme.line)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    LessonStageScreen { h in stage(lesson, h: h) }
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                    stageCaption(lesson)
+                    quickButtons(lesson)
+                    Divider().overlay(Theme.line).padding(.vertical, 4)
+                    inspector(lesson)
+                        .padding(compact ? 0 : 16)
+                        .background { if !compact { RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.window) } }
+                }
+                .padding(compact ? 16 : 20)
+            }
+            .background(Theme.canvas)
+            Divider().overlay(Theme.line)
+            timeline(lesson, compact: compact).frame(height: compact ? 112 : 150)
+        }
+    }
+
+    // MARK: Top bar
+
+    private func topBar(_ lesson: Lesson, inspectorToggle: Bool, compact: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                TextField("Lesson name", text: Binding(get: { lesson.name }, set: { v in edits.update { $0.name = v } }))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: compact ? 17 : 20, weight: .bold))
+                    .lineLimit(1)
+                Text(summary(lesson)).font(.system(size: 12)).foregroundStyle(Theme.textFaint).lineLimit(1)
+            }
+            .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
+            Menu {
+                insertMenu(at: insertionIndex(lesson), lesson: lesson)
+                Divider()
+                Button("Slide pictures from a PDF (pairs pages with slides in order)…") { picking = .addPictures }
+                    .disabled(lesson.slideCount == 0)
+            } label: {
+                if compact {
+                    Label("Insert", systemImage: "plus").labelStyle(.iconOnly)
+                } else {
+                    Label("Insert", systemImage: "plus").labelStyle(.titleAndIcon)
+                }
+            }
+            .menuStyle(.button)
+            .fixedSize()
+            .help("Insert after the selected item")
+            if inspectorToggle {
+                Button { withAnimation(.easeOut(duration: 0.2)) { showInspector.toggle() } } label: {
+                    Label("Details", systemImage: "sidebar.right")
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .foregroundStyle(showInspector ? Theme.accentText : Theme.textMuted)
+                .help(showInspector ? "Hide details" : "Show details")
+            }
+            Button { presenting = true } label: {
+                Label(compact ? "Present" : "Present…", systemImage: "play.fill")
+            }
+            .buttonStyle(PrimaryButtonStyle(compact: true))
+            .fixedSize()
+            .disabled(lesson.items.isEmpty || runner.inSession)
+            .keyboardShortcut(.return, modifiers: .command)
+        }
+        .padding(.horizontal, compact ? 16 : 20)
+        .padding(.vertical, compact ? 10 : 12)
+        .background(Theme.window)
     }
 
     private func summary(_ lesson: Lesson) -> String {
         let lib = store.library
-        let plan = LessonPlan(lesson: lesson, library: lib)
-        let course = lib.course(lesson.courseId)?.name ?? ""
-        return "\(course) · \(lesson.slideCount) slide\(lesson.slideCount == 1 ? "" : "s") · \(plan.questions.count) question\(plan.questions.count == 1 ? "" : "s")"
+        let questions = LessonPlan(lesson: lesson, library: lib).questions.count
+        let course = lib.course(lesson.courseId)?.name
+        let counts = "\(lesson.slideCount) slide\(lesson.slideCount == 1 ? "" : "s") · \(questions) question\(questions == 1 ? "" : "s")"
+        return course.map { "\($0) · \(counts)" } ?? counts
     }
 
-    // MARK: Filmstrip
-
-    private func filmstrip(_ lesson: Lesson) -> some View {
-        List(selection: $selection) {
-            ForEach(Array(lesson.items.enumerated()), id: \.element.id) { i, item in
-                LessonItemCell(lesson: lesson, item: item, number: slideNumber(lesson, i), quiz: quizName(item))
-                    .tag(item.id)
-                    .contextMenu { itemMenu(lesson, item) }
-                    #if os(iOS)
-                    .onTapGesture { selection = item.id; compactDetailIfNarrow(item.id) }
-                    #endif
-            }
-            .onMove { from, to in update { $0.items.move(fromOffsets: from, toOffset: to) } }
-            .onDelete { idx in
-                let ids = idx.map { lesson.items[$0].id }
-                update { l in ids.forEach { l.remove($0) } }
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        #if os(macOS)
-        .onDeleteCommand {
-            if let s = selection { update { $0.remove(s) } }
-        }
-        #endif
-        .overlay {
-            if lesson.items.isEmpty {
-                ContentUnavailableView("No slides yet", systemImage: "rectangle.on.rectangle",
-                                       description: Text("Use Insert to add slides from a PDF, a quiz, or questions."))
-            }
-        }
-    }
-
-    private func compactDetailIfNarrow(_ id: UUID) {
-        #if os(iOS)
-        if UIDevice.current.userInterfaceIdiom == .phone { compactDetail = id }
-        #endif
-    }
-
-    private func slideNumber(_ lesson: Lesson, _ i: Int) -> Int? {
-        guard lesson.items[i].slide != nil else { return nil }
-        return lesson.items.prefix(i + 1).filter { $0.slide != nil }.count
-    }
-
-    private func quizName(_ item: LessonItem) -> QuestionSet? {
-        if case .quiz(_, let setId) = item { return store.library.questionSets.first { $0.id == setId } }
-        return nil
+    /// Where Insert puts things: after the selected item, or at the end.
+    private func insertionIndex(_ lesson: Lesson) -> Int {
+        selection.flatMap { s in lesson.items.firstIndex { $0.id == s } }.map { $0 + 1 } ?? lesson.items.count
     }
 
     @ViewBuilder
-    private func itemMenu(_ lesson: Lesson, _ item: LessonItem) -> some View {
-        insertItems(after: item.id, lesson: lesson)
-        Divider()
-        if let q = item.question { Button("Edit question…") { editing = EditingQuestion(question: q) } }
-        Button("Delete", role: .destructive) { update { $0.remove(item.id) } }
-    }
-
-    @ViewBuilder
-    private func insertItems(after: UUID?, lesson: Lesson) -> some View {
-        Button("Quiz…") { pickingQuizAfter = InsertPoint(after: after) }
+    private func insertMenu(at index: Int, lesson: Lesson) -> some View {
+        Button("Quiz…") { pickingQuizAt = InsertPoint(index: index) }
             .disabled(store.library.questionSets(in: lesson.courseId).allSatisfy { $0.questions.isEmpty })
-        Button("Opinion question (no right answer)") {
-            editing = EditingQuestion(question: Question(text: "", options: ["", "", "", ""], correct: nil), insertAfter: InsertPoint(after: after))
-        }
-        Button("Question with an answer") {
-            editing = EditingQuestion(question: Question(text: "", options: ["", "", "", ""], correct: 0), insertAfter: InsertPoint(after: after))
-        }
+        Button("Opinion question") { newQuestion(.opinion, at: index) }
+        Button("Question with an answer") { newQuestion(.answer, at: index) }
+        Button("Quick check (answer shown, doesn't count)") { newQuestion(.quickCheck, at: index) }
+        Divider()
+        Button("Slides from a PDF…") { picking = .appendSlides(at: index) }
     }
 
-    // MARK: Toolbar
+    // MARK: Stage
 
-    @ToolbarContentBuilder
-    private func toolbar(_ lesson: Lesson) -> some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                Section("After the selected slide") { insertItems(after: selection ?? lesson.items.last?.id, lesson: lesson) }
-                Section {
-                    Button("Slides from a PDF…") { pdfPurpose = .appendSlides }
-                    Button("Slide pictures from a PDF (pairs pages with slides in order)…") { pdfPurpose = .addPictures }
-                        .disabled(lesson.slideCount == 0)
-                }
-            } label: { Label("Insert", systemImage: "plus.rectangle.on.rectangle") }
-        }
+    private func selected(_ lesson: Lesson) -> LessonItem? {
+        selection.flatMap { s in lesson.items.first { $0.id == s } }
     }
 
-    // MARK: Detail
-
-    @ViewBuilder
-    private func detail(_ lesson: Lesson) -> some View {
-        if let id = selection, lesson.items.contains(where: { $0.id == id }) {
-            ScrollView { detailContent(lesson, id: id).padding(24) }
-        } else {
-            ContentUnavailableView("Select a slide or question", systemImage: "rectangle.on.rectangle")
+    private func stageColumn(_ lesson: Lesson) -> some View {
+        VStack(spacing: 12) {
+            LessonStageScreen { h in stage(lesson, h: h) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            stageCaption(lesson)
+            quickButtons(lesson)
         }
+        .contentShape(Rectangle())
+        .onTapGesture { focus = .timeline } // click off the text: stop editing
     }
 
     @ViewBuilder
-    private func detailContent(_ lesson: Lesson, id: UUID) -> some View {
-        if let item = lesson.items.first(where: { $0.id == id }) {
-            switch item {
-            case .slide(let s): slideDetail(lesson, s)
-            case .question(let q): questionDetail(q)
-            case .quiz(let blockId, let setId): quizDetail(lesson, blockId: blockId, setId: setId)
+    private func stage(_ lesson: Lesson, h: CGFloat) -> some View {
+        switch selected(lesson) {
+        case .slide(let s)?:
+            SlideImage(slide: SlideRef(s, lessonId: lesson.id), matte: .black)
+        case .question(let q)?:
+            StageQuestionEditor(question: q, h: h, edits: edits, focus: $focus)
+        case .quiz(_, let setId)?:
+            StageQuiz(set: store.library.questionSets.first { $0.id == setId }, h: h) { editingQuiz = setId }
+        case nil:
+            ZStack {
+                Color.black
+                Text(lesson.items.isEmpty ? "Add slides from a PDF, a quiz or a question with Insert." : "Select something in the timeline.")
+                    .font(.system(size: 14)).foregroundStyle(.white.opacity(0.7))
             }
         }
     }
 
-    private func slideDetail(_ lesson: Lesson, _ s: LessonSlide) -> some View {
-        let ref = SlideRef(s, lessonId: lesson.id)
-        let raster = SlideStore.shared.rasterSize(ref)
-        return VStack(alignment: .leading, spacing: 14) {
-            SlideImage(slide: ref, matte: .black)
-                .aspectRatio(SlideStore.shared.aspect(ref) ?? s.aspect ?? 16 / 9, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
-            if let raster, raster.width < 1280 {
-                Label("Low-resolution slide (\(Int(raster.width)) px wide): it may look soft on a projector. Import the deck's PDF export for a sharp picture (Insert ▸ Slide pictures from a PDF).",
-                      systemImage: "exclamationmark.triangle")
-                    .font(.system(size: 12)).foregroundStyle(Theme.wrong)
-            } else if s.file == nil {
-                Text("No picture yet: the projector shows this slide's title and text. Add pictures with Insert ▸ Slide pictures from a PDF.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
-            } else if s.page != nil {
-                Text("Drawn from the PDF at the projector's own resolution.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
-            }
-            SectionLabel("Speaker notes")
-            TextEditor(text: Binding(get: { s.notes ?? "" }, set: { v in
-                var n = s
-                n.notes = v.isEmpty ? nil : v
-                update { $0.replace(.slide(n)) }
-            }))
-            .font(.system(size: 14))
-            .frame(minHeight: 120)
-            .scrollContentBackground(.hidden)
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).fill(Theme.canvas))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).strokeBorder(Theme.line))
-            Text("Only you see these, beside the slide while you present.").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
-        }
-    }
-
-    private func questionDetail(_ q: Question) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(q.correct == nil ? "Opinion question · the class sees the results, no right answer"
-                 : q.isUngradedCheck ? "Quick check · results, then the answer, not counted toward scores"
-                 : "Question with an answer · results, then the answer")
-                .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
-            Text(q.text.isEmpty ? "Untitled question" : q.text).font(.system(size: 24, weight: .bold)).fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 8) {
-                ForEach(q.options.indices, id: \.self) { k in
-                    HStack(spacing: 12) {
-                        LetterTile(letter: q.letter(k), fill: q.correct == k ? Theme.right : Theme.ink)
-                        Text(q.options[k] + (q.correct == k ? "  ✓" : "")).font(.system(size: 15))
-                        Spacer()
-                    }
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).fill(Theme.canvas))
+    @ViewBuilder
+    private func stageCaption(_ lesson: Lesson) -> some View {
+        Group {
+            switch selected(lesson) {
+            case .slide(let s)?:
+                let ref = SlideRef(s, lessonId: lesson.id)
+                if let raster = SlideStore.shared.rasterSize(ref), raster.width < 1280 {
+                    Label("Low-resolution slide (\(Int(raster.width)) px wide): it may look soft on a projector. Import the deck's PDF export for a sharp picture (Insert ▸ Slide pictures from a PDF).",
+                          systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(Theme.wrong)
+                } else if s.file == nil {
+                    Text("No picture yet: the projector shows this slide's title and text. Add pictures with Insert ▸ Slide pictures from a PDF.")
+                } else if SlideStore.shared.isMissing(ref) {
+                    Text("This slide's picture is on another device. Send it from there to see it here.")
+                } else {
+                    Text(s.page != nil ? "Drawn sharp at the projector's resolution" : "Shown as the class will see it")
                 }
+            case .question?:
+                Text("Click the question or answers to edit them in place")
+            case .quiz?:
+                Text("Its questions are asked one after another, as the class sees any quiz")
+            case nil:
+                EmptyView()
             }
-            if q.correct != nil {
-                // A check for understanding mid-lesson: the answer is revealed but nobody's score moves.
-                Toggle("Counts toward scores", isOn: Binding(get: { q.graded != false }, set: { on in
-                    var n = q
-                    n.graded = on ? nil : false
-                    update { $0.replace(.question(n)) }
-                }))
-                .toggleStyle(.switch)
-                .font(.system(size: 13))
-                Text("Off: the right answer is still revealed, but it isn't counted in game scores, team scores or anyone's percentage.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Theme.textFaint)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func quickButtons(_ lesson: Lesson) -> some View {
+        if let item = selected(lesson), let i = lesson.items.firstIndex(where: { $0.id == item.id }) {
+            let what = switch item {
+            case .slide: "slide"
+            case .question: "question"
+            case .quiz: "quiz"
             }
-            Button("Edit question…") { editing = EditingQuestion(question: q) }.buttonStyle(SecondaryButtonStyle())
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { quickButtonPair(what, at: i + 1, lesson: lesson) }
+                VStack(spacing: 8) { quickButtonPair(what, at: i + 1, lesson: lesson) }
+            }
+            .frame(maxWidth: .infinity)
         }
     }
 
-    private func quizDetail(_ lesson: Lesson, blockId: UUID, setId: UUID) -> some View {
-        let sets = store.library.questionSets(in: lesson.courseId)
-        let set = sets.first { $0.id == setId }
-        return VStack(alignment: .leading, spacing: 14) {
-            Text("Quiz · its questions are asked one after another, with the countdown, shuffle and game options you choose when you present.")
-                .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
-            Picker("Quiz", selection: Binding(get: { setId }, set: { new in update { $0.replace(.quiz(id: blockId, setId: new)) } })) {
-                if set == nil { Text("Deleted quiz").tag(setId) }
-                ForEach(sets) { s in Text("\(s.name) · \(s.questions.count) questions").tag(s.id) }
-            }
-            if let set {
-                ForEach(Array(set.questions.enumerated()), id: \.element.id) { i, q in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("\(i + 1). \(q.text)").font(.system(size: 14, weight: .semibold))
-                        Text(q.options.indices.map { k in "\(q.letter(k)) \(q.options[k])" + (q.correct == k ? " ✓" : "") }.joined(separator: " · "))
-                            .font(.system(size: 12)).foregroundStyle(Theme.textMuted)
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).fill(Theme.canvas))
-                }
-            } else {
-                Text("This quiz was deleted, so this block is skipped when you present.").foregroundStyle(Theme.wrong)
-            }
-        }
+    @ViewBuilder
+    private func quickButtonPair(_ what: String, at index: Int, lesson: Lesson) -> some View {
+        Button { newQuestion(.answer, at: index) } label: { Label("Question after this \(what)", systemImage: "plus") }
+            .buttonStyle(SecondaryButtonStyle())
+            .fixedSize()
+        Button { pickingQuizAt = InsertPoint(index: index) } label: { Label("Quiz after this \(what)", systemImage: "plus") }
+            .buttonStyle(SecondaryButtonStyle())
+            .fixedSize()
+            .disabled(store.library.questionSets(in: lesson.courseId).allSatisfy { $0.questions.isEmpty })
+    }
+
+    // MARK: Inspector and timeline
+
+    private func inspector(_ lesson: Lesson) -> some View {
+        LessonInspector(lesson: lesson, item: selected(lesson), edits: edits,
+                        onDelete: delete, onDuplicate: duplicate,
+                        onReplacePicture: { picking = .replace($0) },
+                        onEditQuiz: { editingQuiz = $0 })
+    }
+
+    private func timeline(_ lesson: Lesson, compact: Bool) -> some View {
+        let quizzes = Dictionary(store.library.questionSets.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return LessonTimeline(lesson: lesson, quizzes: quizzes, selection: $selection, edits: edits, focus: $focus, compact: compact,
+                              insertMenu: { insertMenu(at: $0, lesson: lesson) },
+                              onDelete: delete, onDuplicate: duplicate)
+    }
+
+    /// ⌘D duplicates the selected question (even while typing in it).
+    private func shortcuts(_ lesson: Lesson) -> some View {
+        Button("Duplicate") { if let s = selection { duplicate(s) } }
+            .keyboardShortcut("d", modifiers: .command)
+            .disabled(selected(lesson)?.question == nil)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
     }
 
     // MARK: Changes
 
-    private func update(_ change: (inout Lesson) -> Void) {
-        store.update { lib in
-            guard var l = lib.lesson(lessonId) else { return }
-            change(&l)
-            lib.save(l)
-        }
+    private func newQuestion(_ kind: NewQuestion, at index: Int) {
+        var q = Question(text: "", options: ["", "", "", ""], correct: kind == .opinion ? nil : 0)
+        if kind == .quickCheck { q.graded = false }
+        edits.insert([.question(q)], at: index, name: kind == .opinion ? "Insert Opinion Question" : kind == .quickCheck ? "Insert Quick Check" : "Insert Question")
+        selection = q.id
+        DispatchQueue.main.async { focus = .question }
     }
 
-    private func addPDF(_ url: URL, purpose: PDFPurpose, lesson: Lesson) {
+    private func delete(_ id: UUID) {
+        let next = edits.delete(id)
+        if selection == id || selection == nil { selection = next }
+        focus = .timeline
+    }
+
+    private func duplicate(_ id: UUID) {
+        if let copy = edits.duplicate(id) { selection = copy }
+    }
+
+    private func addFile(_ url: URL, purpose: FilePurpose, lesson: Lesson) {
         let ok = url.startAccessingSecurityScopedResource()
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
         do {
             let data = try Data(contentsOf: url)
+            if case .replace(let slideId) = purpose {
+                try replacePicture(slideId, data: data, lesson: lesson)
+                return
+            }
             let deck = try PDFDeck(data: data)
             let file = try SlideStore.shared.savePDF(data, lessonId: lesson.id)
             let titles = deck.titles()
             switch purpose {
             case .addPictures:
-                update { $0.attachPages(file: file, pageCount: deck.pageCount, aspect: deck.aspect(), titles: titles) }
-            case .appendSlides:
+                edits.change("Add Slide Pictures") { $0.attachPages(file: file, pageCount: deck.pageCount, aspect: deck.aspect(), titles: titles) }
+            case .appendSlides(let at):
                 let texts = deck.texts()
                 let slides = (0..<deck.pageCount).map { LessonItem.slide(LessonSlide(file: file, page: $0, title: titles[$0], text: texts[$0], aspect: deck.aspect($0))) }
-                update { $0.insert(slides, after: selection ?? lesson.items.last?.id) }
+                edits.insert(slides, at: at, name: "Insert Slides")
+                selection = slides.first?.id
+            case .replace:
+                break
             }
             if let l = store.library.lesson(lesson.id) { SlideStore.shared.prune(l) }
         } catch {
             self.error = (error as? LocalizedError)?.errorDescription ?? "That file isn't a PDF DashCards can read."
         }
     }
-}
 
-/// One cell of the filmstrip: a slide thumbnail, a question card, or a quiz block.
-struct LessonItemCell: View {
-    let lesson: Lesson
-    let item: LessonItem
-    let number: Int?
-    let quiz: QuestionSet?
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Text(number.map(String.init) ?? "").font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.textFaint)
-                .frame(width: 20, alignment: .trailing)
-            switch item {
-            case .slide(let s):
-                SlideImage(slide: SlideRef(s, lessonId: lesson.id), matte: .black)
-                    .frame(width: 128, height: 72)
-                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.line))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(s.title ?? "Slide \(number ?? 0)").font(.system(size: 13, weight: .medium)).lineLimit(2)
-                    if s.notes != nil { Text("Notes").font(.system(size: 11)).foregroundStyle(Theme.textFaint) }
-                }
-            case .question(let q):
-                card(label: q.correct == nil ? "OPINION QUESTION" : q.isUngradedCheck ? "QUICK CHECK" : "QUESTION", title: q.text.isEmpty ? "Untitled question" : q.text,
-                     sub: q.options.indices.map { q.letter($0) }.joined(separator: " "), icon: q.correct == nil ? "chart.bar" : "questionmark.square")
-            case .quiz:
-                card(label: "QUIZ", title: quiz?.name ?? "Deleted quiz",
-                     sub: quiz.map { "\($0.questions.count) question\($0.questions.count == 1 ? "" : "s")" } ?? "skipped", icon: "list.bullet.rectangle")
+    /// A new picture for one slide: the first page of a PDF, or an image (kept as PNG).
+    /// The old file stays until the next import, so ⌘Z can put it back.
+    private func replacePicture(_ slideId: UUID, data: Data, lesson: Lesson) throws {
+        guard var s = lesson.items.first(where: { $0.id == slideId })?.slide else { return }
+        if let deck = try? PDFDeck(data: data) {
+            s.file = try SlideStore.shared.savePDF(data, lessonId: lesson.id)
+            s.page = 0
+            s.aspect = deck.aspect(0)
+        } else {
+            guard let src = CGImageSourceCreateWithData(data as CFData, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil),
+                  let png = pngData(img) else {
+                throw SlidePictureError()
             }
-            Spacer(minLength: 0)
+            s.file = try SlideStore.shared.savePNG(png, lessonId: lesson.id, slideId: UUID())
+            s.page = nil
+            s.aspect = Double(img.width) / Double(max(1, img.height))
         }
-        .padding(.vertical, 4)
+        edits.setSlide(s, undo: "Replace Slide Picture")
     }
 
-    private func card(label: String, title: String, sub: String, icon: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon).font(.system(size: 18)).foregroundStyle(Theme.accentText).frame(width: 128, height: 56)
-                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.accentSoft))
-                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.accentLine))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(Theme.sectionLabel).tracking(0.44).foregroundStyle(Theme.accentText)
-                Text(title).font(.system(size: 13, weight: .medium)).lineLimit(2)
-                Text(sub).font(.system(size: 11)).foregroundStyle(Theme.textFaint)
-            }
-        }
+    private struct SlidePictureError: LocalizedError {
+        var errorDescription: String? { "That file isn't a picture or PDF DashCards can read." }
     }
 }
 
