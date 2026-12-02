@@ -212,10 +212,10 @@ struct LessonInspector: View {
             VStack(alignment: .leading, spacing: 6) {
                 SectionLabel("Slide pictures")
                 if missing > 0 {
-                    Text("\(missing) slide picture\(missing == 1 ? " isn't" : "s aren't") on this device yet. On the device that imported the slides, open this lesson and choose Send slide pictures.")
+                    Text("\(missing) slide picture\(missing == 1 ? " isn't" : "s aren't") on this device yet. On the device that imported the slides, open this presentation and choose Send slide pictures.")
                         .foregroundStyle(Theme.wrong)
                 } else {
-                    Text("They stay on this device. The lesson's order, questions and notes sync to your other devices.")
+                    Text("They stay on this device. The presentation's order, questions and notes sync to your other devices.")
                         .foregroundStyle(Theme.textFaint)
                 }
                 if remoteHost.isConnected, bytes > 0, case .connected(let name) = remoteHost.state {

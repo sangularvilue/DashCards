@@ -65,19 +65,49 @@ final class SessionController {
     /// Lessons: a slide (or a look back at an earlier question) is showing, so the projector belongs to the lesson.
     private(set) var parked = false
 
-    init(config: Config, store: LibraryStore) {
+    /// `resuming`: an earlier run of the same presentation with this class, continued (its
+    /// answers stay, and game scores carry on from them) instead of starting a new session.
+    init(config: Config, store: LibraryStore, resuming: Session? = nil) {
         self.config = config
         self.store = store
         roster = store.library.roster(config.classGroup.id)
         byCard = Dictionary(roster.map { ($0.card, $0) }, uniquingKeysWith: { a, _ in a })
-        let teamGame = config.game ? config.teamRule.flatMap {
-            store.library.teamGame(for: config.classGroup.id, rule: $0, source: config.teamSource, randomCount: config.teamCount)
-        } : nil
-        session = Session(classId: config.classGroup.id, setId: config.set.id, setName: config.set.name, game: config.game,
-                          speedBonus: config.speedBonus, teamGame: teamGame)
-        session.lessonId = config.lessonId
+        if var earlier = resuming {
+            // Keep the teams the game started with; follow today's choice of game mode.
+            if !config.game { earlier.teamGame = nil } else if earlier.teamGame == nil {
+                earlier.teamGame = config.teamRule.flatMap {
+                    store.library.teamGame(for: config.classGroup.id, rule: $0, source: config.teamSource, randomCount: config.teamCount)
+                }
+            }
+            earlier.game = config.game
+            earlier.speedBonus = config.speedBonus
+            earlier.setName = config.set.name
+            earlier.lessonFinished = nil
+            session = earlier
+            resumed = true
+            boardBase = earlier.asked.count // the first scoreboard after resuming shows today's gains
+        } else {
+            let teamGame = config.game ? config.teamRule.flatMap {
+                store.library.teamGame(for: config.classGroup.id, rule: $0, source: config.teamSource, randomCount: config.teamCount)
+            } : nil
+            session = Session(classId: config.classGroup.id, setId: config.set.id, setName: config.set.name, game: config.game,
+                              speedBonus: config.speedBonus, teamGame: teamGame)
+            session.lessonId = config.lessonId
+        }
         store.update { $0.save(session) }
         publish()
+    }
+
+    /// This session continues an earlier run (a presentation resumed with the same class).
+    private(set) var resumed = false
+
+    /// Presentations: remember where the teacher is, so presenting again to this class resumes here.
+    func recordLessonPosition(_ position: Int, stepId: String?, finished: Bool = false) {
+        guard session.lessonPosition != position || session.lessonStepId != stepId || (session.lessonFinished == true) != finished else { return }
+        session.lessonPosition = position
+        session.lessonStepId = stepId
+        session.lessonFinished = finished ? true : nil
+        save()
     }
 
     var rosterCards: Set<Int> { Set(roster.map(\.card)) }

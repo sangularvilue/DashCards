@@ -188,6 +188,13 @@ public struct Session: Codable, Identifiable, Hashable, Sendable {
     public var teamGame: TeamGame?
     /// The lesson presented, when this session came from one (`setId` is then the lesson's id).
     public var lessonId: UUID?
+    /// Presentations: where the teacher was (an index into `LessonPlan.steps`), so presenting it to
+    /// the same class again resumes there. Also `lessonStepId`, which survives edits to the deck.
+    public var lessonPosition: Int?
+    /// Presentations: the id of the step the teacher was on (`LessonStep.id`).
+    public var lessonStepId: String?
+    /// Presentations: the run reached the end (rather than being ended partway).
+    public var lessonFinished: Bool?
 
     public init(classId: UUID, setId: UUID, setName: String, game: Bool, speedBonus: Bool, teamGame: TeamGame? = nil) {
         self.classId = classId

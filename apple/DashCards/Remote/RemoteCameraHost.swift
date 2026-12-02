@@ -45,6 +45,23 @@ final class RemoteCameraHost: NSObject {
     @ObservationIgnored private var watchdog: Task<Void, Never>?
 
     private static let codeKey = "remote.pairingCode"
+    private static let pairedKey = "remote.pairedPhone"
+
+    /// The last phone that connected with this code: while it's away, it's "reconnecting"
+    /// rather than "not paired". Forgotten with a new code.
+    private(set) var pairedPhone: String? = UserDefaults.standard.string(forKey: RemoteCameraHost.pairedKey) {
+        didSet { UserDefaults.standard.set(pairedPhone, forKey: Self.pairedKey) }
+    }
+
+    /// The phone's state in three words: connected, reconnecting, or not paired.
+    enum Link: Equatable { case connected(String), reconnecting(String), notPaired, unavailable(String) }
+    var link: Link {
+        switch state {
+        case .connected(let name): .connected(name)
+        case .unavailable(let why): .unavailable(why)
+        case .off, .waiting: pairedPhone.map { .reconnecting($0) } ?? .notPaired
+        }
+    }
 
     override init() {
         if let data = UserDefaults.standard.data(forKey: Self.codeKey), let saved = try? JSONDecoder().decode(PairingCode.self, from: data) {
@@ -79,6 +96,7 @@ final class RemoteCameraHost: NSObject {
     func newCode() {
         code = .random()
         save()
+        pairedPhone = nil
         if manager != nil {
             stop()
             start()
@@ -171,6 +189,7 @@ final class RemoteCameraHost: NSObject {
             linkLog.info("host: hello from \(name, privacy: .public)")
             watchdog?.cancel()
             state = .connected(name: name.isEmpty ? "Phone" : name)
+            pairedPhone = name.isEmpty ? "Phone" : name
             sendStatus()
             sync.didConnect()
         case let .frame(reads, fps):

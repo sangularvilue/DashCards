@@ -319,6 +319,99 @@ final class LessonTests: XCTestCase {
         XCTAssertEqual(try Library.decode(try withLesson.encoded()).lessons.map(\.items), withLesson.lessons.map(\.items)) // dates are saved to the second
     }
 
+    // MARK: Resume / start fresh
+
+    private func run(_ lesson: Lesson, classId: UUID, asking qs: [Question], at step: LessonStep?, position: Int?, finished: Bool? = nil,
+                     ended: Date = Date()) -> Session {
+        var s = Session(classId: classId, setId: lesson.id, setName: lesson.name, game: false, speedBonus: false)
+        s.lessonId = lesson.id
+        s.asked = qs.map { AskedQuestion(question: $0, openedAt: Date(), lockedAt: Date(), timerSec: 0, rosterIds: [], responses: []) }
+        s.lessonStepId = step?.id
+        s.lessonPosition = position
+        s.lessonFinished = finished
+        s.endedAt = ended
+        return s
+    }
+
+    func testResumeFindsWhereTheClassStopped() {
+        var lib = Library.sample()
+        let (lesson, quiz) = sampleLesson(&lib)
+        let plan = LessonPlan(lesson: lesson, library: lib)
+        let cls = lib.classes(in: lesson.courseId)[0].id
+        let other = UUID()
+        let slideOne = quiz.questions.count // the first slide comes after the quiz block
+        let s = run(lesson, classId: cls, asking: Array(quiz.questions), at: plan.steps[slideOne], position: slideOne)
+        lib.save(s)
+        lib.save(run(lesson, classId: other, asking: [], at: nil, position: 0))
+        XCTAssertEqual(lib.runs(ofLesson: lesson.id, classId: cls).map(\.id), [s.id])
+        XCTAssertEqual(lib.lastRun(ofLesson: lesson.id, classId: cls)?.id, s.id)
+
+        let r = plan.resume(s)
+        XCTAssertEqual(r.position, slideOne)
+        XCTAssertEqual(r.answered, quiz.questions.count)
+        XCTAssertEqual(r.questionCount, quiz.questions.count + 2)
+        XCTAssertEqual(r.whereLabel, "Slide 1 of 2")
+        XCTAssertEqual(r.summary, "Slide 1 of 2 · \(quiz.questions.count) of \(quiz.questions.count + 2) questions answered")
+        XCTAssertFalse(r.finished)
+
+        // The step id wins over the number, so a slide inserted earlier doesn't move the resume point.
+        var edited = lesson
+        edited.items.insert(.slide(LessonSlide(title: "New")), at: 0)
+        let plan2 = LessonPlan(lesson: edited, library: lib)
+        XCTAssertEqual(plan2.resumePosition(of: s), slideOne + 1)
+        // Without the step, the number is clamped to the deck.
+        var lost = s
+        lost.lessonStepId = "gone"
+        lost.lessonPosition = 999
+        XCTAssertEqual(plan.resumePosition(of: lost), plan.steps.count - 1)
+        // A run saved before positions were kept: where its last question was.
+        lost.lessonPosition = nil
+        XCTAssertEqual(plan.resumePosition(of: lost), quiz.questions.count - 1)
+        lost.asked = []
+        XCTAssertEqual(plan.resumePosition(of: lost), 0)
+
+        // A finished run resumes from the start, with its answers.
+        var done = s
+        done.lessonFinished = true
+        XCTAssertEqual(plan.resume(done).position, 0)
+        XCTAssertEqual(plan.resume(done).stoppedAt, slideOne)
+        XCTAssertTrue(plan.resume(done).summary.hasPrefix("Finished"))
+        XCTAssertEqual(plan.whereLabel(plan.step(forQuestion: quiz.questions.count + 1)!), "Question \(quiz.questions.count + 2) of \(quiz.questions.count + 2)")
+    }
+
+    func testLatestRunIsResumedAndStartFreshClearsOnlyThatClass() throws {
+        var lib = Library.sample()
+        let (lesson, quiz) = sampleLesson(&lib)
+        let cls = lib.classes(in: lesson.courseId)[0].id
+        let other = UUID()
+        let old = run(lesson, classId: cls, asking: [quiz.questions[0]], at: nil, position: 1, ended: Date(timeIntervalSince1970: 1000))
+        let new = run(lesson, classId: cls, asking: [quiz.questions[0]], at: nil, position: 2, ended: Date(timeIntervalSince1970: 5000))
+        let elsewhere = run(lesson, classId: other, asking: [], at: nil, position: 3)
+        lib.save(new); lib.save(old); lib.save(elsewhere)
+        XCTAssertEqual(lib.lastRun(ofLesson: lesson.id, classId: cls)?.id, new.id)
+
+        // Fields survive JSON and sync.
+        let before = lib
+        var a = lib
+        a.stampChanges(from: Library(), at: 5)
+        let round = try Library.decode(try a.encoded())
+        XCTAssertEqual(round.sessions.first { $0.id == new.id }?.lessonPosition, 2)
+
+        XCTAssertEqual(lib.deleteRuns(ofLesson: lesson.id, classId: cls), 2)
+        XCTAssertNil(lib.lastRun(ofLesson: lesson.id, classId: cls))
+        XCTAssertEqual(lib.lastRun(ofLesson: lesson.id, classId: other)?.id, elsewhere.id)
+
+        // The deletion syncs to another device.
+        var b = before
+        b.stampChanges(from: Library(), at: 5)
+        var c = b
+        let pre = c
+        XCTAssertEqual(c.deleteRuns(ofLesson: lesson.id, classId: cls), 2)
+        c.stampChanges(from: pre, at: 10)
+        b.merge(c.changes(for: b.manifest()))
+        XCTAssertNil(b.lastRun(ofLesson: lesson.id, classId: cls))
+    }
+
     func testSlideFilesTravelOnlyWithSafePaths() throws {
         let lesson = UUID(), deck = UUID(), slide = UUID()
         let pdf = SyncMessage.slideFile(path: "\(lesson.uuidString)/deck-\(deck.uuidString).pdf", data: Data("%PDF-1.7 ...".utf8))

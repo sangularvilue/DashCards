@@ -224,6 +224,102 @@ extension Library {
 
     /// Sessions in which this lesson was presented.
     public func sessions(ofLesson id: UUID) -> [Session] { sessions.filter { $0.lessonId == id } }
+
+    /// The runs of this lesson with one class, oldest first.
+    public func runs(ofLesson id: UUID, classId: UUID) -> [Session] {
+        sessions.filter { $0.lessonId == id && $0.classId == classId }.sorted { $0.lastActiveAt < $1.lastActiveAt }
+    }
+
+    /// The run to resume when this lesson is presented to this class again: the latest one.
+    public func lastRun(ofLesson id: UUID, classId: UUID) -> Session? { runs(ofLesson: id, classId: classId).last }
+
+    /// "Start fresh": removes every earlier run of this lesson with this class from history, so
+    /// its answers don't count twice. Returns how many went. (Deletions sync like any other.)
+    @discardableResult
+    public mutating func deleteRuns(ofLesson id: UUID, classId: UUID) -> Int {
+        let before = sessions.count
+        sessions.removeAll { $0.lessonId == id && $0.classId == classId }
+        return before - sessions.count
+    }
+}
+
+extension Session {
+    /// When the class last saw this session: when it was last ended, or when it started.
+    public var lastActiveAt: Date { max(endedAt ?? startedAt, startedAt) }
+}
+
+// MARK: Resuming
+
+/// Where an earlier run of a presentation got to with a class, for "Resume" / "Start fresh".
+public struct LessonResume: Equatable, Sendable {
+    /// The step to open at.
+    public var position: Int
+    /// The step the teacher was on (where the run stopped).
+    public var stoppedAt: Int
+    public var stepCount: Int
+    /// Questions of the presentation that were answered in that run.
+    public var answered: Int
+    public var questionCount: Int
+    /// The run reached the end, so resuming goes back to the start (answers already given still show).
+    public var finished: Bool
+    public var lastActive: Date
+    /// "Slide 12 of 40", "Question 3 of 6", "The leaderboard".
+    public var whereLabel: String
+
+    /// "Slide 12 of 40 · 3 of 6 questions answered" (the caller adds the date).
+    public var summary: String {
+        var parts = [finished ? "Finished" : whereLabel]
+        if questionCount > 0 { parts.append("\(answered) of \(questionCount) question\(questionCount == 1 ? "" : "s") answered") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+extension LessonPlan {
+    /// The questions of this plan that were asked (and answered) in a session.
+    public func answeredCount(in session: Session) -> Int {
+        let asked = Set(session.asked.map(\.question.id))
+        return questions.filter { asked.contains($0.id) }.count
+    }
+
+    /// Where the session stopped: the step it saved (by id, so edits to the deck don't move it;
+    /// by number if that step is gone), or for a run saved before positions were kept, the
+    /// last question it asked.
+    public func stoppedPosition(of session: Session) -> Int {
+        guard !steps.isEmpty else { return 0 }
+        if let id = session.lessonStepId, let i = steps.firstIndex(where: { $0.id == id }) { return i }
+        if let p = session.lessonPosition { return min(max(0, p), steps.count - 1) }
+        let asked = Set(session.asked.map(\.question.id))
+        if let last = questions.indices.last(where: { asked.contains(questions[$0].id) }), let s = step(forQuestion: last) { return s }
+        return 0
+    }
+
+    /// Where a resumed run opens: where it stopped, or the start if it had reached the end.
+    public func resumePosition(of session: Session) -> Int {
+        session.lessonFinished == true ? 0 : stoppedPosition(of: session)
+    }
+
+    /// "Slide 12 of 40", "Question 3 of 6", "The leaderboard": where step `i` is, in the teacher's words.
+    public func whereLabel(_ i: Int) -> String {
+        guard steps.indices.contains(i) else { return "The start" }
+        switch steps[i].kind {
+        case .slide:
+            let isSlide: (LessonStep) -> Bool = { if case .slide = $0.kind { true } else { false } }
+            return "Slide \(steps.prefix(i + 1).filter(isSlide).count) of \(steps.filter(isSlide).count)"
+        case .question(let qi):
+            return "Question \(qi + 1) of \(questions.count)"
+        case .leaderboard:
+            return "The leaderboard"
+        }
+    }
+
+    /// What resuming this session would do.
+    public func resume(_ session: Session) -> LessonResume {
+        let stopped = stoppedPosition(of: session)
+        return LessonResume(position: resumePosition(of: session), stoppedAt: stopped, stepCount: steps.count,
+                            answered: answeredCount(in: session), questionCount: questions.count,
+                            finished: session.lessonFinished == true, lastActive: session.lastActiveAt,
+                            whereLabel: whereLabel(stopped))
+    }
 }
 
 extension Lesson {

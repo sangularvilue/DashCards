@@ -340,6 +340,10 @@ struct ProjectorCommand: View {
         }
         .keyboardShortcut("p", modifiers: [.command, .shift])
         Button("Exit Projector Full Screen") { ProjectorPlacement.shared.exitFullScreen() }
+        Divider()
+        // The pairing code, any time: a new phone, or the same one again, even mid-session.
+        Button("Pair a Phone…") { PairingMenu.shared.showing = true }
+            .keyboardShortcut("k", modifiers: [.command, .shift])
     }
 }
 #endif

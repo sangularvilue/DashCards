@@ -115,3 +115,89 @@ struct RemoteCameraStatus: View {
         }
     }
 }
+
+/// Asks the window to show the pairing code (Mac: View ▸ Pair a Phone…, ⇧⌘K).
+@MainActor @Observable
+final class PairingMenu {
+    static let shared = PairingMenu()
+    var showing = false
+}
+
+/// In the header of a live session or presentation: how the phone is doing (connected,
+/// reconnecting, not paired), and a menu to pair one (or pair again) and choose the camera.
+/// Pairing mid-session doesn't interrupt anything: once the phone connects it becomes the
+/// camera and its reads go into the open question (unless this device's camera was chosen).
+struct PhoneCameraMenu: View {
+    @Environment(RemoteCameraHost.self) private var host
+    @Environment(SessionRunner.self) private var runner
+    @State private var showPairing = false
+
+    var body: some View {
+        Menu {
+            Section(detail) {
+                Button(pairTitle) { showPairing = true }
+                if runner.inSession {
+                    if runner.cameraSource == .phone {
+                        Button("Use this device's camera") { runner.useThisDeviceCamera() }
+                    } else if host.isConnected {
+                        Button("Use the phone") { runner.usePhoneCamera() }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Circle().fill(dot).frame(width: 7, height: 7)
+                Image(systemName: "iphone").foregroundStyle(Theme.accent)
+                Text(title).lineLimit(1)
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.window))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.lineStrong))
+            .contentShape(Rectangle())
+        }
+        #if os(macOS)
+        .menuStyle(.borderlessButton)
+        #endif
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("The phone camera: pair a phone, or use this device's camera")
+        .accessibilityLabel("Phone: \(title)")
+        .sheet(isPresented: $showPairing) { PairingSheet(host: host) }
+    }
+
+    private var title: String {
+        switch host.link {
+        case .connected(let name): runner.inSession && runner.cameraSource == .thisDevice ? "\(name) · connected" : "\(name) · camera"
+        case .reconnecting(let name): "\(name) · reconnecting…"
+        case .notPaired: "No phone · Pair…"
+        case .unavailable: "No Bluetooth"
+        }
+    }
+
+    private var detail: String {
+        switch host.link {
+        case .connected:
+            runner.inSession && runner.cameraSource == .thisDevice
+                ? "Connected. This device's camera is reading the cards."
+                : "Connected. It reads the cards; no video comes to this device."
+        case .reconnecting: "Not connected. Open DashCards on the phone; it reconnects by itself."
+        case .notPaired: "No phone paired. Scan the code with an iPhone to use it as the camera."
+        case .unavailable(let why): why
+        }
+    }
+
+    private var pairTitle: String {
+        if case .notPaired = host.link { return "Pair a phone…" }
+        return "Pair again, or another phone…"
+    }
+
+    private var dot: Color {
+        switch host.link {
+        case .connected: Theme.right
+        case .reconnecting: Theme.wrong
+        case .notPaired, .unavailable: Theme.lineStrong
+        }
+    }
+}

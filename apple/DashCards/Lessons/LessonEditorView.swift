@@ -23,12 +23,12 @@ struct CourseLessonList: View {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Lessons").font(Theme.display(28))
-                            Text("\(lib.course(courseId)?.name ?? "") · \(lessons.count) lesson\(lessons.count == 1 ? "" : "s")")
+                            Text("Presentations").font(Theme.display(28))
+                            Text("\(lib.course(courseId)?.name ?? "") · \(lessons.count) presentation\(lessons.count == 1 ? "" : "s")")
                                 .font(.system(size: 13)).foregroundStyle(Theme.textMuted)
                         }
                         Spacer()
-                        Button { showNew = true } label: { Label("New lesson", systemImage: "plus") }
+                        Button { showNew = true } label: { Label("New presentation", systemImage: "plus") }
                             .buttonStyle(PrimaryButtonStyle(compact: true)).fixedSize()
                     }
                     if lessons.isEmpty {
@@ -42,7 +42,7 @@ struct CourseLessonList: View {
                             Button { showNew = true } label: {
                                 VStack(spacing: 8) {
                                     Image(systemName: "plus").font(.system(size: 24, weight: .semibold))
-                                    Text("New lesson").font(.system(size: 14, weight: .semibold))
+                                    Text("New presentation").font(.system(size: 14, weight: .semibold))
                                     Text("PowerPoint, Keynote, PDF or a Google Slides link")
                                         .font(.system(size: 12)).foregroundStyle(Theme.textFaint).multilineTextAlignment(.center)
                                 }
@@ -62,8 +62,8 @@ struct CourseLessonList: View {
             .navigationDestination(for: UUID.self) { LessonEditorView(lessonId: $0) }
             .sheet(isPresented: $showNew) { NewLessonSheet(courseId: courseId) { path = [$0] } }
             .sheet(item: $presenting) { PresentLessonSheet(lessonId: $0) }
-            .confirmationDialog("Delete \(deleting?.name ?? "this lesson")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-                Button("Delete lesson", role: .destructive) {
+            .confirmationDialog("Delete \(deleting?.name ?? "this presentation")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+                Button("Delete presentation", role: .destructive) {
                     if let id = deleting?.id {
                         store.update { $0.deleteLesson(id) }
                         SlideStore.shared.deleteLesson(id)
@@ -77,7 +77,7 @@ struct CourseLessonList: View {
     private var emptyState: some View {
         VStack(spacing: 14) {
             Image(systemName: "rectangle.on.rectangle.angled").font(.system(size: 40)).foregroundStyle(Theme.accentText)
-            Text("No lessons yet").font(Theme.display(22))
+            Text("No presentations yet").font(Theme.display(22))
             Text("Import a deck, then drop a quiz at the start and a few questions along the way. You present it all from DashCards.")
                 .font(.system(size: 14)).foregroundStyle(Theme.textMuted).multilineTextAlignment(.center).frame(maxWidth: 440)
             Button("Import a deck…") { showNew = true }.buttonStyle(PrimaryButtonStyle(compact: true)).fixedSize()
@@ -88,9 +88,9 @@ struct CourseLessonList: View {
     }
 
     private func lastPresented(_ l: Lesson, in lib: Library) -> String? {
-        guard let s = lib.sessions(ofLesson: l.id).max(by: { $0.startedAt < $1.startedAt }) else { return nil }
+        guard let s = lib.sessions(ofLesson: l.id).max(by: { $0.lastActiveAt < $1.lastActiveAt }) else { return nil }
         let cls = lib.classGroup(s.classId)?.name ?? "a class"
-        return "Presented to \(cls) · \(s.startedAt.formatted(.relative(presentation: .named)))"
+        return "Presented to \(cls) · \(s.lastActiveAt.formatted(.relative(presentation: .named)))"
     }
 }
 
@@ -267,7 +267,7 @@ struct LessonEditorView: View {
                 if let s = selection, !ids.contains(s) { selection = ids.first }
             }
         } else {
-            ContentUnavailableView("This lesson was deleted", systemImage: "rectangle.on.rectangle")
+            ContentUnavailableView("This presentation was deleted", systemImage: "rectangle.on.rectangle")
         }
     }
 
@@ -324,7 +324,7 @@ struct LessonEditorView: View {
     private func topBar(_ lesson: Lesson, inspectorToggle: Bool, compact: Bool = false) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                TextField("Lesson name", text: Binding(get: { lesson.name }, set: { v in edits.update { $0.name = v } }))
+                TextField("Presentation name", text: Binding(get: { lesson.name }, set: { v in edits.update { $0.name = v } }))
                     .textFieldStyle(.plain)
                     .font(.system(size: compact ? 17 : 20, weight: .bold))
                     .lineLimit(1)
@@ -662,7 +662,7 @@ struct NewLessonSheet: View {
                 if let deck, deck.needsPDF { picturesSection(deck) }
 
                 Section("Name") {
-                    TextField("Lesson name", text: $name)
+                    TextField("Presentation name", text: $name)
                 }
                 Section {
                     Picker("Add a quiz at the start?", selection: $startQuiz) {
@@ -674,11 +674,11 @@ struct NewLessonSheet: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("New lesson")
+            .navigationTitle("New presentation")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Make lesson") { create() }
+                    Button("Make presentation") { create() }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || working != nil)
                 }
             }
@@ -765,7 +765,7 @@ struct NewLessonSheet: View {
             withPictures.kind = deck?.kind ?? .pdf
             if let d = deck, let outline = d.outline, outline.orderKnown, withPictures.pdf?.pageCount != outline.slides.filter({ !$0.hidden }).count,
                withPictures.pdf?.pageCount != outline.slides.count {
-                error = "The PDF has \(withPictures.pdf?.pageCount ?? 0) pages but the deck has \(outline.slides.count) slides, so some notes may sit on the wrong slide. Check them in the lesson."
+                error = "The PDF has \(withPictures.pdf?.pageCount ?? 0) pages but the deck has \(outline.slides.count) slides, so some notes may sit on the wrong slide. Check them in the presentation."
             } else {
                 error = nil
             }
@@ -810,6 +810,7 @@ struct PresentLessonSheet: View {
     @State private var game: Bool
     @State private var speedBonus: Bool
     @State private var pacing: ScoreboardPacing
+    @State private var confirmFresh = false
 
     init(lessonId: UUID) {
         self.lessonId = lessonId
@@ -832,7 +833,7 @@ struct PresentLessonSheet: View {
                         ForEach(classes) { c in Text("\(c.name) (\(lib.roster(c.id).count))").tag(c.id.uuidString) }
                     }
                 } footer: {
-                    Text(questions == 0 ? "This lesson has no questions yet, so nothing is saved to history."
+                    Text(questions == 0 ? "This presentation has no questions yet, so nothing is saved to history."
                          : "Answers to its \(questions) question\(questions == 1 ? "" : "s") are saved to history as one session, so you can compare classes.")
                 }
                 Section("For the questions") {
@@ -863,16 +864,60 @@ struct PresentLessonSheet: View {
                     Text("Game")
                 } footer: {
                     Text(game ? gameFooter(lesson)
-                              : "Off for this lesson. Turn it on to score the quiz questions; DashCards remembers it for this lesson.")
+                              : "Off for this presentation. Turn it on to score the quiz questions; DashCards remembers it for this presentation.")
                 }
-                Section {
-                    Button("Present to \(cls?.name ?? "the class")") { start(lesson, cls) }
+                let cantStart = lesson == nil || cls == nil || (questions > 0 && lib.roster(cls?.id ?? UUID()).isEmpty)
+                // Presented to this class before: carry on (the default), or start again from nothing.
+                if let lesson, let cls, let earlier = lib.lastRun(ofLesson: lesson.id, classId: cls.id) {
+                    let r = resumeInfo(lesson, earlier)
+                    Section {
+                        Button { start(lesson, cls, resume: true) } label: {
+                            VStack(spacing: 3) {
+                                Text("Resume")
+                                Text("\(r.summary) · \(r.lastActive.formatted(.relative(presentation: .named)))")
+                                    .font(.system(size: 12, weight: .regular)).opacity(0.9).lineLimit(2).multilineTextAlignment(.center)
+                            }
+                        }
                         .buttonStyle(PrimaryButtonStyle(large: true))
+                        .keyboardShortcut(.defaultAction)
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
-                        .disabled(lesson == nil || cls == nil || (questions > 0 && lib.roster(cls?.id ?? UUID()).isEmpty))
-                } footer: {
-                    ProjectorDestination()
+                        .disabled(cantStart)
+                        Button { confirmFresh = true } label: {
+                            Text("Start fresh (clears previous answers)…").foregroundStyle(Theme.wrong).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                        .disabled(cantStart)
+                        .confirmationDialog("Start fresh with \(cls.name)?", isPresented: $confirmFresh, titleVisibility: .visible) {
+                            Button("Start fresh", role: .destructive) {
+                                store.update { $0.deleteRuns(ofLesson: lesson.id, classId: cls.id) }
+                                start(lesson, cls, resume: false)
+                            }
+                        } message: {
+                            Text(freshWarning(lesson, cls, r))
+                        }
+                    } header: {
+                        Text("\(cls.name) has seen this presentation")
+                    } footer: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(r.finished
+                                 ? "Resume goes back to the first slide with their answers kept: questions already asked show their results, and game scores carry on."
+                                 : "Resume opens at \(r.whereLabel.lowercased()) with their answers kept: questions already asked show their results, the rest open as usual, and game scores carry on.")
+                            ProjectorDestination()
+                        }
+                    }
+                } else {
+                    Section {
+                        Button("Present to \(cls?.name ?? "the class")") { start(lesson, cls, resume: false) }
+                            .buttonStyle(PrimaryButtonStyle(large: true))
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets())
+                            .disabled(cantStart)
+                    } footer: {
+                        ProjectorDestination()
+                    }
                 }
             }
             .formStyle(.grouped)
@@ -880,11 +925,24 @@ struct PresentLessonSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         #if os(macOS)
-        .frame(minWidth: 480, minHeight: 520)
+        .frame(minWidth: 480, minHeight: 560)
         #endif
     }
 
-    private func start(_ lesson: Lesson?, _ cls: ClassGroup?) {
+    /// Where the class's earlier run got to (with game mode's final leaderboard, as presented).
+    private func resumeInfo(_ lesson: Lesson, _ earlier: Session) -> LessonResume {
+        var plan = LessonPlan(lesson: lesson, library: store.library)
+        if game { plan.addFinalLeaderboardIfNeeded() }
+        return plan.resume(earlier)
+    }
+
+    private func freshWarning(_ lesson: Lesson, _ cls: ClassGroup, _ r: LessonResume) -> String {
+        let runs = store.library.runs(ofLesson: lesson.id, classId: cls.id).count
+        let what = r.answered == 0 ? "where they got to" : "their answers to \(r.answered) question\(r.answered == 1 ? "" : "s")"
+        return "This deletes \(what) from history\(runs > 1 ? " (\(runs) earlier runs)" : ""), so they don't count twice in the class's results, and starts again from the first slide. It can't be undone."
+    }
+
+    private func start(_ lesson: Lesson?, _ cls: ClassGroup?, resume: Bool) {
         guard let lesson, let cls else { return }
         LessonPresentOptions(game: game, speedBonus: speedBonus, pacing: pacing).save(lessonId: lesson.id)
         var base = SessionController.Config(
@@ -896,14 +954,14 @@ struct PresentLessonSheet: View {
             showWaiting: showWaiting, shuffleAnswers: shuffleAnswers)
         base.scoreboardPacing = pacing
         dismiss()
-        runner.start(lesson: lesson, base: base)
+        runner.start(lesson: lesson, base: base, resume: resume)
     }
 
     private func gameFooter(_ lesson: Lesson?) -> String {
         let plan = lesson.map { LessonPlan(lesson: $0, library: store.library) }
-        var s = "Scores add up across every scored question in the lesson, quizzes and questions with a right answer. Opinion questions and quick checks don't score."
-        if plan?.hasScoredQuestions == false { s = "Nothing in this lesson scores yet: opinion questions and quick checks don't." }
-        else if plan?.needsFinalLeaderboard == true { s += " The lesson doesn't end with a quiz, so a Leaderboard comes at the end." }
+        var s = "Scores add up across every scored question in the presentation, quizzes and questions with a right answer. Opinion questions and quick checks don't score."
+        if plan?.hasScoredQuestions == false { s = "Nothing in this presentation scores yet: opinion questions and quick checks don't." }
+        else if plan?.needsFinalLeaderboard == true { s += " The presentation doesn't end with a quiz, so a Leaderboard comes at the end." }
         return s
     }
 }

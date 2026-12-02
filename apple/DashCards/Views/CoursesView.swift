@@ -60,7 +60,7 @@ struct CoursesView: View {
                             }
                         }
                         Button { newQuizFor = course.id } label: { Label("New quiz", systemImage: "plus") }
-                        Button { newLessonFor = course.id } label: { Label("New lesson", systemImage: "plus") }
+                        Button { newLessonFor = course.id } label: { Label("New presentation", systemImage: "plus") }
                         NavigationLink(value: Route.course(course.id)) {
                             Label("Course settings and classes", systemImage: "gearshape")
                         }

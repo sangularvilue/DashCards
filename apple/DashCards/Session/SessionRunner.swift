@@ -41,16 +41,49 @@ final class SessionRunner {
     }
 
     /// Presents a lesson to a class, with the session options in `base` (class, countdown, game, camera…).
-    func start(lesson: Lesson, base: SessionController.Config) {
+    /// With `resume`, the class's earlier run carries on: its answers stay, it opens where they
+    /// left off (the start, if that run reached the end) and game scores continue. Without it, a new run.
+    func start(lesson: Lesson, base: SessionController.Config, resume: Bool = false) {
+        let (l, at) = Self.prepare(lesson: lesson, base: base, resume: resume, store: store)
+        l.onChange = { [weak self] in self?.pushSessionStatus() }
+        self.lesson = l
+        lessonBase = base
+        run(l.session)
+        l.start(at: at)
+    }
+
+    /// The presentation's controllers, continuing the class's last run when `resume` (and there
+    /// is one), and the step to open at.
+    static func prepare(lesson: Lesson, base: SessionController.Config, resume: Bool, store: LibraryStore) -> (LessonController, Int) {
         var plan = LessonPlan(lesson: lesson, library: store.library)
         // Game mode: a lesson that doesn't end with a quiz gets a final "Leaderboard" step.
         if base.game { plan.addFinalLeaderboardIfNeeded() }
-        let c = SessionController(config: LessonController.config(for: lesson, plan: plan, base: base), store: store)
-        let l = LessonController(lesson: lesson, plan: plan, session: c)
-        l.onChange = { [weak self] in self?.pushSessionStatus() }
-        self.lesson = l
-        run(c)
-        l.start()
+        let earlier = resume ? store.library.lastRun(ofLesson: lesson.id, classId: base.classGroup.id) : nil
+        let c = SessionController(config: LessonController.config(for: lesson, plan: plan, base: base), store: store, resuming: earlier)
+        return (LessonController(lesson: lesson, plan: plan, session: c), earlier.map { plan.resumePosition(of: $0) } ?? 0)
+    }
+
+    /// What ending a run leaves in history. A presentation that asked nothing leaves no session,
+    /// unless the teacher stopped partway: then it's kept so the next run with this class resumes there.
+    static func keepsSession(_ s: Session) -> Bool {
+        guard s.lessonId != nil, s.asked.isEmpty else { return true }
+        return s.lessonFinished != true && (s.lessonPosition ?? 0) > 0
+    }
+
+    /// The options a presentation was started with, for "Start fresh" partway through.
+    private var lessonBase: SessionController.Config?
+
+    /// "Start fresh" during a resumed presentation: the class's earlier answers to it are deleted
+    /// from history (so they don't count twice) and the presentation starts again from the top.
+    func startFresh() {
+        guard let l = lesson, let c = controller, let base = lessonBase else { return }
+        let keepThisCamera = choseThisDevice
+        c.onPublish = nil
+        c.onActiveChange = nil
+        c.close()
+        store.update { $0.deleteRuns(ofLesson: l.lesson.id, classId: base.classGroup.id) }
+        start(lesson: store.library.lesson(l.lesson.id) ?? l.lesson, base: base)
+        if keepThisCamera { useThisDeviceCamera() }
     }
 
     private func run(_ c: SessionController) {
@@ -139,14 +172,14 @@ final class SessionRunner {
     private func wrapUp() {
         guard let c = controller else { return }
         finished = c.session
-        // A lesson presented without asking anything leaves no session in history.
-        if c.session.lessonId != nil, c.session.asked.isEmpty {
+        if !Self.keepsSession(c.session) {
             let id = c.session.id
             store.update { $0.deleteSession(id) }
             finished = nil
         }
         controller = nil
         lesson = nil
+        lessonBase = nil
         scanner.stop()
         scanner.onReads = nil
         remoteHost.onReads = nil

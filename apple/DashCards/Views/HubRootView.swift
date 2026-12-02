@@ -42,6 +42,8 @@ struct HubRootView: View {
         .frame(minWidth: 960, minHeight: 640)
         #endif
         .backupFlows(saving: Bindable(BackupMenu.shared).saving, restoring: Bindable(BackupMenu.shared).restoring)
+        // View ▸ Pair a Phone… (⇧⌘K), any time, including during a session.
+        .sheet(isPresented: Bindable(PairingMenu.shared).showing) { PairingSheet(host: remoteHost) }
         .onChange(of: welcomeDone) { _, isDone in
             if isDone {
                 showWelcome = false
@@ -137,7 +139,7 @@ private struct HubSidebar: View {
                     }
                     .tag(HubRootView.SidebarItem.tests(course.id))
                     HStack {
-                        Text("Lessons")
+                        Text("Presentations")
                         Spacer()
                         Text("\(lib.lessons(in: course.id).count)").monospacedDigit().foregroundStyle(.secondary)
                     }
@@ -289,7 +291,7 @@ private struct PhoneStatusRow: View {
     private var title: String {
         switch host.state {
         case .connected(let name): "\(name) · camera ready"
-        case .waiting: "No phone connected"
+        case .waiting: host.pairedPhone.map { "\($0) · reconnecting" } ?? "No phone connected"
         case .unavailable: "Bluetooth unavailable"
         case .off: "Phone camera off"
         }
@@ -298,7 +300,7 @@ private struct PhoneStatusRow: View {
     private var detail: String {
         switch host.state {
         case .connected: host.sync.summary ?? "Connected"
-        case .waiting: "Click to pair an iPhone"
+        case .waiting: host.pairedPhone == nil ? "Click to pair an iPhone" : "Open DashCards on it, or click to pair again"
         case .unavailable(let why): why
         case .off: "Starting Bluetooth…"
         }

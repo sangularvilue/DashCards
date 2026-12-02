@@ -87,6 +87,7 @@ struct LiveSessionView: View {
             questionPills
             Spacer(minLength: 12)
             if wide { ProjectorStatus(compact: true).fixedSize() }
+            PhoneCameraMenu()
             Button("End session", action: onEnd).buttonStyle(SecondaryButtonStyle())
         }
         .padding(.horizontal, 20)

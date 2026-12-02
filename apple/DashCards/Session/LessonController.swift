@@ -65,13 +65,18 @@ final class LessonController {
 
     // MARK: Moving
 
-    func start() { go(0) }
+    /// Opens at the first step, or at `position` when resuming an earlier run with this class.
+    func start(at position: Int = 0) { go(position) }
+
+    /// This presentation continues an earlier run with this class ("Resumed · Start fresh…").
+    var resumed: Bool { session.resumed }
 
     func go(_ i: Int) {
         guard !steps.isEmpty else { finish(); return }
-        guard i < steps.count else { finish(); return }
+        guard i < steps.count else { finish(reachedEnd: true); return }
         position = max(0, i)
         session.nextLabel = label(after: position)
+        session.recordLessonPosition(position, stepId: step?.id)
         switch step?.kind {
         case .slide?:
             session.park()
@@ -103,7 +108,10 @@ final class LessonController {
         go(position - 1)
     }
 
-    func finish() {
+    /// The end of the deck (`reachedEnd`), so presenting it again starts from the top; ending
+    /// partway ("End presentation") keeps the place, and the next run with this class resumes there.
+    func finish(reachedEnd: Bool = false) {
+        if reachedEnd { session.recordLessonPosition(position, stepId: step?.id, finished: true) }
         session.finish()
     }
 
@@ -113,7 +121,7 @@ final class LessonController {
 
     /// What the button says to leave step `i`.
     func label(after i: Int) -> String {
-        guard steps.indices.contains(i + 1) else { return "Finish lesson" }
+        guard steps.indices.contains(i + 1) else { return "Finish presentation" }
         let next = steps[i + 1]
         switch next.kind {
         case .slide: return "Next slide"

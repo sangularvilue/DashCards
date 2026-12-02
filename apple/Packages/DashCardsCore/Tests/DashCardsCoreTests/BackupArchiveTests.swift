@@ -67,7 +67,7 @@ final class BackupArchiveTests: XCTestCase {
         XCTAssertEqual(inv.fileBytes, 2000 + 500 + 4000 + 3000)
         XCTAssertGreaterThan(inv.libraryBytes, 1000)
         let s = inv.summary(includingFiles: true)
-        XCTAssertTrue(s.hasPrefix("Includes 2 scanned answers and 1 lesson's slides · about "), s)
+        XCTAssertTrue(s.hasPrefix("Includes 2 scanned answers and 1 presentation's slides · about "), s)
         XCTAssertTrue(inv.summary(includingFiles: false).hasPrefix("Classes, students, quizzes and results · about "))
     }
 
@@ -91,7 +91,7 @@ final class BackupArchiveTests: XCTestCase {
         XCTAssertEqual(archive.library.manifest(), lib.manifest())
         XCTAssertEqual(archive.scans, 3)
         XCTAssertEqual(archive.lessons, 1)
-        XCTAssertEqual(archive.filesDescription, "3 scanned answers and 1 lesson's slides")
+        XCTAssertEqual(archive.filesDescription, "3 scanned answers and 1 presentation's slides")
 
         // A new device: everything comes in.
         let fresh = BackupFolders(scans: root.appendingPathComponent("new/Scans"), slides: root.appendingPathComponent("new/Slides"))

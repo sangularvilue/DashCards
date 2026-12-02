@@ -7,7 +7,9 @@ import DashCardsCore
 struct LessonPresenterView: View {
     @Bindable var lesson: LessonController
     let onEnd: () -> Void
+    @Environment(SessionRunner.self) private var runner
     @State private var showSteps = false
+    @State private var confirmFresh = false
 
     var body: some View {
         GeometryReader { geo in
@@ -68,9 +70,11 @@ struct LessonPresenterView: View {
             HStack(spacing: 14) {
                 titleBlock
                 Spacer(minLength: 12)
+                if lesson.resumed { resumedControl }
                 ProjectorStatus(compact: true).fixedSize()
+                PhoneCameraMenu()
                 navButtons(list: false)
-                Button("End lesson", action: onEnd).buttonStyle(SecondaryButtonStyle())
+                Button("End presentation", action: onEnd).buttonStyle(SecondaryButtonStyle())
             }
             .padding(.horizontal, 20).padding(.vertical, 10)
             .background(Theme.window)
@@ -80,12 +84,32 @@ struct LessonPresenterView: View {
                 HStack(spacing: 10) {
                     titleBlock
                     Spacer(minLength: 8)
-                    Button("End lesson", action: onEnd).buttonStyle(SecondaryButtonStyle()).fixedSize()
+                    Button("End presentation", action: onEnd).buttonStyle(SecondaryButtonStyle()).fixedSize()
                 }
                 HStack { ProjectorStatus(compact: true); Spacer(); navButtons(list: true) }
+                HStack { PhoneCameraMenu(); Spacer(); if lesson.resumed { resumedControl } }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(Theme.window)
+        }
+    }
+
+    /// A resumed run: say so, with a way to throw the earlier answers away and start again.
+    private var resumedControl: some View {
+        HStack(spacing: 4) {
+            Text("Resumed ·").foregroundStyle(Theme.textFaint)
+            Button("Start fresh…") { confirmFresh = true }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.accentText)
+        }
+        .font(.system(size: 12))
+        .fixedSize()
+        .help("This class's earlier answers to the presentation are kept. Start fresh clears them.")
+        .confirmationDialog("Start fresh with \(lesson.session.config.classGroup.name)?", isPresented: $confirmFresh, titleVisibility: .visible) {
+            Button("Start fresh", role: .destructive) { runner.startFresh() }
+        } message: {
+            let n = lesson.session.session.asked.count
+            Text("This deletes the class's answers to this presentation\(n > 0 ? " (\(n) question\(n == 1 ? "" : "s"))" : "") from history, so they don't count twice, and starts again from the first slide. It can't be undone.")
         }
     }
 
@@ -148,7 +172,7 @@ struct LessonPresenterView: View {
                 .allowsHitTesting(false)
                 .projectorPreviewChoices()
                 if lesson.step?.kind == .leaderboard {
-                    Text(lesson.session.config.game ? "Final standings across every scored question in the lesson." : "")
+                    Text(lesson.session.config.game ? "Final standings across every scored question in the presentation." : "")
                         .font(.system(size: 13)).foregroundStyle(Theme.textMuted)
                 }
                 if !lesson.isOnSlide, let qi = lesson.questionIndex(lesson.step), let a = lesson.asked(qi) {
@@ -234,7 +258,7 @@ struct LessonPresenterView: View {
                         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).strokeBorder(Theme.line))
                 }
             } else {
-                Text("End of the lesson").font(.system(size: 13)).foregroundStyle(Theme.textMuted)
+                Text("End of the presentation").font(.system(size: 13)).foregroundStyle(Theme.textMuted)
             }
         }
     }

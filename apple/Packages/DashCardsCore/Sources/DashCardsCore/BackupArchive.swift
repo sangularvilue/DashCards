@@ -74,7 +74,7 @@ public struct BackupInventory: Sendable {
         guard includingFiles, hasFiles else { return "Classes, students, quizzes and results · \(size)" }
         var parts = [String]()
         if scans > 0 { parts.append("\(scans) scanned answer\(scans == 1 ? "" : "s")") }
-        if lessons > 0 { parts.append("\(lessons) lesson\(lessons == 1 ? "'s" : "s'") slides") }
+        if lessons > 0 { parts.append("\(lessons) presentation\(lessons == 1 ? "'s" : "s'") slides") }
         return "Includes " + parts.joined(separator: " and ") + " · " + size
     }
 }
@@ -325,7 +325,7 @@ public final class BackupArchive: @unchecked Sendable {
     public var filesDescription: String? {
         var parts = [String]()
         if scans > 0 { parts.append("\(scans) scanned answer\(scans == 1 ? "" : "s")") }
-        if lessons > 0 { parts.append("\(lessons) lesson\(lessons == 1 ? "'s" : "s'") slides") }
+        if lessons > 0 { parts.append("\(lessons) presentation\(lessons == 1 ? "'s" : "s'") slides") }
         return parts.isEmpty ? nil : parts.joined(separator: " and ")
     }
 
