@@ -70,7 +70,7 @@ enum DeckImportError: LocalizedError {
             "This deck is private. In Google Slides choose Share ▸ Anyone with the link, or File ▸ Download ▸ PDF and import that."
         case .badGoogleLink: "That isn't a Google Slides link. Copy it from the address bar or from Share ▸ Copy link."
         case .download(let why): "Couldn't download the deck: \(why)"
-        case .unknownFile: "DashCards can import PowerPoint (.pptx), Keynote (.key) and PDF files."
+        case .unknownFile: "DashCards imports PDFs and Google Slides links. Export PowerPoint or Keynote decks as a PDF first."
         }
     }
 }
@@ -80,15 +80,9 @@ extension UTType {
     static let keynote = UTType("com.apple.iwork.keynote.key") ?? UTType(filenameExtension: "key") ?? .presentation
     static let keynoteOld = UTType("com.apple.keynote.key")
     /// What "Choose a file…" accepts.
-    /// What the file picker offers. A Mac can't draw PowerPoint or Keynote slides, so it asks for a PDF;
-    /// iPad and iPhone try PowerPoint and Keynote through QuickLook.
-    static var slideDecks: [UTType] {
-        #if os(macOS)
-        [.pdf]
-        #else
-        [.pdf, .pptx, .keynote, keynoteOld].compactMap { $0 }
-        #endif
-    }
+    /// What the file picker offers: PDFs. PowerPoint and Keynote decks are exported to PDF first
+    /// (Google Slides links come in through their own route).
+    static var slideDecks: [UTType] { [.pdf] }
 }
 
 @MainActor

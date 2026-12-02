@@ -617,7 +617,7 @@ struct QuizPickerSheet: View {
 
 // MARK: - New lesson (import)
 
-/// Make a presentation from a Google Slides link or a PDF (iPad and iPhone also try PowerPoint and Keynote).
+/// Make a presentation from a Google Slides link or a PDF.
 /// Offers a quiz at the start.
 struct NewLessonSheet: View {
     @Environment(LibraryStore.self) private var store
@@ -649,11 +649,7 @@ struct NewLessonSheet: View {
                             .onSubmit { importGoogle() }
                         Button("Get slides") { importGoogle() }.disabled(googleLink.trimmingCharacters(in: .whitespaces).isEmpty || working != nil)
                     }
-                    #if os(macOS)
                     Button { picking = .deck } label: { Label("Choose a PDF…", systemImage: "doc.richtext") }
-                    #else
-                    Button { picking = .deck } label: { Label("Choose a PDF (or try a PowerPoint or Keynote file)…", systemImage: "doc.richtext") }
-                    #endif
                     if let working { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(working).foregroundStyle(Theme.textMuted) } }
                     if let error { Text(error).foregroundStyle(Theme.wrong).fixedSize(horizontal: false, vertical: true) }
                     if let deck, !deck.needsPDF { Label(found(deck), systemImage: "checkmark.circle").foregroundStyle(Theme.right) }
@@ -662,11 +658,7 @@ struct NewLessonSheet: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("DashCards works with Google Slides links and PDFs. For a Google Slides link it downloads that one deck from Google and nothing else; the deck needs to be shared as “Anyone with the link”.")
-                        #if os(macOS)
-                        Text("Using PowerPoint or Keynote? Export a PDF first, then choose it here. PowerPoint: File ▸ Export ▸ PDF. Keynote: File ▸ Export To ▸ PDF. (A Mac can't draw PowerPoint or Keynote slides without those apps.)")
-                        #else
-                        Text("PowerPoint and Keynote files: iPad and iPhone can sometimes draw them directly. If not, export a PDF and choose that (Keynote: Share ▸ Export ▸ PDF).")
-                        #endif
+                        Text("Using PowerPoint or Keynote? Export a PDF first, then choose it here. PowerPoint: File ▸ Export ▸ PDF. Keynote: File ▸ Export To ▸ PDF (on iPad: Share ▸ Export ▸ PDF).")
                     }
                 }
 
