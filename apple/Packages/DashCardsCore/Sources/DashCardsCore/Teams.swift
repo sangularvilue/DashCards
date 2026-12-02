@@ -117,9 +117,11 @@ public enum GameScoring {
     /// The teams ranked by score after these questions, with what each won on the last
     /// question and the places it moved since the one before. Labelled with the teams' own
     /// names (house names in a house game).
-    public static func teamStandings(_ asked: [AskedQuestion], game: TeamGame, speedBonus: Bool) -> [TeamStanding] {
+    /// `since`: how many of the questions the last scoreboard covered (gains and movement are
+    /// measured from there); the question before the last by default.
+    public static func teamStandings(_ asked: [AskedQuestion], game: TeamGame, speedBonus: Bool, since: Int? = nil) -> [TeamStanding] {
         let now = teamScores(asked, game: game, speedBonus: speedBonus)
-        let before = teamScores(asked.prefix(max(0, asked.count - 1)), game: game, speedBonus: speedBonus)
+        let before = teamScores(asked.prefix(max(0, min(since ?? asked.count - 1, asked.count))), game: game, speedBonus: speedBonus)
         func ranking(_ sc: [UUID: Int]) -> [UUID] {
             game.teams.sorted { (sc[$0.id] ?? 0, $1.name) > (sc[$1.id] ?? 0, $0.name) }.map(\.id)
         }
@@ -128,7 +130,7 @@ public enum GameScoring {
             guard let t = game.teams.first(where: { $0.id == id }) else { return nil }
             let was = rankBefore.firstIndex(of: id) ?? i
             return TeamStanding(team: t, score: now[id] ?? 0, gained: (now[id] ?? 0) - (before[id] ?? 0),
-                                move: asked.count > 1 ? was - i : 0)
+                                move: (since ?? asked.count - 1) > 0 ? was - i : 0)
         }
     }
 }

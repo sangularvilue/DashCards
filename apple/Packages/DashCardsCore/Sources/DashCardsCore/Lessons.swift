@@ -88,6 +88,8 @@ public struct LessonStep: Equatable, Sendable, Identifiable {
         case slide(LessonSlide)
         /// The `index`th question of the lesson (into `LessonPlan.questions`).
         case question(index: Int)
+        /// Game mode: the final standings, added at the end when the lesson doesn't end with a quiz.
+        case leaderboard
     }
     public var id: String
     public var itemId: UUID
@@ -125,6 +127,69 @@ public struct LessonPlan: Equatable, Sendable {
     /// The step that asks question `index`.
     public func step(forQuestion index: Int) -> Int? {
         steps.firstIndex { $0.kind == .question(index: index) }
+    }
+
+    // MARK: Game mode
+
+    /// Some question can change game scores (quick checks and opinion questions can't).
+    public var hasScoredQuestions: Bool { questions.contains { $0.countsTowardScores } }
+
+    /// The lesson ends with a quiz block that holds its last scored question, so the quiz's own
+    /// end (the podium when the lesson finishes) is the end of the game.
+    public var endsWithQuiz: Bool {
+        guard let last = steps.last(where: { $0.kind != .leaderboard }), last.quizName != nil,
+              let lastScored = questions.lastIndex(where: { $0.countsTowardScores }),
+              let s = step(forQuestion: lastScored) else { return false }
+        return steps[s].itemId == last.itemId
+    }
+
+    /// Game mode needs a "Leaderboard" step at the end: there are scores, and the lesson
+    /// doesn't end with a quiz (it ends with slides, or its last scored question is earlier).
+    public var needsFinalLeaderboard: Bool { hasScoredQuestions && !endsWithQuiz }
+
+    /// Adds the final "Leaderboard" step if game mode needs one (see `needsFinalLeaderboard`).
+    public mutating func addFinalLeaderboardIfNeeded() {
+        guard needsFinalLeaderboard, steps.last?.kind != .leaderboard else { return }
+        steps.append(LessonStep(id: "leaderboard", itemId: UUID(), kind: .leaderboard))
+    }
+
+    /// The questions after which a game shows the scoreboard (indices into `questions`).
+    /// Scores add up across the whole lesson either way; this is only when they're shown.
+    public func scoreboardAfter(_ pacing: ScoreboardPacing) -> Set<Int> {
+        switch pacing {
+        case .eachQuestion:
+            return Set(questions.indices.filter { questions[$0].countsTowardScores })
+        case .endOfQuiz:
+            // The last question of each quiz block that has a scored question (even if that last one is a quick check).
+            var out = Set<Int>()
+            let blocks = Dictionary(grouping: steps.filter { $0.quizName != nil }, by: \.itemId)
+            for (_, block) in blocks {
+                let qs = block.compactMap { s -> Int? in if case .question(let i) = s.kind { i } else { nil } }
+                guard qs.contains(where: { questions[$0].countsTowardScores }), let last = qs.max() else { continue }
+                out.insert(last)
+            }
+            return out
+        case .end:
+            return []
+        }
+    }
+}
+
+/// When a lesson in game mode shows the scoreboard.
+public enum ScoreboardPacing: String, CaseIterable, Sendable, Codable {
+    /// After every question that scores.
+    case eachQuestion
+    /// After the last question of each quiz block (the default).
+    case endOfQuiz
+    /// Only at the end of the lesson.
+    case end
+
+    public var title: String {
+        switch self {
+        case .eachQuestion: "After each question"
+        case .endOfQuiz: "At the end of each quiz"
+        case .end: "Only at the end"
+        }
     }
 }
 

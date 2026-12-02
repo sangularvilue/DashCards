@@ -16,11 +16,14 @@ enum CourseAction: Identifiable, Hashable {
     case settings(UUID)
     case deleteCourse(UUID)
     case deleteClass(UUID)
+    /// "Reset call-on counts": everyone in the class back to never called on.
+    case resetCallOns(UUID)
 
     var id: Self { self }
+    /// Asks first, in a confirmation (no sheet).
     var isDelete: Bool {
         switch self {
-        case .deleteCourse, .deleteClass: true
+        case .deleteCourse, .deleteClass, .resetCallOns: true
         default: false
         }
     }
@@ -55,21 +58,23 @@ private struct CourseActionsModifier: ViewModifier {
                 case .combine(let id): CourseMoveSheet(mode: .combine(id))
                 case .moveClass(let id): CourseMoveSheet(mode: .moveClass(id))
                 case .settings(let id): CourseSettingsSheet(courseId: id)
-                case .deleteCourse, .deleteClass: EmptyView()
+                case .deleteCourse, .deleteClass, .resetCallOns: EmptyView()
                 }
             }
             .confirmationDialog(deleteTitle(lib), isPresented: Binding(get: { action?.isDelete == true }, set: { if !$0 { action = nil } }),
                                 titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
+                Button(isReset ? "Reset" : "Delete", role: .destructive) {
                     switch action {
                     case .deleteCourse(let id)?: store.update { $0.deleteCourse(id) }
                     case .deleteClass(let id)?: store.update { $0.deleteClass(id) }
+                    case .resetCallOns(let id)?: store.update { $0.resetCallOnCounts(id) }
                     default: break
                     }
                     action = nil
                 }
             } message: {
-                Text("This can't be undone. Save a backup first if you might want it back.")
+                Text(isReset ? "Call on someone then treats everyone in the class as never called on, for example at the start of a new term."
+                             : "This can't be undone. Save a backup first if you might want it back.")
             }
     }
 
@@ -77,9 +82,12 @@ private struct CourseActionsModifier: ViewModifier {
         switch action {
         case .deleteCourse(let id)?: "Delete \(lib.course(id)?.name ?? "this course") with its classes, quizzes, tests and history?"
         case .deleteClass(let id)?: "Delete \(lib.classGroup(id)?.name ?? "this class") with its roster and history?"
+        case .resetCallOns(let id)?: "Reset how often each student in \(lib.classGroup(id)?.name ?? "this class") has been called on?"
         default: ""
         }
     }
+
+    private var isReset: Bool { if case .resetCallOns? = action { true } else { false } }
 }
 
 /// The menu items for a course (its "⋯" menu and right-click).
@@ -109,6 +117,8 @@ struct ClassMenuItems: View {
         Button("Rename…") { action = .renameClass(classId) }
         Button("Move to course…") { action = .moveClass(classId) }
             .disabled(store.library.courses.count < 2)
+        Button("Reset call-on counts…") { action = .resetCallOns(classId) }
+            .disabled(!store.library.hasCallOnCounts(classId))
         Divider()
         Button("Delete…", role: .destructive) { action = .deleteClass(classId) }
     }

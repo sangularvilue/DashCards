@@ -468,6 +468,8 @@ private struct ClassPage: View {
                 Divider()
                 Button("Rename class…") { action = .renameClass(classId) }
                 Button("Move to course…") { action = .moveClass(classId) }.disabled(store.library.courses.count < 2)
+                Button("Reset call-on counts…") { action = .resetCallOns(classId) }.disabled(!store.library.hasCallOnCounts(classId))
+                Divider()
                 Button("Delete class…", role: .destructive) { action = .deleteClass(classId) }
             } label: { Image(systemName: "ellipsis.circle") }
                 #if os(macOS)
@@ -653,7 +655,7 @@ private struct ProjectorButton: View {
     private var macBody: some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionLabel("Projector")
-            ProjectorControls()
+            ProjectorDestination()
             Text("Shows only what the class should see. ⇧⌘P puts it full screen on the projector from anywhere.")
                 .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
         }

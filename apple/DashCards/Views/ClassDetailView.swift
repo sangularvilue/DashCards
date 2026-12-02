@@ -75,6 +75,9 @@ struct ClassDetailView: View {
                     if lib.courses.count > 1 {
                         Button { action = .moveClass(classId) } label: { Label("Move to another course…", systemImage: "arrow.right.square") }
                     }
+                    if lib.hasCallOnCounts(classId) {
+                        Button { action = .resetCallOns(classId) } label: { Label("Reset call-on counts…", systemImage: "arrow.counterclockwise") }
+                    }
                     Button("Delete class", role: .destructive) { confirmDelete = true }
                 }
             }

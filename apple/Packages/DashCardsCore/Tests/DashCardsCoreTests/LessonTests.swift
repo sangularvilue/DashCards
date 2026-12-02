@@ -191,6 +191,90 @@ final class LessonTests: XCTestCase {
         XCTAssertEqual(LessonPlan(lesson: lesson, library: lib).questions.count, 2)
     }
 
+    // MARK: Game mode across a lesson
+
+    private func gameLesson(_ items: [LessonItem], quizQuestions: [Question]) -> LessonPlan {
+        var lib = Library()
+        let (course, _) = lib.addCourse(name: "Logic", firstClassName: "1st", pastedNames: "Ada")
+        lib.addQuestionSet(to: course.id, name: "Quiz", questions: quizQuestions)
+        let setId = lib.questionSets(in: course.id)[0].id
+        let resolved = items.map { item -> LessonItem in
+            if case .quiz(let id, _) = item { return .quiz(id: id, setId: setId) }
+            return item
+        }
+        return LessonPlan(lesson: Lesson(courseId: course.id, name: "L", items: resolved), library: lib)
+    }
+
+    func testFinalLeaderboardOnlyWhenTheLessonDoesNotEndWithAQuiz() {
+        let keyed = Question(text: "K", options: ["a", "b"], correct: 0)
+        let opinion = Question(text: "O", options: ["a", "b"], correct: nil)
+        var check = Question(text: "C", options: ["a", "b"], correct: 0)
+        check.graded = false
+        let quiz = [Question(text: "Q1", options: ["a", "b"], correct: 0), Question(text: "Q2", options: ["a", "b"], correct: 1)]
+        let slide = LessonItem.slide(LessonSlide(title: "S"))
+        let block = LessonItem.quiz(id: UUID(), setId: UUID())
+
+        // Ends with the quiz: its own end is the podium.
+        var p = gameLesson([slide, .question(opinion), block], quizQuestions: quiz)
+        XCTAssertTrue(p.endsWithQuiz)
+        p.addFinalLeaderboardIfNeeded()
+        XCTAssertNotEqual(p.steps.last?.kind, .leaderboard)
+
+        // Ends with slides (the teacher's deck): a Leaderboard step at the end.
+        p = gameLesson([block, slide, .question(opinion), slide], quizQuestions: quiz)
+        XCTAssertTrue(p.needsFinalLeaderboard)
+        p.addFinalLeaderboardIfNeeded()
+        p.addFinalLeaderboardIfNeeded() // once
+        XCTAssertEqual(p.steps.filter { $0.kind == .leaderboard }.count, 1)
+        XCTAssertEqual(p.steps.last?.kind, .leaderboard)
+
+        // A standalone scored question after the quiz: the game doesn't end with the quiz.
+        p = gameLesson([block, slide, .question(keyed)], quizQuestions: quiz)
+        XCTAssertTrue(p.needsFinalLeaderboard)
+
+        // Nothing scores (opinions and quick checks): no leaderboard at all.
+        p = gameLesson([slide, .question(opinion), .question(check), slide], quizQuestions: quiz)
+        XCTAssertFalse(p.needsFinalLeaderboard)
+    }
+
+    func testScoreboardPacing() {
+        var check = Question(text: "C", options: ["a", "b"], correct: 0)
+        check.graded = false
+        let opinion = Question(text: "O", options: ["a", "b"], correct: nil)
+        let keyed = Question(text: "K", options: ["a", "b"], correct: 0)
+        let quiz = [Question(text: "Q1", options: ["a", "b"], correct: 0), Question(text: "Q2", options: ["a", "b"], correct: 1), check]
+        let slide = LessonItem.slide(LessonSlide(title: "S"))
+        // Questions: 0 Q1, 1 Q2, 2 check (block one) · 3 opinion · 4 keyed · 5 Q1, 6 Q2, 7 check (block two)
+        let p = gameLesson([.quiz(id: UUID(), setId: UUID()), slide, .question(opinion), .question(keyed), .quiz(id: UUID(), setId: UUID())],
+                           quizQuestions: quiz)
+        XCTAssertEqual(p.questions.count, 8)
+        XCTAssertEqual(p.scoreboardAfter(.eachQuestion), [0, 1, 4, 5, 6])
+        // The end of each block, even though its last question is a quick check.
+        XCTAssertEqual(p.scoreboardAfter(.endOfQuiz), [2, 7])
+        XCTAssertEqual(p.scoreboardAfter(.end), [])
+    }
+
+    func testScoresAddUpAcrossTheWholeLesson() {
+        let a = UUID(), b = UUID()
+        var check = Question(text: "C", options: ["x", "y"], correct: 0)
+        check.graded = false
+        let qs = [Question(text: "Quiz 1", options: ["x", "y"], correct: 0), Question(text: "Opinion", options: ["x", "y"], correct: nil),
+                  check, Question(text: "Standalone", options: ["x", "y"], correct: 1)]
+        let asked = qs.map { q in
+            AskedQuestion(question: q, openedAt: Date(), lockedAt: Date(), timerSec: 0, rosterIds: [a, b],
+                          responses: [StudentResponse(enrollmentId: a, answer: 0, rtMs: 100, changes: 0),
+                                      StudentResponse(enrollmentId: b, answer: 1, rtMs: 100, changes: 0)])
+        }
+        // Quiz question and standalone keyed question count; the opinion and the quick check don't.
+        XCTAssertEqual(GameScoring.studentScores(asked, speedBonus: false), [a: 1000, b: 1000])
+        let x = Team(name: "X"), y = Team(name: "Y")
+        let game = TeamGame(rule: .total, teams: [x, y], teamOf: [a: x.id, b: y.id])
+        // Gains since the last scoreboard (after question 1), not just the last question.
+        let st = GameScoring.teamStandings(asked, game: game, speedBonus: false, since: 1)
+        XCTAssertEqual(st.first { $0.team.id == y.id }?.gained, 1000)
+        XCTAssertEqual(st.first { $0.team.id == x.id }?.gained, 0)
+    }
+
     func testInsertMoveAndAttachPages() {
         var l = Lesson(courseId: UUID(), name: "L", items: [.slide(LessonSlide(title: "A")), .slide(LessonSlide(title: "B"))])
         let q = Question(text: "Poll", options: ["Yes", "No"], correct: nil)

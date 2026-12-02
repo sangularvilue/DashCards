@@ -29,6 +29,8 @@ struct CallOnCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(c.name).font(.system(size: 34, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
                         Text(detail(c, key: key, revealed: revealed)).font(.system(size: 13)).foregroundStyle(Theme.textMuted)
+                        Text(calledOnPhrase(controller.timesCalledOn(c.enrollmentId)))
+                            .font(.system(size: 12)).foregroundStyle(Theme.textFaint).monospacedDigit()
                     }
                     Spacer(minLength: 0)
                 }
@@ -51,7 +53,7 @@ struct CallOnCard: View {
                 HStack(spacing: 10) {
                     Button(controller.callOnNobody == nil ? "Suggest a name" : "Try again") { controller.callOnSomeone() }
                         .buttonStyle(SecondaryButtonStyle())
-                    Text("Random, but fair: whoever has been called on least this session comes first. Only you see it.")
+                    Text("Random, but fair: someone called on less often this year is more likely to come up. Only you see it.")
                         .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
                 }
             }
