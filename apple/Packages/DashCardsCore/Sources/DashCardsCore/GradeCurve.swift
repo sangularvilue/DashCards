@@ -222,6 +222,7 @@ public enum Curve {
     /// Slots students into grades: `counts[g]` students get grade g of `scale`, filled from the top in order of
     /// their percent (highest first). Within a grade's band [lo, hi) the k students there are spaced evenly by rank:
     /// the i-th (0-based) gets lo + (hi − lo)·(k − i)/(k + 1), so all sit strictly inside the band, the first near the top.
+    /// The bottom grade's band starts at the class's lowest score rather than at 0.
     ///
     /// Ties: students with the same percent all get the value of the highest-ranked of them (so a tie can
     /// carry someone above the grade their slot was in); the next student after a tie gets the value of their
@@ -233,9 +234,13 @@ public enum Curve {
         guard !xs.isEmpty, !scale.grades.isEmpty else { return xs }
         // Every rank's value, as if no one were tied.
         var slotValues = [Double]()
+        let lowest = xs.min() ?? 0
         for g in scale.grades.indices {
             let k = g < counts.count ? Swift.max(0, counts[g]) : 0
-            let (lo, hi) = scale.band(g)
+            var (lo, hi) = scale.band(g)
+            // The bottom grade runs from the lowest score, not from 0, so nobody is spread down
+            // toward zero just to fill it (it stays below the next grade's cutoff).
+            if g == scale.grades.count - 1 { lo = Swift.min(Swift.max(lo, lowest), hi - 1) }
             for i in 0..<k { slotValues.append(lo + (hi - lo) * Double(k - i) / Double(k + 1)) }
         }
         let floor = scale.band(scale.grades.count - 1).lo

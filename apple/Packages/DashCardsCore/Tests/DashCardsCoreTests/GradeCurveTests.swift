@@ -96,8 +96,8 @@ final class GradeCurveTests: XCTestCase {
         // Plain A–F; ask for 2 A, 2 B, 1 C, 0 D, 1 F.
         let xs = [40.0, 95, 71, 88, 85, 52]
         let out = Curve.toCounts(xs, counts: [2, 2, 1, 0, 1], scale: plain)
-        // A band [90,100), k = 2: 90 + 10·2/3, 90 + 10·1/3. B [80,90): 86.67, 83.33. C [70,80) k = 1: 75. F [0,60): 30.
-        let expected = [30, 90 + 20.0 / 3, 80 + 10.0 / 3, 90 + 10.0 / 3, 80 + 20.0 / 3, 75]
+        // A band [90,100), k = 2: 90 + 10·2/3, 90 + 10·1/3. B [80,90): 86.67, 83.33. C [70,80) k = 1: 75. F runs from the lowest score: [40,60), k = 1: 50.
+        let expected = [50, 90 + 20.0 / 3, 80 + 10.0 / 3, 90 + 10.0 / 3, 80 + 20.0 / 3, 75]
         for (a, b) in zip(out, expected) { XCTAssertEqual(a, b, accuracy: 1e-9) }
         XCTAssertEqual(Curve.counts(out, scale: plain), [2, 2, 1, 0, 1])
         // Same order as before.
@@ -118,12 +118,12 @@ final class GradeCurveTests: XCTestCase {
     ///
     ///   The three 88s are ranks 1–3; they all take rank 1's value, 93.33 (an A), so two of them
     ///   are carried above the B slots they'd have had. The 70 is rank 4 and gets rank 4's 75,
-    ///   just as if the 88s had been told apart. Result: 96.67, 93.33, 93.33, 93.33, 75, 30
+    ///   just as if the 88s had been told apart. Result: 96.67, 93.33, 93.33, 93.33, 75, 55 (F runs from the lowest score, 50, to 60)
     ///   (A 4, B 0, C 1, F 1).
     func testCountsTieRuleWorkedExample() {
         let xs = [95.0, 88, 88, 88, 70, 50]
         let out = Curve.toCounts(xs, counts: [2, 2, 1, 0, 1], scale: plain)
-        let expected = [90 + 20.0 / 3, 90 + 10.0 / 3, 90 + 10.0 / 3, 90 + 10.0 / 3, 75, 30]
+        let expected = [90 + 20.0 / 3, 90 + 10.0 / 3, 90 + 10.0 / 3, 90 + 10.0 / 3, 75, 55]
         for (a, b) in zip(out, expected) { XCTAssertEqual(a, b, accuracy: 1e-9) }
         XCTAssertEqual(Curve.counts(out, scale: plain), [4, 0, 1, 0, 1])
     }
