@@ -58,6 +58,7 @@ struct CourseTestList: View {
     @State private var deleting: PaperTest?
     @State private var scanningCourse = false
     @State private var importing = false
+    @State private var sharing: ShareChoice?
 
     var body: some View {
         let lib = store.library
@@ -84,6 +85,7 @@ struct CourseTestList: View {
                     }
                     .contextMenu {
                         Button("Open") { path = [test.id] }
+                        Button { sharing = .test(test.id) } label: { Label("Share…", systemImage: "square.and.arrow.up") }
                         Divider()
                         Button("Delete test…", role: .destructive) { deleting = test }
                     }
@@ -116,6 +118,7 @@ struct CourseTestList: View {
                 }
             }
             .sheet(isPresented: $scanningCourse) { TestScanView(courseId: courseId) }
+            .shareSheet($sharing, library: lib)
             .sheet(isPresented: $importing) { ScanImportView(courseId: courseId) }
             .gradingPresenter($grading)
             .confirmationDialog("Delete \(deleting?.displayName ?? "this test") and its scans and grades?",

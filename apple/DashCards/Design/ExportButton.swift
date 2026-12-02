@@ -158,6 +158,8 @@ struct ExportFile: Transferable {
             .exportingCondition { $0.type == .pdf }
         FileRepresentation(exportedContentType: .commaSeparatedText) { SentTransferredFile(try await $0.make()) }
             .exportingCondition { $0.type == .commaSeparatedText }
+        FileRepresentation(exportedContentType: .dashCardsFile) { SentTransferredFile(try await $0.make()) }
+            .exportingCondition { $0.type == .dashCardsFile }
     }
 }
 

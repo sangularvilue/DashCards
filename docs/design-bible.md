@@ -451,6 +451,25 @@ The same sweep takes the register ("Take attendance" on the class page):
   score and points per section head page 1. No corner codes. Print… and
   Share PDF, for parent meetings.
 
+### Sharing with other teachers
+
+One kind of file, `.dashcards`, for everything teachers share: quizzes,
+tests, presentations, or a pack of them ("Logic chapter 4: the quizzes, the
+test and the presentation").
+- **Share…** sits on every quiz, test and presentation (the ⋯ menu or right-click,
+  and the editor's toolbar). The sheet ticks that one thing, with "Add more
+  from <course>" for the rest, then title, summary, subject, level and author,
+  "Include speaker notes" for presentations, and the CC BY 4.0 note. One teal
+  "Save the file" button; its arrow has Share… (AirDrop, Mail, Messages).
+- **Never students:** names, answers, results and history are never in the file.
+- **Opening one:** double-click or Open With on a Mac, tap in Files, Mail or
+  AirDrop on iPad and iPhone, drop it on the window, "Open a shared file…" on
+  the Presentations page, or "Open a file…" on Modules. One sheet shows what's
+  inside (a slide strip for presentations, questions with letter tiles for
+  quizzes and tests), a switch for each thing, the course, and Add. Quizzes the
+  course already has are used, not copied, and the sheet says so. Something made
+  by a newer DashCards is listed with "Update DashCards to add it".
+
 ### Diagnostics
 
 During a question, the camera card shows "Read so far: 20 cards seen ·

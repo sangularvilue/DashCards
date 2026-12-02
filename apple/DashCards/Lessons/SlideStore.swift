@@ -70,6 +70,17 @@ final class SlideStore: @unchecked Sendable {
         return name
     }
 
+    /// A slide file from a shared `.dashcards` file, kept under its own name (checked here).
+    func saveShared(_ data: Data, name: String, lessonId: UUID) throws {
+        guard SharedFile.isValidFileName(name) else { throw SharedFileError.badPath(name) }
+        try write(data, to: url(lessonId, name))
+    }
+
+    /// The bytes of a slide file, if it's on this device.
+    func data(_ lessonId: UUID, _ file: String) -> Data? {
+        try? Data(contentsOf: url(lessonId, file), options: .mappedIfSafe)
+    }
+
     /// A slide file sent from another device ("<lesson>/<file>", checked by the caller's message).
     func write(_ data: Data, relativePath: String) -> Bool {
         guard SyncMessage.isValidSlidePath(relativePath) else { return false }

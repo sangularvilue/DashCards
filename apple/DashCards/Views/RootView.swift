@@ -18,7 +18,9 @@ struct RootView: View {
         #if os(macOS)
         HubRootView()
             .modifier(NoticeAlert())
-            .modifier(ModuleLinkHandler())
+            .modifier(SharedFileHandler())
+            // Opened files and links come to this window rather than opening another.
+            .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
             .alert("Something went wrong", isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
                 Button("OK") { store.lastError = nil }
             } message: {
@@ -32,7 +34,7 @@ struct RootView: View {
         .tint(Theme.accent)
         .modifier(NoticeAlert())
         // The pairing QR code is also a link: scanning it with the Camera app opens DashCards paired.
-        .modifier(ModuleLinkHandler { url in
+        .modifier(SharedFileHandler { url in
             if remoteClient.pair(text: url.absoluteString) { accessoryMode = true }
         })
         #endif
@@ -51,6 +53,8 @@ struct RootView: View {
         } message: {
             Text(store.lastError ?? "")
         }
+        // A presentation just added from a shared file opens under Courses.
+        .onChange(of: AppNavigator.shared.lessonToOpen) { _, t in if t != nil { tab = .courses } }
         #if os(macOS)
         .frame(minWidth: 900, minHeight: 620)
         #else

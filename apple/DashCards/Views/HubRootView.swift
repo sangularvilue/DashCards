@@ -41,6 +41,8 @@ struct HubRootView: View {
         #if os(macOS)
         .frame(minWidth: 960, minHeight: 640)
         #endif
+        // A presentation just added from a shared file: show its course's presentations (which opens it).
+        .onChange(of: AppNavigator.shared.lessonToOpen) { _, t in if let t { selection = .lessons(t.courseId) } }
         .backupFlows(saving: Bindable(BackupMenu.shared).saving, restoring: Bindable(BackupMenu.shared).restoring)
         // View ▸ Pair a Phone… (⇧⌘K), any time, including during a session.
         .sheet(isPresented: Bindable(PairingMenu.shared).showing) { PairingSheet(host: remoteHost) }
@@ -673,6 +675,7 @@ private struct CourseQuizList: View {
     @State private var path = [UUID]()
     @State private var showNewQuiz = false
     @State private var sharing = false
+    @State private var sharingOne: ShareChoice?
 
     var body: some View {
         let lib = store.library
@@ -683,6 +686,7 @@ private struct CourseQuizList: View {
                     NavigationLink(value: set.id) {
                         LabeledContent(set.name, value: "\(set.questions.count) question\(set.questions.count == 1 ? "" : "s")")
                     }
+                    .contextMenu { Button { sharingOne = .quiz(set.id) } label: { Label("Share…", systemImage: "square.and.arrow.up") } }
                 }
                 .onDelete { idx in store.update { l in idx.forEach { l.deleteQuestionSet(sets[$0].id) } } }
             }
@@ -694,7 +698,8 @@ private struct CourseQuizList: View {
             .navigationTitle("\(lib.course(courseId)?.name ?? "") quizzes")
             .navigationDestination(for: UUID.self) { QuestionSetEditor(setId: $0) }
             .sheet(isPresented: $showNewQuiz) { NewQuizSheet(courseId: courseId) { id, _ in path = [id] } }
-            .sheet(isPresented: $sharing) { ShareModuleSheet(courseId: courseId) }
+            .sheet(isPresented: $sharing) { ShareSheet(courseId: courseId) }
+            .shareSheet($sharingOne, library: lib)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { showNewQuiz = true } label: { Label("New quiz", systemImage: "plus") }

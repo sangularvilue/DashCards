@@ -7,6 +7,7 @@ struct TestEditorView: View {
     @Environment(LibraryStore.self) private var store
     let testId: UUID
     @FocusState private var focus: Field?
+    @State private var sharing: ShareChoice?
 
     enum Field: Hashable { case name, prompt(UUID) }
 
@@ -53,7 +54,13 @@ struct TestEditorView: View {
             .navigationTitle(test.displayName)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { addMenu }
+                ToolbarItem {
+                    Button { sharing = .test(test.id) } label: { Label("Share test…", systemImage: "square.and.arrow.up") }
+                        .disabled(test.items.isEmpty)
+                        .help("Share this test with another teacher as a DashCards file")
+                }
             }
+            .shareSheet($sharing, library: store.library)
             .onAppear { if test.name.isEmpty && test.items.isEmpty { focus = .name } }
         } else {
             ContentUnavailableView("This test was deleted", systemImage: "doc.text")
