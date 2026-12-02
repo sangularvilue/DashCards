@@ -372,6 +372,14 @@ public struct TestMarkSheet {
             let inset: CGFloat = 7
             let qf = fonts.text(8 * k, bold: false)
             switch n.kind {
+            case .correction where n.length == 0:
+                // An insertion: where it goes (the words before it), then what to add.
+                let context = n.insertionContext(in: transcript)
+                y += SheetText.drawLine(context.isEmpty ? "at the start" : "after “" + context + "”", font: qf, color: P.muted,
+                                        x: x + inset, y: y, maxWidth: w - inset, strike: false, ctx: ctx)
+                let add = n.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                y += SheetText.draw("^ add " + (add.isEmpty ? "a space" : "“" + add + "”"), font: fonts.text(8.5 * k, bold: true),
+                                    color: P.ink, x: x + inset, y: y, width: w - inset, maxLines: 4, ctx: ctx)
             case .correction:
                 if !quote.isEmpty {
                     y += SheetText.drawLine(quote, font: qf, color: P.wrong, x: x + inset, y: y, maxWidth: w - inset, strike: true, ctx: ctx)
