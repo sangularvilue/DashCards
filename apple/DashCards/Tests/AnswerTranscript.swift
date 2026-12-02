@@ -33,61 +33,146 @@ extension AnswerReader {
     }
 }
 
-/// Turns written answers into text the first time they're shown, a question at a
-/// time: the answer on screen first, then the rest of the class in the background
-/// so the next one is ready. Saves the text into `ItemResponse.transcript`.
+/// Reads the handwriting of every written answer in the background, once, and saves it as
+/// `ItemResponse.transcript` (so it syncs and survives relaunch). One queue for the whole app:
+/// pages join it as they're scanned or imported, and the grading sheet adds anything not read
+/// yet when it opens. It works in grading order (fill in the blank first, then short answers,
+/// then essays, a question at a time across the course), one or two answers at a time at low
+/// priority, so the teacher can check bubbles and grade what's read while the rest is read.
+/// Fill-in answers that clearly read as the key are marked right as they're read (AutoGrader).
+/// Opening an answer that isn't read yet moves it, and the rest of its question, to the front.
 @MainActor @Observable
 final class Transcriber {
     static let shared = Transcriber()
 
-    /// Image paths being read now or waiting.
+    /// Image paths waiting or being read.
     private(set) var reading: Set<String> = []
+    /// Waiting or being read, by test (for progress).
+    private(set) var pendingByTest: [UUID: Int] = [:]
     @ObservationIgnored private var queue: [Job] = []
-    @ObservationIgnored private var working = false
+    @ObservationIgnored private var running = 0
+    @ObservationIgnored private var warmed = false
+    /// How many answers are read at once.
+    private let width = 2
 
-    private struct Job {
+    private struct Job: Sendable {
         var test: UUID, enrollment: UUID, item: UUID, path: String, url: URL
+        /// When the picture was saved: a rescan in the meantime makes this reading stale.
+        var stamp: Date?
+        /// Fill-in answers the auto-grader may mark right (with their key and points).
+        var autoAccepted: [String]?
+        var points: Double
     }
 
-    /// Reads this question's answers that have no text yet, starting with `first`'s.
-    func transcribe(_ ctx: GradingContext, item: TestItem, first: UUID?, store: LibraryStore) {
+    func pending(test: UUID) -> Int { pendingByTest[test] ?? 0 }
+
+    /// Queue every written answer in these tests that has a picture on this device and no text yet.
+    func enqueue(tests testIds: [UUID], store: LibraryStore) {
         let lib = store.library
-        var list = ctx.students(on: item.id)
-        if let i = list.firstIndex(where: { $0.id == first }) { list.insert(list.remove(at: i), at: 0) }
         var fresh = [Job]()
-        for e in list {
-            guard let r = ctx.response(e.id, item.id, in: lib), r.transcript == nil, let path = r.image else { continue }
-            let url = TestScanStore.url(for: path)
-            guard FileManager.default.fileExists(atPath: url.path) else { continue }
-            if reading.contains(path) {
-                // Already waiting: the one on screen jumps the queue.
-                if e.id == first, let k = queue.firstIndex(where: { $0.path == path }) { queue.insert(queue.remove(at: k), at: 0) }
-                continue
+        for test in testIds.compactMap(lib.test) {
+            let subs = lib.submissions(for: test.id)
+            // Grading order: the steps in turn, each question across the whole course in its anonymous order.
+            let written = test.items.filter { !$0.kind.isBubbled }
+            let ordered = written.filter { $0.kind == .fillInBlank } + written.filter { $0.kind == .shortAnswer } + written.filter { $0.kind == .essay }
+            for item in ordered {
+                let order = AnonymousOrder.order(subs, seed: AnonymousOrder.seed(test: test.id, course: test.courseId, item: item.id)) { $0.enrollmentId }
+                for s in order {
+                    guard let r = s.responses[item.id], r.transcript == nil, let path = r.image, !reading.contains(path) else { continue }
+                    let url = TestScanStore.url(for: path)
+                    guard let stamp = Self.modified(url) else { continue } // the scan is on another device
+                    fresh.append(Job(test: test.id, enrollment: s.enrollmentId, item: item.id, path: path, url: url, stamp: stamp,
+                                     autoAccepted: AutoGrader.eligible(item) && r.points == nil ? item.acceptedAnswers : nil, points: item.points))
+                }
             }
-            reading.insert(path)
-            fresh.append(Job(test: ctx.test.id, enrollment: e.id, item: item.id, path: path, url: url))
         }
-        queue.insert(contentsOf: fresh, at: 0)
-        guard !working, !queue.isEmpty else { return }
-        working = true
-        Task { await drain(store) }
+        add(fresh, front: false)
+        start(store)
     }
 
-    private func drain(_ store: LibraryStore) async {
-        while !queue.isEmpty {
-            let job = queue.removeFirst()
-            let url = job.url
-            let text = await Task.detached(priority: .userInitiated) { AnswerReader.transcribe(url) }.value
-            store.update { lib in
-                guard var s = lib.submission(test: job.test, enrollment: job.enrollment), var r = s.responses[job.item],
-                      r.transcript == nil, r.image == job.path else { return }
-                r.transcript = text
-                s.responses[job.item] = r
-                lib.save(s)
-            }
-            reading.remove(job.path)
+    /// The teacher opened this question (and this student's answer): read them next.
+    func prioritize(test: UUID, item: UUID, first: UUID?, store: LibraryStore) {
+        if !queue.contains(where: { $0.test == test }) { enqueue(tests: [test], store: store) }
+        let mine = queue.filter { $0.test == test && $0.item == item }
+        guard !mine.isEmpty else { return }
+        queue.removeAll { $0.test == test && $0.item == item }
+        let firstJobs = mine.filter { $0.enrollment == first }
+        queue.insert(contentsOf: firstJobs + mine.filter { $0.enrollment != first }, at: 0)
+    }
+
+    /// Vision's first request loads its models (10–30 s on some Macs): do that before the first answer needs it.
+    func warmUp() {
+        guard !warmed else { return }
+        warmed = true
+        Task.detached(priority: .utility) {
+            let ctx = CGContext(data: nil, width: 96, height: 32, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            ctx?.setFillColor(gray: 1, alpha: 1)
+            ctx?.fill(CGRect(x: 0, y: 0, width: 96, height: 32))
+            guard let img = ctx?.makeImage() else { return }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            try? VNImageRequestHandler(cgImage: img, options: [:]).perform([request])
         }
-        working = false
+    }
+
+    private func add(_ jobs: [Job], front: Bool) {
+        let new = jobs.filter { !reading.contains($0.path) }
+        guard !new.isEmpty else { return }
+        for j in new {
+            reading.insert(j.path)
+            pendingByTest[j.test, default: 0] += 1
+        }
+        if front { queue.insert(contentsOf: new, at: 0) } else { queue.append(contentsOf: new) }
+    }
+
+    private func start(_ store: LibraryStore) {
+        while running < width, !queue.isEmpty {
+            let job = queue.removeFirst()
+            running += 1
+            Task {
+                await read(job, store)
+                running -= 1
+                start(store)
+            }
+        }
+    }
+
+    private func read(_ job: Job, _ store: LibraryStore) async {
+        let url = job.url, auto = job.autoAccepted != nil
+        let result = await Task.detached(priority: .utility) { () -> (text: String, readings: [String], confidence: Float) in
+            if auto {
+                let r = AnswerReader.recognizeWithConfidence(url)
+                return (r.texts.first ?? "", r.texts, r.confidence)
+            }
+            return (AnswerReader.transcribe(url), [], 0)
+        }.value
+        defer {
+            reading.remove(job.path)
+            pendingByTest[job.test] = max(0, (pendingByTest[job.test] ?? 1) - 1)
+            if pendingByTest[job.test] == 0 { pendingByTest[job.test] = nil }
+        }
+        // Rescanned while it was being read: this reading is of the old picture.
+        guard Self.modified(url) == job.stamp else { return }
+        if auto { AnswerReader.shared.remember(job.path, result.readings, replacing: true) }
+        let markRight = auto && result.confidence >= AutoGrader.minConfidence
+            && AnswerMatch.matches([result.text], accepted: job.autoAccepted ?? [])
+        store.update { lib in
+            guard var s = lib.submission(test: job.test, enrollment: job.enrollment), var r = s.responses[job.item],
+                  r.image == job.path else { return }
+            if r.transcript == nil { r.transcript = result.text }
+            // It never marks an answer wrong: a misread shouldn't cost a student a point.
+            if markRight, r.points == nil {
+                r.points = job.points
+                r.autoGraded = true
+            }
+            s.responses[job.item] = r
+            lib.save(s)
+        }
+    }
+
+    nonisolated private static func modified(_ url: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 }
 
@@ -371,6 +456,8 @@ struct TranscriptPanel: View {
     @State private var composer: Composer?
     @State private var editing = false
     @State private var draft = ""
+    /// The teacher chose a view while this answer's text was still being read: keep to it.
+    @State private var pickedWhileReading = false
 
     struct Composer: Equatable {
         var kind: AnswerNote.Kind
@@ -388,9 +475,14 @@ struct TranscriptPanel: View {
     }
     private var textSize: CGFloat { (item.kind == .fillInBlank ? 24 : 19) * min(zoom, 2) }
 
+    /// The text isn't read yet but the scan is here: show the scan meanwhile.
+    private func waitingForText(_ r: ItemResponse?) -> Bool { r?.transcript == nil && scanURL != nil }
+
     var body: some View {
         let r = response
-        let mode: AnswerView = compact && shown == .both ? .text : shown
+        let chosen: AnswerView = compact && shown == .both ? .text : shown
+        // Until the text arrives, the scan (unless the teacher picked a view); then the text, by itself.
+        let mode: AnswerView = waitingForText(r) && chosen == .text && !pickedWhileReading ? .scan : chosen
         VStack(spacing: 0) {
             toolbar(r, mode: mode)
             Divider().overlay(Theme.line)
@@ -410,9 +502,11 @@ struct TranscriptPanel: View {
         }
         .background(Theme.canvas)
         .task(id: "\(student.id)\(item.id)\(r?.image ?? "")") {
-            Transcriber.shared.transcribe(ctx, item: item, first: student.id, store: store)
+            // Not read yet: this answer, then the rest of the question, go to the front of the queue.
+            if r?.transcript == nil { Transcriber.shared.prioritize(test: ctx.test.id, item: item.id, first: student.id, store: store) }
         }
         .onChange(of: student.id) {
+            pickedWhileReading = false
             selection = NSRange(location: 0, length: 0)
             activeNote = nil
             composer = nil
@@ -425,14 +519,26 @@ struct TranscriptPanel: View {
 
     private func toolbar(_ r: ItemResponse?, mode: AnswerView) -> some View {
         let canMark = mode != .scan && !editing && (r?.transcript?.isEmpty == false)
+        let waiting = waitingForText(r)
         return HStack(spacing: 10) {
-            Picker("Show", selection: $shown) {
+            Picker("Show", selection: Binding(get: { mode }, set: { v in
+                shown = v
+                if waiting { pickedWhileReading = true }
+            })) {
                 ForEach(AnswerView.allCases.filter { !compact || $0 != .both }) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
             .help("The text read from the handwriting, the scan, or both. The scan is what they wrote.")
+            if waiting, let rel = r?.image, Transcriber.shared.reading.contains(rel) {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini)
+                    Text(compact ? "Reading…" : "Reading the handwriting…").foregroundStyle(Theme.textFaint)
+                }
+                .font(.system(size: 11))
+                .help("The text appears here once it's read. Meanwhile, here's the scan.")
+            }
             Spacer(minLength: 4)
             if canMark {
                 Button { startNote(.comment) } label: { Label("Comment", systemImage: "text.bubble") }
@@ -523,13 +629,13 @@ struct TranscriptPanel: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let rel = r?.image, Transcriber.shared.reading.contains(rel) {
-            placeholder("Reading the handwriting…", "The scan is under Scan meanwhile.", progress: true)
+            placeholder("Reading the handwriting…", "It's next in line. The scan is under Scan.", progress: true)
         } else if r?.image != nil && scanURL == nil {
             placeholder("The scan is on another device", "You can still give a score.")
         } else if r?.image == nil {
             placeholder("Not scanned yet", "You can still give a score.")
         } else {
-            placeholder("Reading the handwriting…", "The scan is under Scan meanwhile.", progress: true)
+            placeholder("Not read yet", "The handwriting is read in the background. The scan is under Scan.", progress: true)
         }
     }
 

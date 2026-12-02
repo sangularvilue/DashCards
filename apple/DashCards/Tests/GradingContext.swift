@@ -3,37 +3,85 @@ import DashCardsCore
 
 /// What every grading view needs: the test, the students in grading order, and how to name them.
 ///
-/// While names are hidden, every question has its own shuffled order and numbers (stable while
-/// the teacher goes back and forth on that question), so "Student 13" on one question is someone
-/// else on the next and nobody's number becomes a reputation. `students` and `label(_:)` are a
-/// steady order for lists of whole students (the Students table, Results).
+/// A test is graded across its whole course (every class taking it, up to a hundred or more
+/// students) or one class of it. Each student is an enrollment, so someone in two periods
+/// appears once per period, and knows their class.
+///
+/// While names are hidden, every question has its own shuffled order and numbers across the
+/// whole course (stable while the teacher goes back and forth on that question), so "Student 13"
+/// on one question is someone else on the next and nobody's number becomes a reputation. Grading
+/// one class uses the course's order filtered to that class, renumbered. Class names stay hidden
+/// with the names (a class can give a student away). `students` and `label(_:)` are a steady
+/// order for lists of whole students (the Students table, Results).
+///
+/// Made afresh from the library on every change (TestGradingView builds it in its body).
 struct GradingContext {
     let test: PaperTest
-    let classId: UUID
+    /// The one class being graded, or nil for every class taking the test.
+    let scopeClass: UUID?
+    /// Every class in the test's course, in course order (for the scope picker).
+    let allClasses: [ClassGroup]
+    /// The classes in scope.
+    let classes: [ClassGroup]
     let anonymous: Bool
-    /// Whole students: shuffled-but-stable while anonymous, by card number once names show.
+    /// Whole students: shuffled-but-stable while anonymous, by class and card number once names show.
     let students: [Enrollment]
     /// 1-based position in that steady anonymous order.
     let anonNumber: [UUID: Int]
     /// Per question: the order students are graded in, and their numbers on it.
     private let perItem: [UUID: (order: [Enrollment], number: [UUID: Int])]
+    private let byId: [UUID: Enrollment]
+    private let classNames: [UUID: String]
+    /// Where each student's submission sat in `Library.submissions` when this was made (see `submission`).
+    private let subIndex: [UUID: Int]
+    private let subCount: Int
+    private final class Layouts { var byStyle: [StudentPrintStyle: TestLayout] = [:] }
+    private let layouts = Layouts()
 
-    init(test: PaperTest, classId: UUID, roster: [Enrollment], anonymous: Bool) {
+    init(test: PaperTest, classId: UUID?, library lib: Library, anonymous: Bool) {
         self.test = test
-        self.classId = classId
         self.anonymous = anonymous
-        let shuffled = AnonymousOrder.order(roster, seed: AnonymousOrder.seed(test: test.id, class: classId)) { $0.id }
-        anonNumber = Dictionary(uniqueKeysWithValues: shuffled.enumerated().map { ($1.id, $0 + 1) })
-        students = anonymous ? shuffled : roster
+        let all = lib.classes(in: test.courseId)
+        allClasses = all
+        let scope = classId.flatMap { id in all.contains { $0.id == id } ? id : nil }
+        scopeClass = scope
+        classes = scope.map { id in all.filter { $0.id == id } } ?? all
+        classNames = Dictionary(all.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let roster = classes.flatMap { lib.roster($0.id) }
+        byId = Dictionary(roster.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let course = test.courseId
+        let shuffled = AnonymousOrder.numbered(roster, seed: AnonymousOrder.seed(test: test.id, course: course)) { $0.id }
+        anonNumber = shuffled.number
+        students = anonymous ? shuffled.order : roster
         var per = [UUID: (order: [Enrollment], number: [UUID: Int])]()
         if anonymous {
             for item in test.items {
-                let order = AnonymousOrder.order(roster, seed: AnonymousOrder.seed(test: test.id, class: classId, item: item.id)) { $0.id }
-                per[item.id] = (order, Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1.id, $0 + 1) }))
+                let n = AnonymousOrder.numbered(roster, seed: AnonymousOrder.seed(test: test.id, course: course, item: item.id)) { $0.id }
+                per[item.id] = (n.order, n.number)
             }
         }
         perItem = per
+        let subs = lib.submissions
+        var index = [UUID: Int]()
+        for (i, s) in subs.enumerated() where s.testId == test.id && byId[s.enrollmentId] != nil { index[s.enrollmentId] = i }
+        subIndex = index
+        subCount = subs.count
     }
+
+    // MARK: Scope
+
+    var isCourse: Bool { scopeClass == nil }
+    /// More than one class in scope (class labels and breakdowns are worth showing).
+    var multiClass: Bool { classes.count > 1 }
+    var curveScope: CurveScope { scopeClass.map { .classGroup($0) } ?? .course }
+    /// "All classes", or the class's name.
+    var scopeName: String { scopeClass.flatMap { classNames[$0] } ?? "All classes" }
+
+    func enrollment(_ id: UUID) -> Enrollment? { byId[id] }
+    func className(_ classId: UUID) -> String { classNames[classId] ?? "Removed class" }
+
+    /// The student's class, only when it's worth saying and names are showing (a class can give a student away).
+    func classLabel(_ e: Enrollment) -> String? { !anonymous && multiClass ? className(e.classId) : nil }
 
     /// A whole student (the Students table, Results).
     func label(_ e: Enrollment) -> String { anonymous ? "Student \(anonNumber[e.id] ?? 0)" : e.name }
@@ -49,10 +97,22 @@ struct GradingContext {
 
     func position(_ e: Enrollment, on item: UUID) -> String {
         let list = students(on: item)
-        return anonymous ? "\(label(e, on: item)) of \(list.count)" : "\(e.name) · \((list.firstIndex(of: e) ?? 0) + 1) of \(list.count)"
+        if anonymous { return "\(label(e, on: item)) of \(list.count)" }
+        let where_ = classLabel(e).map { " · \($0)" } ?? ""
+        return "\(e.name)\(where_) · \((list.firstIndex(of: e) ?? 0) + 1) of \(list.count)"
     }
 
-    func submission(_ e: UUID, in lib: Library) -> TestSubmission? { lib.submission(test: test.id, enrollment: e) }
+    /// A student's submission as it is in `lib` now. Fast: it checks where the submission was when
+    /// this context was made, and only searches if the library has moved things since.
+    func submission(_ e: UUID, in lib: Library) -> TestSubmission? {
+        let subs = lib.submissions
+        if let i = subIndex[e], i < subs.count, subs[i].enrollmentId == e, subs[i].testId == test.id { return subs[i] }
+        if subIndex[e] == nil, subs.count >= subCount {
+            // New since: appended at the end.
+            return subs[subCount...].last { $0.testId == test.id && $0.enrollmentId == e }
+        }
+        return lib.submission(test: test.id, enrollment: e)
+    }
 
     func number(of itemId: UUID) -> Int { (test.items.firstIndex { $0.id == itemId } ?? 0) + 1 }
 
@@ -123,6 +183,21 @@ struct GradingContext {
         return (done, total)
     }
 
+    /// Scanned written answers, and how many of them have their handwriting read.
+    func handwriting(in lib: Library) -> (read: Int, total: Int) {
+        let written = test.items.filter { !$0.kind.isBubbled }
+        var read = 0, total = 0
+        for e in students {
+            guard let s = submission(e.id, in: lib) else { continue }
+            for item in written {
+                guard let r = s.responses[item.id], r.image != nil else { continue }
+                total += 1
+                if r.transcript != nil { read += 1 }
+            }
+        }
+        return (read, total)
+    }
+
     /// Whether a step has nothing left for the teacher.
     func isDone(_ step: GradingStep, in lib: Library) -> Bool {
         switch step {
@@ -146,12 +221,22 @@ struct GradingContext {
 
     /// The page a question is printed on in a student's copy ("Rescan page 2").
     func page(of item: UUID, for e: Enrollment, in lib: Library) -> Int? {
-        TestPDF.layout(test, studentId: e.studentId, in: lib).pages.first { $0.region(for: item) != nil }?.number
+        layout(for: e, in: lib).pages.first { $0.region(for: item) != nil }?.number
     }
 
     /// Pages in a student's copy.
     func pageCount(for e: Enrollment, in lib: Library) -> Int {
-        TestPDF.layout(test, studentId: e.studentId, in: lib).pages.count
+        layout(for: e, in: lib).pages.count
+    }
+
+    /// A student's copy's layout. Copies differ only by print style, so there are a few layouts for a whole course.
+    private func layout(for e: Enrollment, in lib: Library) -> TestLayout {
+        let settings = test.printSettings ?? .standard
+        let style = settings.printedStyles[e.studentId] ?? lib.printStyle(ofStudent: e.studentId)
+        if let hit = layouts.byStyle[style] { return hit }
+        let l = TestPDF.layout(test, studentId: e.studentId, in: lib)
+        layouts.byStyle[style] = l
+        return l
     }
 }
 
@@ -187,15 +272,23 @@ extension LibraryStore {
     /// Change one student's answer to one question, creating their record if it's
     /// their first (a score entered by hand before any scan). Saves straight away.
     func editResponse(test: UUID, classId: UUID, enrollment: UUID, item: UUID, _ change: (inout ItemResponse) -> Void) {
+        editResponses(test: test, [(enrollment, classId)], item: item, change)
+    }
+
+    /// The same change to several students' answers in one go (one save, one sync stamp), e.g. "Mark the rest right".
+    func editResponses(test: UUID, _ who: [(enrollment: UUID, classId: UUID)], item: UUID, _ change: (inout ItemResponse) -> Void) {
+        guard !who.isEmpty else { return }
         update { lib in
-            var s = lib.submission(test: test, enrollment: enrollment) ?? TestSubmission(testId: test, classId: classId, enrollmentId: enrollment)
-            var r = s.responses[item] ?? ItemResponse()
-            let before = r.points
-            change(&r)
-            // The teacher's own score replaces an automatic one.
-            if r.points != before { r.autoGraded = nil }
-            s.responses[item] = r
-            lib.save(s)
+            for w in who {
+                var s = lib.submission(test: test, enrollment: w.enrollment) ?? TestSubmission(testId: test, classId: w.classId, enrollmentId: w.enrollment)
+                var r = s.responses[item] ?? ItemResponse()
+                let before = r.points
+                change(&r)
+                // The teacher's own score replaces an automatic one.
+                if r.points != before { r.autoGraded = nil }
+                s.responses[item] = r
+                lib.save(s)
+            }
         }
     }
 }
@@ -208,7 +301,13 @@ func optionLetter(_ item: TestItem, _ i: Int) -> String {
 extension LibraryStore {
     /// `editResponse` for one answer in a grading session.
     func edit(_ ctx: GradingContext, _ enrollment: UUID, _ item: UUID, _ change: (inout ItemResponse) -> Void) {
-        editResponse(test: ctx.test.id, classId: ctx.classId, enrollment: enrollment, item: item, change)
+        edit(ctx, [enrollment], item, change)
+    }
+
+    /// `editResponses` for several answers to one question.
+    func edit(_ ctx: GradingContext, _ enrollments: [UUID], _ item: UUID, _ change: (inout ItemResponse) -> Void) {
+        let who = enrollments.compactMap { id in ctx.enrollment(id).map { (enrollment: id, classId: $0.classId) } }
+        editResponses(test: ctx.test.id, who, item: item, change)
     }
 }
 

@@ -371,8 +371,11 @@ extension Library {
             }
             if let img = images[item.id] {
                 r.image = img
-                // A new scan of a written answer: an automatic mark was about the old picture.
+                // A new scan of a written answer: an automatic mark, the text read from the handwriting
+                // and the notes on that text were all about the old picture.
                 if r.autoGraded == true { r.points = nil; r.autoGraded = nil }
+                r.transcript = nil
+                r.notes = nil
             }
             if choices[item.id] != nil || images[item.id] != nil { s.responses[item.id] = r }
         }

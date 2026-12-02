@@ -148,7 +148,7 @@ public struct GradeStats: Hashable, Sendable {
 
 // MARK: Curving
 
-/// How a curve was asked for, and the grades it gave. Saved on the test per class, so the results,
+/// How a curve was asked for, and the grades it gave. Saved on the test for the whole course or one class, so the results,
 /// CSV and PDFs use the final grades until the teacher removes it.
 public struct TestCurve: Codable, Hashable, Sendable {
     public enum Method: String, Codable, Sendable {
@@ -197,14 +197,65 @@ public struct TestCurve: Codable, Hashable, Sendable {
     }
 }
 
-extension PaperTest {
-    /// The curve applied for one class, if any.
-    public func curve(for classId: UUID) -> TestCurve? { curves?[classId] }
+/// Which students a curve covers: everyone taking the test in the course, or one class.
+public enum CurveScope: Hashable, Sendable {
+    case course
+    case classGroup(UUID)
+}
 
-    public mutating func setCurve(_ curve: TestCurve?, for classId: UUID) {
+extension PaperTest {
+    /// Where a scope's curve is kept in `curves`: under the course's id for a course-wide curve,
+    /// under the class's id for one class. (Curves saved before course-wide grading are per class
+    /// and read the same way.)
+    public func curveKey(_ scope: CurveScope) -> UUID {
+        switch scope {
+        case .course: courseId
+        case .classGroup(let id): id
+        }
+    }
+
+    /// The curve applied to exactly this scope, if any.
+    public func curve(_ scope: CurveScope) -> TestCurve? { curves?[curveKey(scope)] }
+
+    /// Apply (or with nil, remove) a scope's curve. A course-wide curve replaces every class's own
+    /// curve, so after it each student has exactly one curve; a class's curve leaves the course's
+    /// in place for the other classes.
+    public mutating func setCurve(_ curve: TestCurve?, _ scope: CurveScope) {
         var c = curves ?? [:]
-        c[classId] = curve
+        if scope == .course, curve != nil { c = [:] }
+        c[curveKey(scope)] = curve
         curves = c.isEmpty ? nil : c
+    }
+
+    /// Classes with a curve of their own.
+    public var classesWithOwnCurve: [UUID] { (curves ?? [:]).keys.filter { $0 != courseId }.sorted { $0.uuidString < $1.uuidString } }
+
+    /// The curve that decides a student's grade, by their class: the class's own curve if it has
+    /// one, else the course-wide curve, else none. The more specific curve wins.
+    public func curve(forClass classId: UUID) -> (curve: TestCurve, scope: CurveScope)? {
+        if let own = curves?[classId] { return (own, .classGroup(classId)) }
+        if let all = curves?[courseId] { return (all, .course) }
+        return nil
+    }
+}
+
+/// A course's results split by class: how many fully graded students each has, and their spread.
+public enum CourseStats {
+    public struct ClassRow: Hashable, Sendable {
+        public var classId: UUID
+        public var stats: GradeStats
+    }
+
+    /// One row per class with at least one percent, in `order` (classes not in it come last).
+    public static func byClass(_ percents: [(classId: UUID, percent: Double)], order: [UUID] = []) -> [ClassRow] {
+        var groups = [UUID: [Double]](), seen = [UUID]()
+        for p in percents {
+            if groups[p.classId] == nil { seen.append(p.classId) }
+            groups[p.classId, default: []].append(p.percent)
+        }
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let ids = seen.enumerated().sorted { (rank[$0.element] ?? order.count + $0.offset) < (rank[$1.element] ?? order.count + $1.offset) }.map(\.element)
+        return ids.compactMap { id in GradeStats(groups[id] ?? []).map { ClassRow(classId: id, stats: $0) } }
     }
 }
 

@@ -1,9 +1,11 @@
 import SwiftUI
 import DashCardsCore
 
-/// Every student's answer to a right-or-wrong question, as tiles. Click the
-/// wrong ones, then mark the rest right. Handwriting recognition suggests which
-/// look right, but nothing is graded without a click.
+/// Every student's answer to a right-or-wrong question, as tiles, across the whole course.
+/// Click the wrong ones, then mark the rest right. Handwriting recognition suggests which
+/// look right, but nothing is graded without a click. With names showing and several
+/// classes, the tiles are grouped by class. The grid is lazy: thumbnails are decoded (small)
+/// as they scroll into view, so a hundred or more answers stay quick.
 struct AnswerGrid: View {
     @Environment(LibraryStore.self) private var store
     let ctx: GradingContext
@@ -49,9 +51,22 @@ struct AnswerGrid: View {
                 let cols = max(1, min(4, Int((geo.size.width - 32 + 12) / 272)))
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: cols), spacing: 12) {
-                            ForEach(tiles, id: \.e.id) { t in
-                                tile(t).id(t.e.id)
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: cols), alignment: .leading, spacing: 12) {
+                            ForEach(sections(tiles), id: \.id) { sec in
+                                Section {
+                                    ForEach(sec.tiles, id: \.e.id) { t in
+                                        tile(t).id(t.e.id)
+                                    }
+                                } header: {
+                                    if let title = sec.title {
+                                        HStack(spacing: 8) {
+                                            SectionLabel(title)
+                                            Text(sec.summary).font(.system(size: 11)).foregroundStyle(Theme.textFaint).monospacedDigit()
+                                            Spacer(minLength: 0)
+                                        }
+                                        .padding(.top, sec.id == tiles.first?.e.classId ? 0 : 10)
+                                    }
+                                }
                             }
                         }
                         .padding(16)
@@ -68,10 +83,10 @@ struct AnswerGrid: View {
         .focused(focus, equals: .grader)
         .focusEffectDisabled()
         .onKeyPress(phases: .down) { handle($0, tiles) }
-        .task(id: tiles.compactMap { $0.url?.path }) {
-            guard !accepted.isEmpty else { return }
-            await AutoGrader.run(tests: [ctx.test.id], store: store)
-            reader.read(tiles.compactMap { t in t.url.flatMap { u in t.r?.image.map { ($0, u) } } })
+        .task(id: item.id) {
+            // Answers not read yet go to the front of the handwriting queue (fill-ins that clearly
+            // read as the key are marked right as they're read).
+            Transcriber.shared.prioritize(test: ctx.test.id, item: item.id, first: nil, store: store)
         }
         .sheet(item: $commentFor) { e in CommentSheet(ctx: ctx, item: item, student: e) }
         .onAppear {
@@ -90,7 +105,26 @@ struct AnswerGrid: View {
     }
 
     private func suggestion(_ t: Tile) -> AnswerSuggestion? {
-        t.url == nil ? nil : reader.suggestion(for: t.r?.image, accepted: accepted)
+        reader.suggestion(for: t.r, accepted: accepted)
+    }
+
+    private struct TileSection { let id: UUID; let title: String?; let summary: String; let tiles: [Tile] }
+
+    /// One section, or (names showing, several classes) one per class, in the grading order.
+    private func sections(_ tiles: [Tile]) -> [TileSection] {
+        guard !ctx.anonymous, ctx.multiClass else { return [TileSection(id: ctx.test.id, title: nil, summary: "", tiles: tiles)] }
+        var out = [TileSection]()
+        for t in tiles {
+            if let last = out.last, last.id == t.e.classId {
+                out[out.count - 1] = TileSection(id: last.id, title: last.title, summary: "", tiles: last.tiles + [t])
+            } else {
+                out.append(TileSection(id: t.e.classId, title: ctx.className(t.e.classId), summary: "", tiles: [t]))
+            }
+        }
+        return out.map { s in
+            let done = s.tiles.filter(\.graded).count
+            return TileSection(id: s.id, title: s.title, summary: "\(done) of \(s.tiles.count) marked", tiles: s.tiles)
+        }
     }
 
     // MARK: The bar
@@ -99,7 +133,7 @@ struct AnswerGrid: View {
         let rest = tiles.filter { !$0.graded && $0.url != nil }
         let ungraded = tiles.filter { !$0.graded && $0.r?.image != nil }
         let suggested = ungraded.filter { if case .looksRight = suggestion($0) { true } else { false } }
-        let reading = !accepted.isEmpty && rest.contains { t in t.r?.image.map { reader.readings[$0] == nil } ?? false }
+        let reading = rest.contains { t in t.r?.image.map { Transcriber.shared.reading.contains($0) } ?? false }
         let lead = Group {
             if !rest.isEmpty {
                 HStack(spacing: 10) {
@@ -322,6 +356,11 @@ struct AnswerGrid: View {
         store.edit(ctx, e, item.id) { $0.points = right ? full : 0 }
     }
 
+    private func set(_ ids: [UUID], right: Bool) {
+        let full = item.points
+        store.edit(ctx, ids, item.id) { $0.points = right ? full : 0 }
+    }
+
     private func markRestRight(_ tiles: [Tile]) {
         let ids = tiles.filter { !$0.graded && $0.url != nil }.map(\.e.id)
         markRight(ids, saying: "Marked \(ids.count) right")
@@ -334,10 +373,11 @@ struct AnswerGrid: View {
 
     private func markRight(_ ids: [UUID], saying text: String) {
         guard !ids.isEmpty else { return }
-        for id in ids { set(id, right: true) }
+        // One change for all of them, however many: one save, one sync.
+        set(ids, right: true)
         let store = store, ctx = ctx, item = item
         say(GradeToast(text: text, undo: {
-            for id in ids { store.edit(ctx, id, item.id) { $0.points = nil } }
+            store.edit(ctx, ids, item.id) { $0.points = nil }
         }))
     }
 

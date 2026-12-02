@@ -46,7 +46,7 @@ public enum TestResultsSheet {
         init(test: PaperTest, title: String, className: String, row: ResultRow, ctx: CGContext?) {
             self.test = test
             self.title = title
-            self.className = className
+            self.className = row.className ?? className
             self.row = row
             self.ctx = ctx
             fonts = TestPageArt.Fonts(style: row.printStyle)

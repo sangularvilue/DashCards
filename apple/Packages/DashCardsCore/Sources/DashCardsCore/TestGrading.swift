@@ -17,6 +17,19 @@ import Foundation
 public enum AnonymousOrder {
     public static func seed(test: UUID, class classId: UUID) -> UUID { xor(test, classId) }
 
+    /// The seed for grading a test across its whole course (every class's students shuffled together).
+    /// Grading one class uses the same order, filtered, so moving between the two keeps everyone's place.
+    public static func seed(test: UUID, course courseId: UUID) -> UUID { xor(test, courseId) }
+
+    /// The seed for one question across the course.
+    public static func seed(test: UUID, course courseId: UUID, item: UUID) -> UUID { xor(seed(test: test, course: courseId), item) }
+
+    /// Shuffled, then numbered 1…n in that order.
+    public static func numbered<T>(_ items: [T], seed: UUID, id: (T) -> UUID) -> (order: [T], number: [UUID: Int]) {
+        let o = order(items, seed: seed, id: id)
+        return (o, Dictionary(o.enumerated().map { (id($1), $0 + 1) }, uniquingKeysWith: { a, _ in a }))
+    }
+
     /// The seed for one question: while names are hidden, every question gets its own order and
     /// numbers, so "Student 13" on one question isn't "Student 13" on the next.
     public static func seed(test: UUID, class classId: UUID, item: UUID) -> UUID {
@@ -178,11 +191,14 @@ public struct ResultRow: Sendable {
     public var printStyle: StudentPrintStyle
     /// Their grade on the teacher's scale (after any curve), once fully graded.
     public var grade: String?
-    /// Their percent after a curve, if the class was curved.
+    /// Their percent after a curve, if they were curved.
     public var curvedPercent: Double?
+    /// Their class, when results cover several classes (a column in the CSV, on their results sheet).
+    public var className: String?
 
     public init(name: String, card: Int, submission: TestSubmission?, printStyle: StudentPrintStyle = .standard,
-                grade: String? = nil, curvedPercent: Double? = nil) {
+                grade: String? = nil, curvedPercent: Double? = nil, className: String? = nil) {
+        self.className = className
         self.name = name
         self.card = card
         self.submission = submission
@@ -243,17 +259,39 @@ public enum TestResults {
         curvedPercent(test, s, curve: curve) ?? percent(test, s)
     }
 
+    /// A student's curved percent under the curve that applies to them (their class's own, else the course's).
+    public static func curvedPercent(_ test: PaperTest, _ s: TestSubmission?) -> Double? {
+        guard let s else { return nil }
+        return curvedPercent(test, s, curve: test.curve(forClass: s.classId)?.curve)
+    }
+
+    /// A student's grade as it stands, under the curve that applies to them.
+    public static func finalPercent(_ test: PaperTest, _ s: TestSubmission?) -> Double? {
+        curvedPercent(test, s) ?? percent(test, s)
+    }
+
     /// One row per student, a column per question, then the total and percent; with a scale, the grade;
-    /// with a curve, the curved percent and grade too.
-    public static func csv(_ test: PaperTest, rows: [ResultRow], scale: GradingScale? = nil, curve: TestCurve? = nil) -> String {
+    /// with a curve, the curved percent and grade too (each row's curved percent from `curve`).
+    public static func csv(_ test: PaperTest, rows: [ResultRow], scale: GradingScale? = nil, curve: TestCurve?) -> String {
+        csv(test, rows: rows.map { r in
+            var r = r
+            r.curvedPercent = curvedPercent(test, r.submission, curve: curve)
+            return r
+        }, scale: scale, curved: curve != nil)
+    }
+
+    /// One row per student (with a Class column when any row has a class), a column per question, then the
+    /// total and percent; with a scale, the grade; when `curved`, each row's curved percent and grade.
+    public static func csv(_ test: PaperTest, rows: [ResultRow], scale: GradingScale? = nil, curved: Bool = false) -> String {
         let total = test.totalPoints
-        var head = ["Student", "Card"] + test.items.indices.map { "Q\($0 + 1) (\(formatPoints(test.items[$0].points)))" }
+        let classes = rows.contains { $0.className != nil }
+        var head = ["Student"] + (classes ? ["Class"] : []) + ["Card"] + test.items.indices.map { "Q\($0 + 1) (\(formatPoints(test.items[$0].points)))" }
             + ["Total (\(formatPoints(total)))", "Percent", "Fully graded"]
         if scale != nil { head.append("Grade") }
-        if curve != nil { head += ["Curved percent", "Curved grade"] }
+        if curved { head += ["Curved percent", "Curved grade"] }
         var lines = [head.map(csvField).joined(separator: ",")]
         for r in rows {
-            var cells = [r.name, "\(r.card)"]
+            var cells = [r.name] + (classes ? [r.className ?? ""] : []) + ["\(r.card)"]
             cells += test.items.map { item in r.submission?.responses[item.id]?.points.map(formatPoints) ?? "" }
             if let s = r.submission {
                 let sc = s.score(on: test)
@@ -262,8 +300,8 @@ public enum TestResults {
                 cells += ["", "", "no"]
             }
             if let scale { cells.append(percent(test, r.submission).map { scale.label(for: $0) } ?? "") }
-            if curve != nil {
-                let c = curvedPercent(test, r.submission, curve: curve)
+            if curved {
+                let c = r.curvedPercent
                 cells.append(c.map { formatPoints(($0 * 10).rounded() / 10) } ?? "")
                 cells.append(c.flatMap { c in scale.map { $0.label(for: c) } } ?? "")
             }

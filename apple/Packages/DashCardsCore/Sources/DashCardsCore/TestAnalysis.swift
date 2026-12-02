@@ -38,6 +38,40 @@ public struct TestAnalysis: Sendable {
         public var choices: [Int?]
         public var total: Double
         public var percent: Double
+        /// Their class, when the analysis covers several.
+        public var classId: UUID?
+
+        public init(id: UUID, points: [Double], choices: [Int?], total: Double, percent: Double, classId: UUID? = nil) {
+            self.id = id
+            self.points = points
+            self.choices = choices
+            self.total = total
+            self.percent = percent
+            self.classId = classId
+        }
+    }
+
+    /// How one class did, when the analysis covers a course.
+    public struct ClassFacet: Sendable, Hashable, Identifiable {
+        public var id: UUID { classId }
+        public var classId: UUID
+        /// Indices into `students`.
+        public var members: [Int]
+        public var meanPercent: Double
+        /// Population SD of its members' percents.
+        public var sd: Double
+        /// Mean fraction 0…1 on each question, in test order.
+        public var itemMeans: [Double]
+    }
+
+    /// A question the classes did differently on: the lowest and highest class means (0…1).
+    public struct ClassGap: Sendable, Hashable {
+        public var item: Int
+        public var lowest: UUID
+        public var lowestMean: Double
+        public var highest: UUID
+        public var highestMean: Double
+        public var range: Double { highestMean - lowestMean }
     }
 
     /// One option of a bubbled question: how many chose it, overall and in the top and bottom groups.
@@ -177,14 +211,18 @@ public struct TestAnalysis: Sendable {
     public let bestK: Int?
     /// Size of the top (and bottom) group: 27% of the class, at least 1.
     public let groupSize: Int
+    /// Each class's results, when students come from more than one (in `classOrder`, then first appearance).
+    public let classes: [ClassFacet]
+    /// Questions by how far apart the classes' means are, widest first (classes of at least 3 students; empty with one class).
+    public let classGaps: [ClassGap]
 
     /// Fractions, students × questions.
     public var matrix: [[Double]] { students.map { s in zip(s.points, itemPoints).map { $1 > 0 ? min(1, max(0, $0 / $1)) : 0 } } }
 
     public var bestClustering: Clustering? { clusterings.first { $0.k == bestK } }
 
-    /// Analyse the fully scored submissions of one class.
-    public init(test: PaperTest, submissions: [TestSubmission]) {
+    /// Analyse the fully scored submissions of one class, or of a course's classes (ordered by `classOrder`).
+    public init(test: PaperTest, submissions: [TestSubmission], classOrder: [UUID] = []) {
         var rows = [Student]()
         var left = 0
         let total = test.totalPoints
@@ -193,12 +231,12 @@ public struct TestAnalysis: Sendable {
             let pts = test.items.map { s.responses[$0.id]?.points ?? 0 }
             let ch = test.items.map { $0.kind.isBubbled ? s.responses[$0.id]?.choice : nil }
             let t = pts.reduce(0, +)
-            rows.append(Student(id: s.enrollmentId, points: pts, choices: ch, total: t, percent: total > 0 ? t / total * 100 : 0))
+            rows.append(Student(id: s.enrollmentId, points: pts, choices: ch, total: t, percent: total > 0 ? t / total * 100 : 0, classId: s.classId))
         }
-        self.init(items: test.items, students: rows, leftOut: left)
+        self.init(items: test.items, students: rows, leftOut: left, classOrder: classOrder)
     }
 
-    public init(items testItems: [TestItem], students: [Student], leftOut: Int = 0) {
+    public init(items testItems: [TestItem], students: [Student], leftOut: Int = 0, classOrder: [UUID] = []) {
         itemIds = testItems.map(\.id)
         itemPoints = testItems.map(\.points)
         self.students = students
@@ -287,6 +325,29 @@ public struct TestAnalysis: Sendable {
         }
         clusterings = cl
         bestK = cl.max { $0.silhouette != $1.silhouette ? $0.silhouette < $1.silhouette : $0.k > $1.k }?.k
+
+        // Classes, when there's more than one.
+        var seen = [UUID](), byClass = [UUID: [Int]]()
+        for (i, s) in students.enumerated() {
+            guard let c = s.classId else { continue }
+            if byClass[c] == nil { seen.append(c) }
+            byClass[c, default: []].append(i)
+        }
+        let rank = Dictionary(classOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let ids = seen.enumerated().sorted { (rank[$0.element] ?? classOrder.count + $0.offset) < (rank[$1.element] ?? classOrder.count + $1.offset) }.map(\.element)
+        let facets: [ClassFacet] = ids.count < 2 ? [] : ids.map { c in
+            let m = byClass[c] ?? []
+            let ps = m.map { students[$0].percent }
+            return ClassFacet(classId: c, members: m, meanPercent: Self.mean(ps), sd: Self.sd(ps),
+                              itemMeans: (0..<k).map { j in Self.mean(m.map { frac[$0][j] }) })
+        }
+        classes = facets
+        let big = facets.filter { $0.members.count >= 3 }
+        classGaps = big.count < 2 ? [] : (0..<k).map { j -> ClassGap in
+            let lo = big.min { $0.itemMeans[j] < $1.itemMeans[j] }!
+            let hi = big.max { $0.itemMeans[j] < $1.itemMeans[j] }!
+            return ClassGap(item: j, lowest: lo.classId, lowestMean: lo.itemMeans[j], highest: hi.classId, highestMean: hi.itemMeans[j])
+        }.sorted { $0.range != $1.range ? $0.range > $1.range : $0.item < $1.item }
     }
 
     // MARK: Plain words

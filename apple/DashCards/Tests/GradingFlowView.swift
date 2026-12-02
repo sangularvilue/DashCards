@@ -84,6 +84,19 @@ struct GradingFlowView: View {
                 pills(lib, short: true)
             }
             Spacer(minLength: 0)
+            let left = Transcriber.shared.pending(test: ctx.test.id)
+            if left > 0 {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini)
+                    ViewThatFits(in: .horizontal) {
+                        Text("Reading handwriting · \(left) left")
+                        Text("\(left)")
+                    }
+                    .lineLimit(1)
+                }
+                .font(.system(size: 11)).foregroundStyle(Theme.textFaint).monospacedDigit()
+                .help("Written answers are read in the background, in grading order. Grade anything meanwhile.")
+            }
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
         .background(Theme.window)
@@ -142,6 +155,7 @@ struct GradingStartView: View {
                         }
                     }
                 }
+                handwritingLine(lib)
                 if let next {
                     Button { open(next) } label: { Text("Continue grading →") }
                         .buttonStyle(PrimaryButtonStyle(large: true))
@@ -169,9 +183,30 @@ struct GradingStartView: View {
         let missing = scanned.filter { e in
             (ctx.submission(e.id, in: lib)?.pagesScanned.count ?? 0) < ctx.pageCount(for: e, in: lib)
         }.count
-        var parts = ["\(scanned.count) of \(n) students scanned"]
+        var parts = ["\(scanned.count) of \(n) students scanned" + (ctx.multiClass ? " in \(ctx.classes.count) classes" : "")]
         if missing > 0 { parts.append("\(missing) missing a page") }
         return parts.joined(separator: " · ")
+    }
+
+    /// "Reading handwriting · 120 of 182 answers", with a thin bar; a ✓ once it's all read.
+    @ViewBuilder private func handwritingLine(_ lib: Library) -> some View {
+        let h = ctx.handwriting(in: lib)
+        let left = Transcriber.shared.pending(test: ctx.test.id)
+        if h.total > 0 {
+            HStack(spacing: 10) {
+                if left == 0 && h.read == h.total {
+                    Label("Handwriting read · \(h.total) answer\(h.total == 1 ? "" : "s")", systemImage: "checkmark")
+                        .foregroundStyle(Theme.right)
+                } else if left > 0 {
+                    Text("Reading handwriting · \(h.read) of \(h.total) answers").foregroundStyle(Theme.textMuted)
+                    ProgressLine(fraction: Double(h.read) / Double(h.total)).frame(maxWidth: 140)
+                } else {
+                    Text("Handwriting read · \(h.read) of \(h.total) answers (the other scans are on another device)").foregroundStyle(Theme.textMuted)
+                }
+            }
+            .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
+            .help("Written answers are read in the background, fill-ins first, so you can check bubbles and grade while it works.")
+        }
     }
 
     private func row(_ number: Int, _ step: GradingStep, _ lib: Library, isNext: Bool) -> some View {
@@ -312,7 +347,8 @@ struct BubbleCheckView: View {
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textFaint)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Text(ctx.label(e, on: item.id)).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textMuted).lineLimit(1)
+                Text(ctx.label(e, on: item.id) + (ctx.classLabel(e).map { " · \($0)" } ?? ""))
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textMuted).lineLimit(1)
                 ShowPaperButton {
                     paper = MarkSheetTarget(testId: ctx.test.id, enrollmentId: e.id, label: ctx.anonymous ? ctx.label(e, on: item.id) : nil)
                 }
@@ -503,41 +539,68 @@ struct TrailingIconLabelStyle: LabelStyle {
 
 // MARK: - Students
 
-/// Every student at a glance: score so far, what's left, flags, and missing pages.
+/// Every student at a glance, across the course: score so far, what's left, flags, and missing pages.
+/// With names showing (and several classes), a Class column and a filter by class.
 struct GradingStudentsView: View {
     @Environment(LibraryStore.self) private var store
     let ctx: GradingContext
     /// Grade this student (their first question still to grade).
     let open: (UUID) -> Void
+    /// Show one class (names showing only: a class can give a student away).
+    @State private var classFilter: UUID?
+
+    private var showClass: Bool { !ctx.anonymous && ctx.multiClass }
 
     var body: some View {
         let lib = store.library
+        let filter = showClass ? classFilter : nil
+        let shown = ctx.students.filter { filter == nil || $0.classId == filter }
         GeometryReader { geo in
             let narrow = geo.size.width < 600
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
+                    if showClass { filterBar(shown.count) }
                     Panel(padding: 0) {
-                        VStack(spacing: 0) {
-                            row(["Student", "Score", "Left", "Flags", "Pages"].map { AnyView(Text($0)) }, header: true, narrow: narrow)
-                            ForEach(ctx.students) { e in
+                        LazyVStack(spacing: 0) {
+                            row(header(narrow: narrow).map { AnyView(Text($0)) }, header: true, narrow: narrow)
+                            ForEach(shown) { e in
                                 Divider().overlay(Theme.line)
                                 Button { open(e.id) } label: { studentRow(e, lib, narrow: narrow).contentShape(Rectangle()) }
                                     .buttonStyle(.plain)
                                     .help("Grade this student's answers")
                             }
                             if ctx.students.isEmpty {
-                                Text("No students in this class yet.").foregroundStyle(Theme.textFaint).padding(16)
+                                Text(ctx.isCourse ? "No students in this course yet." : "No students in this class yet.")
+                                    .foregroundStyle(Theme.textFaint).padding(16)
                             }
                         }
                     }
-                    Text(ctx.anonymous ? "Numbers here stay put; while grading, each question shuffles them again." : "Click a student to grade their answers.")
+                    Text(ctx.anonymous
+                         ? "Numbers here stay put; while grading, each question shuffles them again." + (ctx.multiClass ? " Classes show with names." : "")
+                         : "Click a student to grade their answers.")
                         .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
                 }
                 .padding(narrow ? 12 : 20)
-                .frame(maxWidth: 900)
+                .frame(maxWidth: 960)
                 .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    private func filterBar(_ count: Int) -> some View {
+        HStack(spacing: 10) {
+            Picker("Class", selection: $classFilter) {
+                Text("All classes").tag(UUID?.none)
+                ForEach(ctx.classes) { c in Text(c.name).tag(Optional(c.id)) }
+            }
+            .fixedSize()
+            Text("\(count) student\(count == 1 ? "" : "s")").font(.system(size: 12)).foregroundStyle(Theme.textFaint).monospacedDigit()
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func header(narrow: Bool) -> [String] {
+        (showClass && !narrow ? ["Student", "Class"] : ["Student"]) + ["Score", "Left", "Flags", "Pages"]
     }
 
     private func studentRow(_ e: Enrollment, _ lib: Library, narrow: Bool) -> some View {
@@ -547,11 +610,15 @@ struct GradingStudentsView: View {
         let left = TestResults.leftToGrade(test, s)
         let flags = TestResults.flagCount(s)
         let pages = pagesText(e, s, lib)
-        return row([
-            AnyView(HStack(spacing: 8) {
-                if !ctx.anonymous { CardChip(number: e.card) }
+        let who = AnyView(HStack(spacing: 8) {
+            if !ctx.anonymous { CardChip(number: e.card) }
+            VStack(alignment: .leading, spacing: 0) {
                 Text(ctx.label(e)).fontWeight(.medium).lineLimit(1)
-            }),
+                if narrow, let c = ctx.classLabel(e) { Text(c).font(.system(size: 11)).foregroundStyle(Theme.textFaint).lineLimit(1) }
+            }
+        })
+        let cls: [AnyView] = showClass && !narrow ? [AnyView(Text(ctx.className(e.classId)).foregroundStyle(Theme.textMuted))] : []
+        return row([who] + cls + [
             AnyView(Text(score.map { "\(formatPoints($0.points)) / \(formatPoints(test.totalPoints))" } ?? "–").fontWeight(.medium)),
             AnyView(Text(s == nil ? "–" : left == 0 ? "✓ Done" : "\(left)").foregroundStyle(left == 0 ? Theme.right : Theme.text)),
             AnyView(Text(flags == 0 ? "" : "⚑ \(flags)").foregroundStyle(Theme.wrong)),
@@ -569,7 +636,7 @@ struct GradingStudentsView: View {
     }
 
     private func row(_ cells: [AnyView], header: Bool, narrow: Bool) -> some View {
-        let widths: [CGFloat?] = narrow ? [nil, 84, 56, 44] : [nil, 100, 70, 56, 130]
+        let widths: [CGFloat?] = narrow ? [nil, 84, 56, 44] : (showClass ? [nil, 120, 100, 70, 56, 130] : [nil, 100, 70, 56, 130])
         return HStack(spacing: 8) {
             ForEach(widths.indices, id: \.self) { i in
                 cells[i]

@@ -3,23 +3,59 @@ import UniformTypeIdentifiers
 import DashCardsCore
 
 /// The Analyses tab: which questions were hardest and easiest, which told stronger students
-/// from weaker ones, how reliable the test was, how each topic went, and whether the class
-/// falls into groups that stumbled on different things. Fully graded students only.
+/// from weaker ones, how reliable the test was, how each topic went, how the classes compare,
+/// and whether the students fall into groups that stumbled on different things. Fully graded
+/// students in scope only (the whole course, up to 150 or so, or one class).
+///
+/// The analysis is worked out once per change to the test or its submissions, not on every redraw.
 struct TestAnalysesView: View {
     @Environment(LibraryStore.self) private var store
     let ctx: GradingContext
-    let className: String
+    @State private var memo = Memo()
+
+    /// The last analysis and what it was made from.
+    final class Memo {
+        var key: Int?
+        var analysis: TestAnalysis?
+        func get(_ key: Int, _ make: () -> TestAnalysis) -> TestAnalysis {
+            if self.key == key, let analysis { return analysis }
+            let a = make()
+            self.key = key
+            analysis = a
+            return a
+        }
+    }
 
     var body: some View {
         let lib = store.library
-        let scanned = ctx.students.compactMap { ctx.submission($0.id, in: lib) }
-        let names = Dictionary(uniqueKeysWithValues: ctx.students.map { ($0.id, ctx.label($0)) })
+        // A steady order (class by class, by card) whether or not names show, so the groups don't move when they do.
+        let rank = Dictionary(ctx.classes.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let ordered = ctx.students.sorted { (rank[$0.classId] ?? 0, $0.card) < (rank[$1.classId] ?? 0, $1.card) }
+        let scanned = ordered.compactMap { ctx.submission($0.id, in: lib) }
+        let classOrder = ctx.classes.map(\.id)
+        let analysis = memo.get(Self.key(ctx.test, scanned, classOrder)) { TestAnalysis(test: ctx.test, submissions: scanned, classOrder: classOrder) }
+        let names = Dictionary(ctx.students.map { ($0.id, ctx.label($0) + (ctx.classLabel($0).map { " · \($0)" } ?? "")) }, uniquingKeysWith: { a, _ in a })
         AnalysesContent(test: ctx.test,
-                        analysis: TestAnalysis(test: ctx.test, submissions: scanned),
+                        analysis: analysis,
                         names: names,
                         anonymous: ctx.anonymous,
                         notScanned: ctx.students.count - scanned.count,
-                        fileBase: "\(ctx.test.displayName) - \(className)")
+                        fileBase: "\(ctx.test.displayName) - \(fileScope(lib))",
+                        classNames: Dictionary(ctx.classes.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }))
+    }
+
+    /// What the analysis depends on, hashed (the test, the submissions, the classes' order).
+    private static func key(_ test: PaperTest, _ subs: [TestSubmission], _ classes: [UUID]) -> Int {
+        var h = Hasher()
+        h.combine(test)
+        h.combine(subs)
+        h.combine(classes)
+        return h.finalize()
+    }
+
+    private func fileScope(_ lib: Library) -> String {
+        if ctx.classes.count == 1, let c = ctx.classes.first { return lib.displayName(c) }
+        return lib.course(ctx.test.courseId)?.name ?? "All classes"
     }
 }
 
@@ -32,6 +68,8 @@ struct AnalysesContent: View {
     let anonymous: Bool
     let notScanned: Int
     let fileBase: String
+    /// The classes' names, when the analysis covers several.
+    let classNames: [UUID: String]
 
     @State private var detail: Int?
     @State private var sort = SortKey.number
@@ -39,18 +77,24 @@ struct AnalysesContent: View {
     @State private var view: ScatterView.Projection
     @State private var chosenK: Int?
     @State private var width: CGFloat = 900
+    /// Colour the scatter by class instead of by group (names showing only).
+    @State private var colourByClass = false
 
     init(test: PaperTest, analysis: TestAnalysis, names: [UUID: String], anonymous: Bool, notScanned: Int, fileBase: String,
-         view: ScatterView.Projection = .axes12, chosenK: Int? = nil) {
+         classNames: [UUID: String] = [:], view: ScatterView.Projection = .axes12, chosenK: Int? = nil, colourByClass: Bool = false) {
         self.test = test
         self.analysis = analysis
         self.names = names
         self.anonymous = anonymous
         self.notScanned = notScanned
         self.fileBase = fileBase
+        self.classNames = classNames
         _view = State(initialValue: view)
         _chosenK = State(initialValue: chosenK)
+        _colourByClass = State(initialValue: colourByClass)
     }
+
+    private func className(_ id: UUID) -> String { classNames[id] ?? "Class" }
 
     enum SortKey { case number, kind, right, discrimination, upperLower, flags }
 
@@ -63,6 +107,7 @@ struct AnalysesContent: View {
                 summary
                 if a.students.count >= 5 {
                     highlights
+                    if a.classes.count > 1 { byClass }
                     table
                     if !a.topics.isEmpty { topics }
                     groups
@@ -74,7 +119,7 @@ struct AnalysesContent: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
         .sheet(item: Binding(get: { detail.map { DetailID(index: $0) } }, set: { detail = $0?.index })) { d in
-            ItemAnalysisDetail(test: test, analysis: a, index: d.index) { detail = nil }
+            ItemAnalysisDetail(test: test, analysis: a, index: d.index, classNames: classNames) { detail = nil }
             #if os(macOS)
             .frame(minWidth: 520, idealWidth: 600, minHeight: 460, idealHeight: 620)
             #endif
@@ -139,7 +184,8 @@ struct AnalysesContent: View {
         if a.leftOut > 0 { parts.append("\(a.leftOut) not fully graded, left out") }
         if notScanned > 0 { parts.append("\(notScanned) not scanned") }
         let g = a.groupSize
-        return parts.joined(separator: " · ") + ". The top and bottom groups are the \(g) highest and \(g) lowest scores (27% of the class each)."
+        let who = a.classes.count > 1 ? "everyone in the \(a.classes.count) classes" : "the class"
+        return parts.joined(separator: " · ") + ". The top and bottom groups are the \(g) highest and \(g) lowest scores (each 27% of \(who))."
     }
 
     // MARK: Hardest, easiest, most and least discriminating
@@ -225,6 +271,82 @@ struct AnalysesContent: View {
         if items.allSatisfy({ $0.flags.contains(.everyoneRight) }) { return items.count == 1 ? "everyone got it right" : "everyone got them right" }
         if items.allSatisfy({ $0.flags.contains(.everyoneWrong) }) { return items.count == 1 ? "nobody got it right" : "nobody got them right" }
         return "everyone scored the same"
+    }
+
+    // MARK: By class
+
+    private var byClass: some View {
+        let gaps = a.classGaps.filter { $0.range >= 0.1 }.prefix(5)
+        let top = a.classes.map(\.meanPercent).max() ?? 0
+        return VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("By class")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: narrow ? 280 : 400), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
+                Panel(padding: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Mean by class").font(.system(size: 13, weight: .semibold))
+                            Text("Fully graded tests in each class").font(.system(size: 11)).foregroundStyle(Theme.textFaint)
+                        }
+                        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
+                        ForEach(a.classes) { c in
+                            Divider().overlay(Theme.line)
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(className(c.classId)).font(.system(size: 13)).lineLimit(1)
+                                    Text("\(c.members.count) student\(c.members.count == 1 ? "" : "s") · SD ±\(percentText(c.sd, decimals: 0))")
+                                        .font(.system(size: 11)).foregroundStyle(Theme.textFaint).monospacedDigit().lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                MiniBar(value: c.meanPercent / 100, width: narrow ? 60 : 110, height: 6)
+                                Text(percentText(c.meanPercent, decimals: 0))
+                                    .font(.system(size: 13, weight: c.meanPercent == top ? .semibold : .regular)).monospacedDigit()
+                                    .frame(width: 42, alignment: .trailing)
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                        }
+                    }
+                }
+                Panel(padding: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Where the classes differ most").font(.system(size: 13, weight: .semibold))
+                            Text("% right in the lowest and highest class").font(.system(size: 11)).foregroundStyle(Theme.textFaint)
+                        }
+                        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
+                        if gaps.isEmpty {
+                            Divider().overlay(Theme.line)
+                            Text(a.classGaps.isEmpty ? "Needs at least two classes with 3 fully graded tests each." : "The classes did much the same on every question (within 10 points).")
+                                .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                        }
+                        ForEach(Array(gaps), id: \.item) { g in
+                            Divider().overlay(Theme.line)
+                            Button { detail = g.item } label: { gapRow(g).contentShape(Rectangle()) }
+                                .buttonStyle(.plain)
+                                .help("Show question \(g.item + 1)'s answers, class by class")
+                        }
+                    }
+                }
+            }
+            Text("Classes are taught at different times of day and sometimes differently: a question one class found much harder is worth a look at how it was taught, not just at the question.")
+                .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func gapRow(_ g: TestAnalysis.ClassGap) -> some View {
+        let item = test.items[g.item]
+        return HStack(spacing: 10) {
+            QuestionChip(number: g.item + 1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(promptLine(item)).font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
+                Text("\(className(g.lowest)) \(percentText(g.lowestMean * 100, decimals: 0)) · \(className(g.highest)) \(percentText(g.highestMean * 100, decimals: 0))")
+                    .font(.system(size: 11)).foregroundStyle(Theme.textFaint).monospacedDigit().lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text("\(Int((g.range * 100).rounded())) pts").font(.system(size: 13, weight: .semibold)).monospacedDigit().fixedSize()
+            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textFaint)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
     }
 
     // MARK: Every question
@@ -374,7 +496,9 @@ struct AnalysesContent: View {
             if let pca = a.pca, let c = clustering {
                 Panel {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Students placed by how their answers vary, so students with similar right and wrong answers sit together. Colours are groups found in that picture.")
+                        Text(byClassColours
+                             ? "Students placed by how their answers vary, so students with similar right and wrong answers sit together. Colours are classes."
+                             : "Students placed by how their answers vary, so students with similar right and wrong answers sit together. Colours are groups found in that picture.")
                             .font(.system(size: 12)).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
                         FlowLayout(spacing: 10) {
                             Picker("View", selection: $view) {
@@ -393,10 +517,25 @@ struct AnalysesContent: View {
                                 .pickerStyle(.segmented).labelsHidden().fixedSize()
                                 .help("How many groups to look for. \(a.bestK.map { "\($0) fits best." } ?? "")")
                             }
+                            if a.classes.count > 1 {
+                                HStack(spacing: 6) {
+                                    Text("Colour").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                                    Picker("Colour", selection: Binding(get: { byClassColours }, set: { colourByClass = $0 })) {
+                                        Text("Groups").tag(false)
+                                        Text("Classes").tag(true)
+                                    }
+                                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                                    .disabled(anonymous)
+                                    .help(anonymous ? "Show names to colour students by class: a class can give a student away." : "Colour each student by their group, or by their class")
+                                }
+                            }
                         }
                         if view != .threeD { axisCaption(view == .axes12 ? 1 : 2, pca, up: true) }
-                        ScatterView(points: scatterPoints(pca, c), projection: view, axisNames: axisNames(pca))
+                        ScatterView(points: scatterPoints(pca, c), projection: view, axisNames: axisNames(pca), byClass: byClassColours)
                             .frame(height: narrow ? 260 : 340)
+                        if byClassColours {
+                            ClassLegend(names: a.classes.enumerated().map { "\($0.offset + 1) · \(className($0.element.classId))" })
+                        }
                         if view == .threeD {
                             ForEach(0..<min(3, pca.explained.count), id: \.self) { axisCaption($0, pca, up: false) }
                             Text("Drag to turn it.").font(.system(size: 11)).foregroundStyle(Theme.textFaint)
@@ -431,12 +570,17 @@ struct AnalysesContent: View {
         }
     }
 
+    /// Colours are classes (names showing, several classes) rather than groups.
+    private var byClassColours: Bool { colourByClass && !anonymous && a.classes.count > 1 }
+
     private func scatterPoints(_ pca: TestAnalysis.PCA, _ c: TestAnalysis.Clustering) -> [ScatterView.Point] {
-        a.students.indices.map { i in
+        let classIndex = Dictionary(a.classes.enumerated().map { ($1.classId, $0) }, uniquingKeysWith: { x, _ in x })
+        return a.students.indices.map { i in
             let sc = pca.scores[i]
             let s = a.students[i]
+            let group = byClassColours ? s.classId.flatMap { classIndex[$0] } ?? 0 : c.assignment[i]
             return ScatterView.Point(id: i, label: "\(names[s.id] ?? "Student") · \(percentText(s.percent, decimals: 0))",
-                                     x: sc[0], y: sc.count > 1 ? sc[1] : 0, z: sc.count > 2 ? sc[2] : 0, group: c.assignment[i])
+                                     x: sc[0], y: sc.count > 1 ? sc[1] : 0, z: sc.count > 2 ? sc[2] : 0, group: group)
         }
     }
 
@@ -649,6 +793,8 @@ struct ScatterView: View {
     let points: [Point]
     let projection: Projection
     let axisNames: [String]
+    /// `group` is a class (coloured by ClassLegend, numbered 1, 2…) rather than a group (lettered A, B…).
+    var byClass = false
 
     @State private var hovered: Int?
     @State private var yaw: Double = -0.6
@@ -658,6 +804,9 @@ struct ScatterView: View {
     /// Teal, amber, violet, rose: validated as distinguishable, including for colour-blind eyes, and each dot carries its letter.
     static let palette: [Color] = [Color(hex: 0x0E7C7B), Color(hex: 0xB07A12), Color(hex: 0x6E59A5), Color(hex: 0xB8476E)]
     static func color(_ i: Int) -> Color { palette[i % palette.count] }
+
+    private func colour(_ i: Int) -> Color { byClass ? ClassLegend.color(i) : Self.color(i) }
+    private func mark(_ i: Int) -> String { byClass ? "\(i + 1)" : TestAnalysisLetter.of(i) }
 
     private struct Placed { let p: Point; let at: CGPoint; let depth: Double }
 
@@ -710,11 +859,11 @@ struct ScatterView: View {
                         let r: CGFloat = projection == .threeD ? 6 + 4 * t : 8
                         let rect = CGRect(x: s.at.x - r, y: s.at.y - r, width: 2 * r, height: 2 * r)
                         ctx.fill(Path(ellipseIn: rect.insetBy(dx: -1.5, dy: -1.5)), with: .color(Theme.window))
-                        ctx.fill(Path(ellipseIn: rect), with: .color(Self.color(s.p.group).opacity(projection == .threeD ? 0.55 + 0.45 * t : 1)))
+                        ctx.fill(Path(ellipseIn: rect), with: .color(colour(s.p.group).opacity(projection == .threeD ? 0.55 + 0.45 * t : 1)))
                         if hovered == s.p.id {
                             ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -3, dy: -3)), with: .color(Theme.ink), lineWidth: 1.5)
                         }
-                        ctx.draw(Text(TestAnalysisLetter.of(s.p.group)).font(Theme.display(r * 1.05)).foregroundStyle(.white), at: s.at)
+                        ctx.draw(Text(mark(s.p.group)).font(Theme.display(r * 1.05)).foregroundStyle(.white), at: s.at)
                     }
                 }
                 if let h = hovered, let s = spots.first(where: { $0.p.id == h }) {
@@ -744,7 +893,7 @@ struct ScatterView: View {
         .background(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).fill(Theme.canvas))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).strokeBorder(Theme.line))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Scatter of \(points.count) students by group")
+        .accessibilityLabel("Scatter of \(points.count) students by \(byClass ? "class" : "group")")
     }
 
     private func nearest(_ loc: CGPoint, _ spots: [Placed]) -> Int? {
@@ -755,7 +904,8 @@ struct ScatterView: View {
 
     private func tooltip(_ p: Point) -> some View {
         HStack(spacing: 6) {
-            GroupDot(index: p.group, size: 14)
+            Circle().fill(colour(p.group)).frame(width: 14, height: 14)
+                .overlay(Text(mark(p.group)).font(Theme.display(8.4)).foregroundStyle(.white))
             Text(p.label).font(.system(size: 12, weight: .medium)).lineLimit(1)
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
@@ -790,6 +940,7 @@ struct ItemAnalysisDetail: View {
     let test: PaperTest
     let analysis: TestAnalysis
     let index: Int
+    var classNames: [UUID: String] = [:]
     let done: () -> Void
     @State private var width: CGFloat = 600
     private var narrow: Bool { width < 480 }
@@ -825,6 +976,7 @@ struct ItemAnalysisDetail: View {
                         }
                     }
                     if item.kind.isBubbled { options(s, item) } else { written(item) }
+                    if analysis.classes.count > 1 { byClass(item) }
                 }
                 .padding(narrow ? 14 : 18)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -932,6 +1084,30 @@ struct ItemAnalysisDetail: View {
                     row("No points", none, pts.count)
                 }
             }
+        }
+    }
+
+    /// % right (or average share of the points) in each class.
+    private func byClass(_ item: TestItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("By class")
+            Panel {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(analysis.classes) { c in
+                        HStack(spacing: 10) {
+                            Text(classNames[c.classId] ?? "Class").font(.system(size: 13)).lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text("\(c.members.count)").font(.system(size: 12)).foregroundStyle(Theme.textFaint).monospacedDigit()
+                                .frame(width: 28, alignment: .trailing)
+                            MiniBar(value: c.itemMeans[index], width: narrow ? 70 : 120, height: 6)
+                            Text(percentText(c.itemMeans[index] * 100, decimals: 0)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                                .frame(width: 42, alignment: .trailing)
+                        }
+                    }
+                }
+            }
+            Text(item.kind.isBubbled ? "% right in each class (the number is how many fully graded tests)." : "Average share of the points in each class (the number is how many fully graded tests).")
+                .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
         }
     }
 

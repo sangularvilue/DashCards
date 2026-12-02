@@ -77,6 +77,47 @@ enum ScanImageCache {
         return cg.cropping(to: rect) ?? cg
     }
 
+    // MARK: Thumbnails
+
+    /// Small trimmed answers for the grid, kept apart so a hundred of them don't push out the big ones.
+    private static let thumbs: NSCache<NSString, ScanPlatformImage> = {
+        let c = NSCache<NSString, ScanPlatformImage>()
+        c.countLimit = 600
+        return c
+    }()
+    /// The widest a grid thumbnail is decoded at, in pixels (a tile is about 260 pt wide).
+    static let thumbnailWidth = 560
+
+    static func cachedThumbnail(_ url: URL) -> Image? { thumbs.object(forKey: url.path as NSString).map(image) }
+
+    /// The answer cut down to the handwriting, scaled down for a tile.
+    static func thumbnail(_ url: URL) async -> Image? {
+        if let hit = cachedThumbnail(url) { return hit }
+        let u = url, maxW = thumbnailWidth
+        guard let cg = await Task.detached(priority: .userInitiated, operation: { () -> CGImage? in
+            guard let t = trimmed(u) else { return nil }
+            return scaled(t, maxWidth: maxW)
+        }).value else { return nil }
+        #if os(macOS)
+        let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        #else
+        let img = UIImage(cgImage: cg)
+        #endif
+        thumbs.setObject(img, forKey: url.path as NSString)
+        return image(img)
+    }
+
+    nonisolated static func scaled(_ cg: CGImage, maxWidth: Int) -> CGImage {
+        guard cg.width > maxWidth else { return cg }
+        let w = maxWidth, h = max(1, Int((Double(cg.height) * Double(w) / Double(cg.width)).rounded()))
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return cg }
+        ctx.interpolationQuality = .high
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage() ?? cg
+    }
+
     private static func image(_ img: ScanPlatformImage) -> Image {
         #if os(macOS)
         Image(nsImage: img)
@@ -147,8 +188,11 @@ final class AnswerReader {
         return ([whole] + lines.flatMap { $0.topCandidates(3).map(\.string) }, tops.map(\.confidence).min() ?? 0)
     }
 
-    /// Remember a reading made elsewhere (by the auto-grader), so the grid doesn't read it again.
-    func remember(_ key: String, _ texts: [String]) { if readings[key] == nil { readings[key] = texts } }
+    /// Remember a reading made elsewhere (by the handwriting queue), so the grid doesn't read it again.
+    /// `replacing` a reading of an older picture at the same path (a rescan).
+    func remember(_ key: String, _ texts: [String], replacing: Bool = false) {
+        if replacing || readings[key] == nil { readings[key] = texts }
+    }
 }
 
 /// What handwriting recognition makes of one answer, against the accepted answers.
@@ -158,6 +202,13 @@ enum AnswerSuggestion: Equatable {
 }
 
 extension AnswerReader {
+    /// From this session's reading of the picture, else from the saved transcript (read in an earlier session or on another device).
+    func suggestion(for r: ItemResponse?, accepted: [String]) -> AnswerSuggestion? {
+        if let s = suggestion(for: r?.image, accepted: accepted) { return s }
+        guard let t = r?.transcript, !accepted.isEmpty, !t.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return AnswerMatch.matches([t], accepted: accepted) ? .looksRight(t) : .check(t)
+    }
+
     func suggestion(for imagePath: String?, accepted: [String]) -> AnswerSuggestion? {
         guard let imagePath, !accepted.isEmpty, let r = readings[imagePath], let whole = r.first,
               !whole.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
@@ -165,72 +216,17 @@ extension AnswerReader {
     }
 }
 
-/// Marks right the one-point written answers whose handwriting clearly reads as an
-/// accepted answer: the whole reading matches (or is one letter off a long answer)
-/// and Vision is reasonably sure of it. It never marks an answer wrong: a misread
-/// shouldn't cost a student a point, so anything unclear waits for the teacher.
+/// Which answers may be marked right from the handwriting alone, and how sure Vision must be.
+/// The handwriting queue (Transcriber) marks right the one-point written answers whose whole
+/// reading matches an accepted answer (or is one letter off a long answer) with Vision reasonably
+/// sure of it. It never marks an answer wrong: a misread shouldn't cost a student a point, so
+/// anything unclear waits for the teacher.
 @MainActor
 enum AutoGrader {
     /// Vision's confidence for the least sure line of the answer.
     static let minConfidence: Float = 0.5
-    /// Pictures already tried (path and when it was saved), so a rescan is read again but nothing twice.
-    private static var tried: Set<String> = []
-
     /// Items it grades: written, no rubric, worth at most a point, with accepted answers.
     static func eligible(_ item: TestItem) -> Bool {
         !item.kind.isBubbled && item.rubric.isEmpty && item.points <= 1 && !item.acceptedAnswers.isEmpty
-    }
-
-    /// Reads and grades every ungraded eligible answer in these tests. Returns how many it marked right.
-    @discardableResult
-    static func run(tests testIds: [UUID], store: LibraryStore) async -> Int {
-        struct Job: Sendable { var test: UUID; var enrollment: UUID; var item: UUID; var key: String; var url: URL; var stamp: String; var accepted: [String]; var points: Double }
-        let lib = store.library
-        var jobs = [Job]()
-        for t in testIds.compactMap(lib.test) {
-            for item in t.items where eligible(item) {
-                for s in lib.submissions(for: t.id) {
-                    guard let r = s.responses[item.id], r.points == nil, let path = r.image else { continue }
-                    let url = TestScanStore.url(for: path)
-                    guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else { continue }
-                    let stamp = "\(path)|\(date.timeIntervalSince1970)"
-                    guard !tried.contains(stamp) else { continue }
-                    jobs.append(Job(test: t.id, enrollment: s.enrollmentId, item: item.id, key: path, url: url, stamp: stamp,
-                                    accepted: item.acceptedAnswers, points: item.points))
-                }
-            }
-        }
-        guard !jobs.isEmpty else { return 0 }
-        var marked = 0
-        for batch in stride(from: 0, to: jobs.count, by: 4).map({ Array(jobs[$0..<min($0 + 4, jobs.count)]) }) {
-            let reads = await withTaskGroup(of: (Job, [String], Float).self) { group in
-                for j in batch {
-                    group.addTask(priority: .utility) {
-                        let r = AnswerReader.recognizeWithConfidence(j.url)
-                        return (j, r.texts, r.confidence)
-                    }
-                }
-                var out = [(Job, [String], Float)]()
-                for await r in group { out.append(r) }
-                return out
-            }
-            for (j, texts, confidence) in reads {
-                tried.insert(j.stamp)
-                AnswerReader.shared.remember(j.key, texts)
-                guard let whole = texts.first, confidence >= minConfidence,
-                      AnswerMatch.matches([whole], accepted: j.accepted) else { continue }
-                let ok = store.update { lib -> Bool in
-                    guard var s = lib.submission(test: j.test, enrollment: j.enrollment),
-                          var r = s.responses[j.item], r.points == nil, r.image == j.key else { return false }
-                    r.points = j.points
-                    r.autoGraded = true
-                    s.responses[j.item] = r
-                    lib.save(s)
-                    return true
-                }
-                if ok == true { marked += 1 }
-            }
-        }
-        return marked
     }
 }

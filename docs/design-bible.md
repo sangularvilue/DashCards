@@ -349,13 +349,23 @@ The same sweep takes the register ("Take attendance" on the class page):
   "Reading page 12 of 96", Stop, and a summary of what was saved and which
   pages couldn't be read, and why.
 - **Grading (Mac first):**
-  - Anonymous by default: "Student 7 of 24", in a shuffled order that's
-    the same on every device.
-  - One question at a time across the class, keyboard-driven.
+  - The test is graded across its whole course (every class taking it,
+    a hundred students or more) by default, or one class ("All classes ⌄"
+    in the header).
+  - Anonymous by default: "Student 7 of 100", in a shuffled order that's
+    the same on every device. Classes stay hidden with the names.
+  - One switch for names: the "Names hidden / Names shown" chip in the
+    header, for every tab.
+  - One question at a time across the course, keyboard-driven.
+  - Handwriting is read in the background as pages come in, fill-ins
+    first, so grading never waits on it.
   - Essays show the rubric, by criterion and level, with the model answer
     beside them.
   - A reusable comment bank, and flags for a second look.
-  - "Reveal names" happens only in Results.
+- **Curves:** the Curv-o-matic curves the whole course or one class. A
+  class's own curve comes before the course's; a new course-wide curve
+  replaces the classes' own. Results say which: "Curved with the whole
+  course on 3 Dec".
 - **Results:** a CSV for the gradebook, and a results sheet per student
   in their print style, in a friendly order: what they got right, the
   teacher's comments, then points by section. Misses are points in ink,
