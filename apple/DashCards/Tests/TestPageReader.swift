@@ -7,8 +7,9 @@ import DashCardsCore
 /// itself (corner codes, straightening, bubbles, cut-outs) is PaperPageReader
 /// in DashCardsCore, where it's tested against printed pages.
 ///
-/// Privacy: frames are read and thrown away. Only the written-answer boxes are
-/// kept, as JPEGs in TestScanStore, on this device.
+/// Privacy: frames are read and thrown away. Only the written-answer boxes (and
+/// bubbled questions the scanner wasn't sure of, so the teacher can see the marks)
+/// are kept, as JPEGs in TestScanStore, on this device.
 enum TestPageReader {
     /// What a read page belongs to: the test (by its number in the course), the class (by period)
     /// and the student (by card in that class), with the layout their copy was printed with.

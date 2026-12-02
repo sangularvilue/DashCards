@@ -21,6 +21,46 @@ final class TestGradingTests: XCTestCase {
         XCTAssertEqual(AnonymousOrder.seed(test: fixed, class: fixed), UUID(uuidString: "00000000-0000-0000-0000-000000000000"))
     }
 
+    func testAnonymousOrderIsReshuffledForEachQuestion() {
+        let ids = (0..<26).map { _ in UUID() }
+        let test = UUID(), cls = UUID(), q1 = UUID(), q2 = UUID()
+        let a = AnonymousOrder.order(ids, seed: AnonymousOrder.seed(test: test, class: cls, item: q1)) { $0 }
+        // Stable on one question, going back and forth.
+        XCTAssertEqual(AnonymousOrder.order(ids.shuffled(), seed: AnonymousOrder.seed(test: test, class: cls, item: q1)) { $0 }, a)
+        // A different question: a different order, so "Student 13" is someone else.
+        let b = AnonymousOrder.order(ids, seed: AnonymousOrder.seed(test: test, class: cls, item: q2)) { $0 }
+        XCTAssertEqual(Set(a), Set(b))
+        XCTAssertNotEqual(a, b)
+        XCTAssertLessThan(zip(a, b).filter { $0 == $1 }.count, 6, "most students get a new number")
+        XCTAssertNotEqual(AnonymousOrder.order(ids, seed: AnonymousOrder.seed(test: test, class: cls)) { $0 }, a)
+    }
+
+    func testNotesFollowAnEditedTranscript() {
+        let text = "The cat sat on the mat."
+        func note(_ words: String) -> AnswerNote {
+            let r = (text as NSString).range(of: words)
+            return AnswerNote(kind: .comment, location: r.location, length: r.length, text: words)
+        }
+        let cat = note("cat"), mat = note("mat"), on = note("sat on")
+        // Fixing a word before a note shifts it; the note keeps its words.
+        var out = AnswerNote.adjusted([cat, mat], from: text, to: "The black cat sat on the mat.")
+        XCTAssertEqual(out.map { $0.quote(in: "The black cat sat on the mat.") }, ["cat", "mat"])
+        // Changing the noted words: the note now covers the new ones.
+        out = AnswerNote.adjusted([cat], from: text, to: "The dog sat on the mat.")
+        XCTAssertEqual(out.first?.quote(in: "The dog sat on the mat."), "dog")
+        // Deleting a note's words drops it; the others stay put.
+        out = AnswerNote.adjusted([cat, mat], from: text, to: "The sat on the mat.")
+        XCTAssertEqual(out.map(\.id), [mat.id])
+        XCTAssertEqual(out.first?.quote(in: "The sat on the mat."), "mat")
+        // An edit inside a note stretches it.
+        out = AnswerNote.adjusted([on], from: text, to: "The cat sat right on the mat.")
+        XCTAssertEqual(out.first?.quote(in: "The cat sat right on the mat."), "sat right on")
+        // Clearing the text drops everything; nothing points past the end.
+        XCTAssertTrue(AnswerNote.adjusted([cat, mat], from: text, to: "").isEmpty)
+        let bad = AnswerNote(kind: .comment, location: 40, length: 5, text: "")
+        XCTAssertTrue(AnswerNote.adjusted([bad], from: text, to: text + "!").isEmpty)
+    }
+
     func testRubricLevels() {
         let named = RubricCriterion(name: "Argument", maxPoints: 4, levels: ["Missing", " Partial", "", "Complete "])
         XCTAssertEqual(named.levelNames, ["Missing", "Partial", "Complete"])

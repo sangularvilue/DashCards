@@ -1,21 +1,25 @@
 import SwiftUI
 import DashCardsCore
 
-/// The fast path: one question across the whole class.
+/// Steps 2 and 3 of grading: one written question across the whole class.
 ///
 /// - One-point written answers (and every fill in the blank) are a grid of the
 ///   class's answers: click the wrong ones, then mark the rest right.
-/// - Bigger answers go one student at a time: click a score and the next
-///   student's answer comes up.
+/// - Bigger answers go one student at a time, as text to mark up beside the
+///   scan: click a score and the next student's answer comes up.
 /// - Rubric essays: a level for each criterion, then Next student.
-/// - Bubbles the scanner wasn't sure of: pick the letter they meant.
+/// - A bubbled question (opened from Results): pick the letter they meant.
 ///
-/// Only questions that need the teacher are in the queue. Every score saves as it's given.
+/// When a question has nothing left, the main button goes to the next question
+/// with answers waiting, or to Results after the last. Every score saves as it's given.
 struct GradeByQuestionView: View {
     @Environment(LibraryStore.self) private var store
     let ctx: GradingContext
+    /// The questions to move between (the written ones, in grading order).
+    let questionList: [TestItem]
     @Binding var itemId: UUID?
     @Binding var studentId: UUID?
+    let seeResults: () -> Void
 
     enum Focus: Hashable { case grader, comment }
     enum Mode { case grid, points, rubric, bubbles }
@@ -27,7 +31,7 @@ struct GradeByQuestionView: View {
     /// Questions switched between the grid and one at a time, this session.
     @State private var gridChoice: [UUID: Bool] = [:]
 
-    private var item: TestItem? { ctx.test.items.first { $0.id == itemId } ?? ctx.test.items.first }
+    private var item: TestItem? { ctx.test.items.first { $0.id == itemId } ?? questionList.first ?? ctx.test.items.first }
 
     private func mode(_ item: TestItem) -> Mode {
         if item.kind.isBubbled { return .bubbles }
@@ -67,10 +71,12 @@ struct GradeByQuestionView: View {
         }
         .markSheetPresenter($paper)
         .onAppear {
-            if itemId == nil { itemId = ctx.firstItemToGrade(for: nil) }
-            if studentId == nil, let item { studentId = (ctx.nextWaiting(after: nil, on: item, in: store.library) ?? ctx.students.first)?.id }
+            if itemId == nil { itemId = (ctx.nextWaitingQuestion(in: questionList, after: nil, in: store.library) ?? questionList.first)?.id }
+            pickStudent()
             focus = .grader
         }
+        .onChange(of: itemId) { pickStudent() }
+        .onChange(of: studentId) { if studentId == nil { pickStudent() } }
         .task(id: toast?.id) {
             guard let t = toast else { return }
             try? await Task.sleep(for: .seconds(t.undo == nil ? 1.8 : 6))
@@ -79,16 +85,16 @@ struct GradeByQuestionView: View {
     }
 
     @ViewBuilder private func content(_ item: TestItem, mode m: Mode, compact: Bool) -> some View {
-        let next = nextQuestion(after: item)
+        let next = finish(after: item)
         if m == .grid {
             AnswerGrid(ctx: ctx, item: item, compact: compact, focus: $focus, studentId: $studentId,
-                       say: say, nextQuestion: next.map { n in { go(to: n) } },
+                       say: say, finish: next,
                        showPaper: { show(paperOf: $0) },
                        oneAtATime: { gridChoice[item.id] = false })
                 .id(item.id)
-        } else if let student = ctx.students.first(where: { $0.id == studentId }) ?? ctx.students.first {
+        } else if let student = ctx.students.first(where: { $0.id == studentId }) ?? ctx.students(on: item.id).first {
             OneAnswerGrader(ctx: ctx, item: item, mode: m, student: student, compact: compact, focus: $focus, studentId: $studentId,
-                            say: say, nextQuestion: next.map { n in { go(to: n) } },
+                            say: say, finish: next,
                             showPaper: { show(paperOf: student) },
                             asGrid: m == .points ? { gridChoice[item.id] = true } : nil)
                 .id(item.id)
@@ -118,10 +124,8 @@ struct GradeByQuestionView: View {
                 .accessibilityLabel("Keyboard shortcuts")
                 .popover(isPresented: $showKeys, arrowEdge: .bottom) { KeyHelp(rows: keyRows(m, item)) }
             }
-            Text(item.prompt.isEmpty ? "No question text" : item.prompt)
-                .font(.system(size: 16, weight: .semibold))
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
+            ExpandablePrompt(text: item.prompt.isEmpty ? "No question text" : item.prompt, lines: 2)
+                .id(item.id)
             if !item.kind.isBubbled, !accepted.isEmpty {
                 (Text(item.kind == .shortAnswer ? "Key points  " : "Key  ").fontWeight(.semibold) + Text(accepted.joined(separator: " · ")))
                     .font(.system(size: 13)).foregroundStyle(Theme.textMuted)
@@ -131,8 +135,8 @@ struct GradeByQuestionView: View {
             HStack(spacing: 12) {
                 progress(item)
                 Spacer(minLength: 8)
-                if m != .grid, let s = ctx.students.first(where: { $0.id == studentId }) ?? ctx.students.first {
-                    studentNav(s)
+                if m != .grid, let s = ctx.students.first(where: { $0.id == studentId }) ?? ctx.students(on: item.id).first {
+                    studentNav(s, on: item)
                 }
             }
         }
@@ -143,7 +147,6 @@ struct GradeByQuestionView: View {
 
     private func questionNav(_ item: TestItem) -> some View {
         let lib = store.library
-        let subs = ctx.students.compactMap { ctx.submission($0.id, in: lib) }
         let list = questions
         return HStack(spacing: 2) {
             Button { moveQuestion(-1) } label: { Image(systemName: "chevron.left").frame(width: 22, height: 24).contentShape(Rectangle()) }
@@ -152,9 +155,10 @@ struct GradeByQuestionView: View {
             Menu {
                 ForEach(list) { it in
                     let n = ctx.number(of: it.id)
+                    let left = ctx.students.filter { ctx.waiting($0.id, on: it, in: lib) }.count
                     let label = it.kind.isBubbled
                         ? "\(n). \(it.kind.name) · bubbles to check"
-                        : "\(n). \(it.kind.name) · \(TestResults.gradedCount(it, in: subs)) of \(ctx.students.count) graded"
+                        : "\(n). \(it.kind.name) · " + (left == 0 ? "✓ all graded" : "\(left) to grade")
                     Button(label) { go(to: it) }
                 }
             } label: {
@@ -182,7 +186,11 @@ struct GradeByQuestionView: View {
                 .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize()
                 .foregroundStyle(left == 0 ? Theme.right : Theme.textMuted)
         } else {
-            let done = ctx.students.filter { ctx.response($0.id, item.id, in: lib)?.points != nil }.count
+            let answers = ctx.students.filter { e in
+                ctx.response(e.id, item.id, in: lib).map { $0.points != nil || $0.image != nil || $0.transcript != nil } ?? false
+            }
+            let n = answers.count
+            let done = answers.filter { ctx.response($0.id, item.id, in: lib)?.points != nil }.count
             HStack(spacing: 10) {
                 Text(done == n ? "✓ All \(n) graded" : "\(done) of \(n) graded")
                     .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize()
@@ -196,18 +204,20 @@ struct GradeByQuestionView: View {
         }
     }
 
-    private func studentNav(_ s: Enrollment) -> some View {
-        let i = (ctx.students.firstIndex(of: s) ?? 0) + 1
+    private func studentNav(_ s: Enrollment, on item: TestItem) -> some View {
+        let list = ctx.students(on: item.id)
+        let i = (list.firstIndex(of: s) ?? 0) + 1
         return HStack(spacing: 2) {
             Button { stepStudent(-1) } label: { Image(systemName: "chevron.left").frame(width: 22, height: 24).contentShape(Rectangle()) }
                 .help("Previous student (←)").accessibilityLabel("Previous student")
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
                     if !ctx.anonymous { CardChip(number: s.card) }
-                    Text(ctx.position(s))
+                    Text(ctx.position(s, on: item.id))
                 }
-                Text(ctx.anonymous ? ctx.label(s) : s.name)
-                Text("\(i) of \(ctx.students.count)")
+                Text(ctx.label(s, on: item.id))
+                Text("\(i) of \(list.count)")
+                Text("\(i)/\(list.count)")
             }
             .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
             Button { stepStudent(1) } label: { Image(systemName: "chevron.right").frame(width: 22, height: 24).contentShape(Rectangle()) }
@@ -220,17 +230,25 @@ struct GradeByQuestionView: View {
 
     // MARK: Moving around
 
-    /// The queue, plus the question on screen if it's no longer in it.
+    /// The questions to move between, plus the one on screen if it isn't one of them (a bubble opened from Results).
     private var questions: [TestItem] {
-        let q = ctx.queue(in: store.library)
+        let q = questionList
         guard let item, !q.contains(where: { $0.id == item.id }) else { return q }
         return ctx.test.items.filter { it in it.id == item.id || q.contains { $0.id == it.id } }
     }
 
-    private func nextQuestion(after item: TestItem) -> TestItem? {
-        let list = questions
-        guard let i = list.firstIndex(where: { $0.id == item.id }), i + 1 < list.count else { return nil }
-        return list[i + 1]
+    /// Once this question has nothing left: the next question with answers waiting, or the results.
+    private func finish(after item: TestItem) -> FinishAction {
+        if let next = ctx.nextWaitingQuestion(in: questionList, after: item.id, in: store.library) {
+            return FinishAction(label: "Next question →") { go(to: next) }
+        }
+        return FinishAction(label: "See results →", action: seeResults)
+    }
+
+    private func pickStudent() {
+        guard let item else { return }
+        if let id = studentId, ctx.students.contains(where: { $0.id == id }) { return }
+        studentId = (ctx.nextWaiting(after: nil, on: item, in: store.library) ?? ctx.students(on: item.id).first)?.id
     }
 
     private func moveQuestion(_ by: Int) {
@@ -241,18 +259,20 @@ struct GradeByQuestionView: View {
 
     private func go(to it: TestItem) {
         itemId = it.id
-        studentId = (ctx.nextWaiting(after: nil, on: it, in: store.library) ?? ctx.students.first)?.id
+        studentId = (ctx.nextWaiting(after: nil, on: it, in: store.library) ?? ctx.students(on: it.id).first)?.id
         focus = .grader
     }
 
     private func stepStudent(_ by: Int) {
-        guard let i = ctx.students.firstIndex(where: { $0.id == studentId }) ?? (ctx.students.isEmpty ? nil : 0) else { return }
-        if ctx.students.indices.contains(i + by) { studentId = ctx.students[i + by].id }
+        guard let item else { return }
+        let list = ctx.students(on: item.id)
+        guard let i = list.firstIndex(where: { $0.id == studentId }) ?? (list.isEmpty ? nil : 0) else { return }
+        if list.indices.contains(i + by) { studentId = list[i + by].id }
         focus = .grader
     }
 
     private func show(paperOf e: Enrollment) {
-        paper = MarkSheetTarget(testId: ctx.test.id, enrollmentId: e.id, label: ctx.anonymous ? ctx.label(e) : nil)
+        paper = MarkSheetTarget(testId: ctx.test.id, enrollmentId: e.id, label: ctx.anonymous ? item.map { ctx.label(e, on: $0.id) } ?? ctx.label(e) : nil)
     }
 
     private func say(_ t: GradeToast) { withAnimation(.easeOut(duration: 0.15)) { toast = t } }
@@ -285,17 +305,18 @@ struct GradeByQuestionView: View {
         switch m {
         case .grid:
             return [("← → ↑ ↓", "Move between answers"), ("Space", "Right ↔ wrong"), ("1 / 0", "Right / wrong, then the next"),
-                    ("Return", "Mark the rest right"), ("C", "Comment"), ("L", "Flag for a second look")] + common
+                    ("Return", "Mark the rest right"), ("C", "Reason / feedback"), ("L", "Flag for a second look")] + common
         case .points:
             return [("0–9", "Give points and go to the next"), ("⌥ 0–9", "Add a half"), ("← →", "Previous / next student"),
-                    ("Return", "Next ungraded student"), ("C", "Comment"), ("L", "Flag for a second look"), ("M", "Model answer"),
-                    ("⌘+  ⌘−", "Zoom")] + common
+                    ("Return", "Next ungraded student"), ("C", "Reason / feedback"), ("L", "Flag for a second look"), ("M", "Model answer"),
+                    ("⌥⌘M", "Comment on the selected words"), ("⌥⌘K", "Correct the selected words"), ("⌘+  ⌘−", "Zoom")] + common
         case .rubric:
             return [("1–\(item.rubric.map(\.levelPoints.count).max() ?? 4)", "Level for the highlighted criterion"),
                     ("↑ ↓  Tab", "Highlight a criterion"), ("F / Z", "Full marks / zero"), ("Return", "Next student"),
-                    ("← →", "Previous / next student"), ("C", "Comment"), ("L", "Flag"), ("M", "Model answer"), ("⌘+  ⌘−", "Zoom")] + common
+                    ("← →", "Previous / next student"), ("C", "Reason / feedback"), ("L", "Flag"), ("M", "Model answer"),
+                    ("⌥⌘M", "Comment on the selected words"), ("⌥⌘K", "Correct the selected words"), ("⌘+  ⌘−", "Zoom")] + common
         case .bubbles:
-            return [("1–\(item.options.count)", "Pick the letter they meant"), ("← →", "Previous / next student"), ("L", "Flag")] + common
+            return [("1–\(item.options.count)", "Pick the letter they meant"), ("0", "Blank"), ("← →", "Previous / next student"), ("L", "Flag")] + common
         }
     }
 }
@@ -358,7 +379,7 @@ struct CommentEditor: View {
         let comment = ctx.response(studentId, item.id, in: store.library)?.comment ?? ""
         let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Comment for the student", text: Binding(get: { comment }, set: { v in edit { $0.comment = v.isEmpty ? nil : v } }),
+            TextField("Why this score, or a note for the student (optional)", text: Binding(get: { comment }, set: { v in edit { $0.comment = v.isEmpty ? nil : v } }),
                       axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(2...6)
@@ -420,7 +441,7 @@ struct CommentSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Comment for \(ctx.label(student))").font(.system(size: 15, weight: .semibold))
+            Text("Reason / feedback · \(ctx.label(student, on: item.id))").font(.system(size: 15, weight: .semibold))
             CommentEditor(ctx: ctx, item: item, studentId: student.id, focus: $focus)
             HStack {
                 Spacer()

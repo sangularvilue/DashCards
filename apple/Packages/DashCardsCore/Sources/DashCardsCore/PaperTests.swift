@@ -257,6 +257,38 @@ public struct AnswerNote: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+extension AnswerNote {
+    /// Notes moved to follow an edit of the transcript from `old` to `new`. The edit is taken as one
+    /// changed stretch (between the common start and end): notes before it stay, notes after it
+    /// shift, notes touching it stretch or shrink with it, and a note left with no words is dropped.
+    public static func adjusted(_ notes: [AnswerNote], from old: String, to new: String) -> [AnswerNote] {
+        let a = Array(old.utf16), b = Array(new.utf16)
+        var prefix = 0
+        while prefix < a.count, prefix < b.count, a[prefix] == b[prefix] { prefix += 1 }
+        var suffix = 0
+        while suffix < a.count - prefix, suffix < b.count - prefix, a[a.count - 1 - suffix] == b[b.count - 1 - suffix] { suffix += 1 }
+        let oldEnd = a.count - suffix, newEnd = b.count - suffix, delta = b.count - a.count
+        return notes.compactMap { n in
+            var n = n
+            let start = max(0, min(n.location, a.count)), end = max(start, min(n.location + n.length, a.count))
+            var s: Int, e: Int
+            if end <= prefix {
+                (s, e) = (start, end)                                   // before the edit
+            } else if start >= oldEnd {
+                (s, e) = (start + delta, end + delta)                   // after it
+            } else {                                                    // overlapping it: stretch or shrink
+                s = start < prefix ? start : min(start, newEnd)
+                e = end > oldEnd ? end + delta : min(end, newEnd)
+            }
+            s = max(0, min(s, b.count)); e = max(s, min(e, b.count))
+            guard e > s else { return nil }
+            n.location = s
+            n.length = e - s
+            return n
+        }
+    }
+}
+
 /// One student's test: scanned pages and grades.
 public struct TestSubmission: Codable, Hashable, Identifiable, Sendable {
     public var id = UUID()

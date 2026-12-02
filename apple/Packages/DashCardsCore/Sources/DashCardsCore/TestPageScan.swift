@@ -1,7 +1,7 @@
 // Reads a photographed page of a paper test: finds the four corner codes,
 // straightens the page, reads the bubbles and cuts out the written answers.
-// Everything happens on this device. Only the written-answer boxes are kept
-// as pictures, never the whole page.
+// Everything happens on this device. Only the written-answer boxes (and
+// bubbled questions the teacher has to check) are kept as pictures, never the whole page.
 
 import CoreGraphics
 import CoreImage
@@ -29,7 +29,8 @@ public struct TestPageRead: Sendable {
     public var choices: [UUID: BubbleRead]
     /// How dark each bubble was, 0 (paper) to 1 (ink), by item, in option order.
     public var darkness: [UUID: [Double]]
-    /// Written answers cut out of the page, as JPEG, by item.
+    /// Written answers cut out of the page, as JPEG, by item; and, for bubbled items the
+    /// teacher has to check (two marks, a faint one), the question as the student marked it.
     public var images: [UUID: Data]
     /// Which part of a long answer each image is (essays can run over several pages).
     public var parts: [UUID: Int]
@@ -226,6 +227,11 @@ public enum PaperPageReader {
                 let (r, d) = readBubbles(region, in: straight.gray)
                 read.choices[region.itemId] = r
                 read.darkness[region.itemId] = d
+                // A mark the teacher has to judge: keep a picture of the question as the student marked it.
+                if withImages, r.needsReview, let jpeg = crop(straight.color, rect: region.frame.insetBy(dx: -8, dy: -6)) {
+                    read.images[region.itemId] = jpeg
+                    read.parts[region.itemId] = region.part
+                }
             } else if withImages, let box = region.answerRect,
                       let jpeg = crop(straight.color, rect: box.insetBy(dx: -8, dy: -8)) {
                 read.images[region.itemId] = jpeg

@@ -12,7 +12,8 @@ struct AnswerGrid: View {
     var focus: FocusState<GradeByQuestionView.Focus?>.Binding
     @Binding var studentId: UUID?
     let say: (GradeToast) -> Void
-    let nextQuestion: (() -> Void)?
+    /// Once every answer is marked: the next question, or the results.
+    let finish: FinishAction
     let showPaper: (Enrollment) -> Void
     let oneAtATime: () -> Void
 
@@ -81,7 +82,7 @@ struct AnswerGrid: View {
 
     private func makeTiles() -> [Tile] {
         let lib = store.library
-        return ctx.students.map { e in
+        return ctx.students(on: item.id).map { e in
             let r = ctx.response(e.id, item.id, in: lib)
             let url = r?.image.map(TestScanStore.url(for:)).flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
             return Tile(e: e, r: r, url: url)
@@ -96,7 +97,7 @@ struct AnswerGrid: View {
 
     @ViewBuilder private func topBar(_ tiles: [Tile]) -> some View {
         let rest = tiles.filter { !$0.graded && $0.url != nil }
-        let ungraded = tiles.filter { !$0.graded }
+        let ungraded = tiles.filter { !$0.graded && $0.r?.image != nil }
         let suggested = ungraded.filter { if case .looksRight = suggestion($0) { true } else { false } }
         let reading = !accepted.isEmpty && rest.contains { t in t.r?.image.map { reader.readings[$0] == nil } ?? false }
         let lead = Group {
@@ -114,14 +115,9 @@ struct AnswerGrid: View {
                         .help("Full marks for the \(rest.count) answer\(rest.count == 1 ? "" : "s") you haven't clicked (Return)")
                 }
             } else if ungraded.isEmpty {
-                HStack(spacing: 10) {
-                    Label("All graded", systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.right).lineLimit(1).fixedSize()
-                    if let nextQuestion {
-                        Button("Next question →", action: nextQuestion)
-                            .buttonStyle(PrimaryButtonStyle(compact: true)).fixedSize()
-                    }
-                }
+                Button(finish.label, action: finish.action)
+                    .buttonStyle(PrimaryButtonStyle(compact: true)).fixedSize()
+                    .help("Return")
             } else {
                 Text("Click an answer to mark it").font(.system(size: 13)).foregroundStyle(Theme.textMuted).lineLimit(1).fixedSize()
             }
@@ -154,9 +150,9 @@ struct AnswerGrid: View {
 
     private var moreMenu: some View {
         Menu {
-            Button("Grade one at a time", action: oneAtATime)
+            Button("Grade one at a time, as text", action: oneAtATime)
             if let s = ctx.students.first(where: { $0.id == studentId }) {
-                Button("Show \(ctx.label(s))'s paper") { showPaper(s) }
+                Button("Show \(ctx.label(s, on: item.id))'s paper") { showPaper(s) }
             }
         } label: {
             Image(systemName: "ellipsis.circle").font(.system(size: 15))
@@ -209,7 +205,7 @@ struct AnswerGrid: View {
                     badge(m).padding(5)
                 }
                 HStack(spacing: 6) {
-                    Text(ctx.label(t.e)).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.textFaint)
+                    Text(ctx.label(t.e, on: item.id)).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.textFaint)
                         .lineLimit(1).fixedSize()
                     if t.r?.flagged == true {
                         Image(systemName: "flag.fill").font(.system(size: 10)).foregroundStyle(Theme.wrong).accessibilityLabel("Flagged")
@@ -252,7 +248,7 @@ struct AnswerGrid: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("Add a comment…", systemImage: "text.bubble") { commentFor = t.e }
+            Button("Reason / feedback…", systemImage: "text.bubble") { commentFor = t.e }
             Button(t.r?.flagged == true ? "Remove the flag" : "Flag for a second look", systemImage: "flag") {
                 store.edit(ctx, t.e.id, item.id) { $0.flagged.toggle() }
             }
@@ -299,7 +295,7 @@ struct AnswerGrid: View {
     }
 
     private func accessibilityText(_ t: Tile, _ m: Mark, _ s: AnswerSuggestion?) -> String {
-        var parts = [ctx.label(t.e)]
+        var parts = [ctx.label(t.e, on: item.id)]
         switch m {
         case .right: parts.append("marked right")
         case .wrong: parts.append("marked wrong")
@@ -359,19 +355,17 @@ struct AnswerGrid: View {
         case .downArrow: move(columns); return .handled
         case .space: toggle(tiles[i]); return .handled
         case .return:
-            if tiles.contains(where: { !$0.graded && $0.url != nil }) { markRestRight(tiles) } else { nextQuestion?() }
+            if tiles.contains(where: { !$0.graded && $0.url != nil }) { markRestRight(tiles) } else if !tiles.contains(where: { !$0.graded && $0.r?.image != nil }) { finish.action() }
             return .handled
         default: break
         }
         switch press.characters.lowercased() {
         case "1", "0":
             set(tiles[i].e.id, right: press.characters == "1")
-            // On to the next answer still waiting; when there are none, the next question.
+            // On to the next answer still waiting. After the last, the bar's button says what's next.
             let waiting = tiles.indices.filter { $0 != i && !tiles[$0].graded && tiles[$0].url != nil }
             if let next = waiting.first(where: { $0 > i }) ?? waiting.first {
                 studentId = tiles[next].e.id
-            } else {
-                nextQuestion?()
             }
         case "c": commentFor = tiles[i].e
         case "l": store.edit(ctx, tiles[i].e.id, item.id) { $0.flagged.toggle() }
