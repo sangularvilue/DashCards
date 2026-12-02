@@ -43,7 +43,7 @@ struct CourseLessonList: View {
                                 VStack(spacing: 8) {
                                     Image(systemName: "plus").font(.system(size: 24, weight: .semibold))
                                     Text("New presentation").font(.system(size: 14, weight: .semibold))
-                                    Text("PowerPoint, Keynote, PDF or a Google Slides link")
+                                    Text("A Google Slides link or a PDF")
                                         .font(.system(size: 12)).foregroundStyle(Theme.textFaint).multilineTextAlignment(.center)
                                 }
                                 .foregroundStyle(Theme.accentText)
@@ -617,7 +617,7 @@ struct QuizPickerSheet: View {
 
 // MARK: - New lesson (import)
 
-/// Make a lesson from a deck: a PowerPoint, Keynote or PDF file, or a Google Slides link.
+/// Make a presentation from a Google Slides link or a PDF (iPad and iPhone also try PowerPoint and Keynote).
 /// Offers a quiz at the start.
 struct NewLessonSheet: View {
     @Environment(LibraryStore.self) private var store
@@ -641,7 +641,6 @@ struct NewLessonSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Button { picking = .deck } label: { Label("Choose a PowerPoint, Keynote or PDF file…", systemImage: "doc.richtext") }
                     HStack {
                         TextField("Google Slides link", text: $googleLink, prompt: Text("https://docs.google.com/presentation/…"))
                             #if os(iOS)
@@ -650,13 +649,25 @@ struct NewLessonSheet: View {
                             .onSubmit { importGoogle() }
                         Button("Get slides") { importGoogle() }.disabled(googleLink.trimmingCharacters(in: .whitespaces).isEmpty || working != nil)
                     }
+                    #if os(macOS)
+                    Button { picking = .deck } label: { Label("Choose a PDF…", systemImage: "doc.richtext") }
+                    #else
+                    Button { picking = .deck } label: { Label("Choose a PDF (or try a PowerPoint or Keynote file)…", systemImage: "doc.richtext") }
+                    #endif
                     if let working { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(working).foregroundStyle(Theme.textMuted) } }
                     if let error { Text(error).foregroundStyle(Theme.wrong).fixedSize(horizontal: false, vertical: true) }
                     if let deck, !deck.needsPDF { Label(found(deck), systemImage: "checkmark.circle").foregroundStyle(Theme.right) }
                 } header: {
                     Text("Slides")
                 } footer: {
-                    Text("For a Google Slides link, DashCards downloads that one deck from Google and nothing else. It needs to be shared as “Anyone with the link”.")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("DashCards works with Google Slides links and PDFs. For a Google Slides link it downloads that one deck from Google and nothing else; the deck needs to be shared as “Anyone with the link”.")
+                        #if os(macOS)
+                        Text("Using PowerPoint or Keynote? Export a PDF first, then choose it here. PowerPoint: File ▸ Export ▸ PDF. Keynote: File ▸ Export To ▸ PDF. (A Mac can't draw PowerPoint or Keynote slides without those apps.)")
+                        #else
+                        Text("PowerPoint and Keynote files: iPad and iPhone can sometimes draw them directly. If not, export a PDF and choose that (Keynote: Share ▸ Export ▸ PDF).")
+                        #endif
+                    }
                 }
 
                 if let deck, deck.needsPDF { picturesSection(deck) }

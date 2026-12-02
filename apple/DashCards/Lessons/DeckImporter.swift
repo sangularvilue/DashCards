@@ -80,7 +80,15 @@ extension UTType {
     static let keynote = UTType("com.apple.iwork.keynote.key") ?? UTType(filenameExtension: "key") ?? .presentation
     static let keynoteOld = UTType("com.apple.keynote.key")
     /// What "Choose a file…" accepts.
-    static var slideDecks: [UTType] { [.pdf, .pptx, .keynote, keynoteOld].compactMap { $0 } }
+    /// What the file picker offers. A Mac can't draw PowerPoint or Keynote slides, so it asks for a PDF;
+    /// iPad and iPhone try PowerPoint and Keynote through QuickLook.
+    static var slideDecks: [UTType] {
+        #if os(macOS)
+        [.pdf]
+        #else
+        [.pdf, .pptx, .keynote, keynoteOld].compactMap { $0 }
+        #endif
+    }
 }
 
 @MainActor
