@@ -23,8 +23,13 @@ struct CardsView: View {
                     }
                     if cls == nil { Stepper("How many: \(count)", value: $count, in: 1...CodeFamily.standard.cardCount) }
                     Picker("Size", selection: $size) { ForEach(CardPDF.Size.allCases) { Text($0.label).tag($0) } }
-                    if let url = pdfURL(cls) {
-                        ShareLink(item: url) { Label("Print or share the cards (PDF)", systemImage: "printer") }
+                    if cls.map({ !store.library.roster($0.id).isEmpty }) ?? true {
+                        ExportButton("Cards (PDF)", systemImage: "printer", type: .pdf,
+                                     fileName: cls.map { "DashCards - \(store.library.displayName($0))" } ?? "DashCards 1-\(count)",
+                                     printable: true, actualSize: true) {
+                            guard let url = pdfURL(cls) else { throw CocoaError(.fileWriteUnknown) }
+                            return url
+                        }
                     }
                 } footer: {
                     Text("Print at 100% on matte card stock. Don't laminate: glare is the main reason a card isn't read. Students turn the card so their answer's letter is on top, then hold it up facing the front. Holding it by a corner keeps fingers off the pattern.")

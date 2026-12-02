@@ -319,7 +319,7 @@ struct GradingResultsView: View {
                     Toggle(isOn: Binding(get: { !anonymous }, set: { anonymous = !$0 })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Reveal names").font(.system(size: 13, weight: .semibold))
-                            Text("Grading is anonymous until you turn this on: students show as numbers in a shuffled order that stays the same each time.")
+                            Text("Grading is anonymous until you turn this on: on each question, students get new numbers in a new order, so you can't tell who's who from one question to the next.")
                                 .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
                         }
                     }
