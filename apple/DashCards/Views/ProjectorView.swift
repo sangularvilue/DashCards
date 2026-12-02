@@ -27,9 +27,10 @@ struct ProjectorView: View {
                     if st.game && st.phase == .open, let ends = st.endsAt, st.timerSec > 0 {
                         drainingTimer(ends: ends, total: st.timerSec, h: h)
                     }
-                    content(st, h: h)
-                    Spacer(minLength: 0)
-                    footer(st, h: h)
+                    // The question area takes all the room between the top line and the footer.
+                    content(st, h: h).frame(maxHeight: .infinity, alignment: .top)
+                    // The footer always shows in full; the question above it sizes itself to what's left.
+                    footer(st, h: h).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                 }
                 .padding(.horizontal, h * 0.1)
                 .padding(.top, h * 0.08)
@@ -172,22 +173,32 @@ struct ProjectorView: View {
             // A long "still to answer" list makes room by shrinking the question and options a little.
             let waiting = st.phase == .open ? st.waiting : nil
             let n = waiting?.count ?? 0
-            // Short questions with nothing else on screen grow to fill it: as big as the room allows.
-            let qLen = st.question?.count ?? 0, longest = st.options.map(\.count).max() ?? 0
-            let grow: CGFloat = n > 0 || st.callOn != nil ? 1 : (qLen < 50 && longest < 22 ? 1.3 : qLen < 90 && longest < 34 ? 1.15 : 1)
-            let k: CGFloat = (n > 24 ? 0.66 : n > 12 ? 0.78 : n > 6 ? 0.9 : 1) * grow
-            VStack(alignment: .leading, spacing: h * 0.05 * k) {
-                // Long questions step down a size so the options and the answered count still fit.
-                let len = st.question?.count ?? 0
-                let fit: CGFloat = len > 140 ? 0.72 : len > 90 ? 0.82 : 1
-                Text(st.question ?? "")
-                    .font(Theme.display(h * (st.game && st.phase == .open ? 0.085 : 0.094) * k * fit)).tracking(-h * 0.0025 * k)
-                    .lineLimit(4).minimumScaleFactor(0.5)
-                    .fixedSize(horizontal: false, vertical: true)
-                options(st, h: h, k: k)
-                if let waiting { waitingList(waiting, h: h) }
+            let k: CGFloat = n > 24 ? 0.66 : n > 12 ? 0.78 : n > 6 ? 0.9 : 1
+            if let waiting {
+                VStack(alignment: .leading, spacing: h * 0.05 * k) {
+                    questionBlock(st, h: h, k: k)
+                    waitingList(waiting, h: h)
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                // As big as the screen allows: the largest size whose question and answers fit
+                // completely above the footer (measured, so nothing is ever cut off).
+                FirstThatFits {
+                    ForEach([2.0, 1.75, 1.5, 1.3, 1.15, 1.0, 0.88, 0.76, 0.66, 0.56] as [CGFloat], id: \.self) { s in
+                        questionBlock(st, h: h, k: s)
+                    }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
             }
-            .frame(maxHeight: waiting == nil ? nil : .infinity, alignment: .top)
+        }
+    }
+
+    private func questionBlock(_ st: ProjectorState, h: CGFloat, k: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: h * 0.05 * k) {
+            Text(st.question ?? "")
+                .font(Theme.display(h * (st.game && st.phase == .open ? 0.085 : 0.094) * k)).tracking(-h * 0.0025 * k)
+                .fixedSize(horizontal: false, vertical: true)
+            options(st, h: h, k: k)
         }
     }
 
@@ -380,4 +391,25 @@ struct ProjectorView: View {
 
 extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+/// Shows the first child that fits the available height when laid out at the available width
+/// (ViewThatFits measures text unwrapped, so it guesses wrong for long questions). The others
+/// are parked off screen.
+struct FirstThatFits: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = ProposedViewSize(width: bounds.width, height: nil)
+        let pick = subviews.firstIndex { $0.sizeThatFits(width).height <= bounds.height + 0.5 } ?? max(0, subviews.count - 1)
+        for (i, s) in subviews.enumerated() {
+            if i == pick {
+                s.place(at: bounds.origin, proposal: width)
+            } else {
+                s.place(at: CGPoint(x: bounds.minX - 100_000, y: bounds.minY), proposal: width)
+            }
+        }
+    }
 }
