@@ -88,8 +88,12 @@ struct QuestionEditor: View {
         let filled = question.options.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
         NavigationStack {
             Form {
-                Section("Question") {
+                Section {
                     TextField("Question", text: $question.text, axis: .vertical).lineLimit(2...6)
+                } header: {
+                    Text("Question")
+                } footer: {
+                    Text(verbatim: "**bold** and *italic* work in questions and answers.")
                 }
                 Section {
                     QuestionImageEditor(image: $question.image)

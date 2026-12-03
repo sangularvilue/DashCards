@@ -179,6 +179,7 @@ private struct TestItemEditor: View {
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...8)
                     .focused(focus, equals: .prompt(item.id))
+                    .help("Type **bold** or *italic* to format words; it prints that way.")
                 QuestionImageEditor(image: $item.image, previewHeight: 80)
                 switch item.kind {
                 case .multipleChoice: choices
