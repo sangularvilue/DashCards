@@ -163,12 +163,23 @@ struct StageQuestionEditor: View {
     private var muted: Color { theme.muted }
 
     var body: some View {
+        // The projector's layouts (QuestionPictureLayout): a picture down the left with everything beside it,
+        // or a panorama in a band under the top line.
+        let area = CGSize(width: h * 16 / 9 - h * 0.2, height: h * 0.85)
         ZStack {
             ProjectorBackground(theme: theme).equatable()
-            VStack(alignment: .leading, spacing: h * 0.04) {
-                topBar
-                content
-                Spacer(minLength: 0)
+            Group {
+                if let img = question.image, QuestionPictureLayout.place(img) == .side {
+                    let size = img.fitted(in: CGSize(width: QuestionPictureLayout.sideWidth(img, area: area), height: area.height))
+                    HStack(alignment: .center, spacing: h * 0.05) {
+                        picture(img, size: size)
+                        column(band: nil, columns: 1).frame(maxHeight: .infinity)
+                    }
+                } else if let img = question.image {
+                    column(band: img.fitted(in: CGSize(width: area.width, height: QuestionPictureLayout.bandHeight(img, area: area))), columns: 2)
+                } else {
+                    column(band: nil, columns: 2)
+                }
             }
             .padding(.horizontal, h * 0.1)
             .padding(.top, h * 0.08)
@@ -192,46 +203,26 @@ struct StageQuestionEditor: View {
         }
     }
 
-    @ViewBuilder
-    private var content: some View {
+    /// The top line, the question and its answers (a panorama's band under the top line).
+    private func column(band: CGSize?, columns: Int) -> some View {
+        VStack(alignment: .leading, spacing: h * 0.04) {
+            topBar
+            if let band, let img = question.image { picture(img, size: band) }
+            content(columns: columns)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func content(columns: Int) -> some View {
         // ProjectorView.content: short questions grow; long ones step down a size. A picture takes some of the room.
         let qLen = question.text.count, longest = question.options.map(\.count).max() ?? 0
         let big: CGFloat = qLen < 50 && longest < 22 ? 1.3 : qLen < 90 && longest < 34 ? 1.15 : 1
-        let k: CGFloat = question.image == nil ? big : min(big, 0.9)
+        // Beside a picture the column is about half the stage, so everything steps down like the projector's fit.
+        let k: CGFloat = question.image == nil ? big : min(big, 0.9) * (columns == 1 ? 0.72 : 1)
         let fit: CGFloat = qLen > 140 ? 0.72 : qLen > 90 ? 0.82 : 1
-        if let img = question.image {
-            // The projector's own rule for where the picture goes (QuestionPictureLayout).
-            let layout = QuestionPictureLayout(image: img, options: question.options, h: h, w: h * 16 / 9 - h * 0.2, k: k)
-            switch layout.place {
-            case .beside:
-                HStack(alignment: .top, spacing: layout.gap) {
-                    VStack(alignment: .leading, spacing: h * 0.05 * k) {
-                        questionField(k: k, fit: fit)
-                        options(k: k, columns: 1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    picture(img, size: layout.size)
-                }
-            case .besideAnswers:
-                VStack(alignment: .leading, spacing: h * 0.05 * k) {
-                    questionField(k: k, fit: fit)
-                    HStack(alignment: .top, spacing: layout.gap) {
-                        picture(img, size: layout.size)
-                        options(k: k, columns: 1).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            case .above:
-                VStack(alignment: .leading, spacing: h * 0.04 * k) {
-                    questionField(k: k, fit: fit)
-                    picture(img, size: layout.size)
-                    options(k: k)
-                }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: h * 0.05 * k) {
-                questionField(k: k, fit: fit)
-                options(k: k)
-            }
+        return VStack(alignment: .leading, spacing: h * 0.05 * k) {
+            questionField(k: k, fit: fit)
+            options(k: k, columns: columns)
         }
     }
 

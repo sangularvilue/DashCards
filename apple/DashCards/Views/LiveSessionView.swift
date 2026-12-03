@@ -200,6 +200,7 @@ struct LiveSessionView: View {
     private var phaseLabel: String {
         switch controller.phase {
         case .ready: "ready"
+        case .picture: "showing the picture"
         case .open: "answering"
         case .results: "results"
         case .reveal: "answer shown"
@@ -225,6 +226,10 @@ struct LiveSessionView: View {
                 } else if let q {
                     Text("Question \(controller.index + 1) of \(controller.total)" + (q.tags.isEmpty ? "" : " · " + q.tags.joined(separator: ", ")))
                         .foregroundStyle(Theme.textFaint)
+                    if controller.phase == .picture {
+                        Label("The class sees the picture on its own. Show the question when they've had a look.", systemImage: "photo")
+                            .font(.system(size: 13)).foregroundStyle(Theme.accentText)
+                    }
                     HStack(alignment: .top, spacing: 16) {
                         Text(rich: q.text, weight: .bold).font(.system(size: 24)).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
@@ -450,7 +455,7 @@ struct LiveSessionView: View {
                 ForEach(controller.roster) { e in
                     let a = answers[e.id]
                     let state = TileState(answer: a, phase: controller.phase, key: q?.correct, revealed: revealed)
-                    Button { if controller.phase != .ready { picking = e } } label: {
+                    Button { if controller.phase != .ready && controller.phase != .picture { picking = e } } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(e.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                             HStack {

@@ -142,7 +142,7 @@ final class SessionRunner {
         guard !onSlide, let q = c.question else { return TeacherView(phase: .slide) }
         let phase: TeacherView.Phase
         switch c.phase {
-        case .ready: return TeacherView(phase: .ready, total: c.total)
+        case .ready, .picture: return TeacherView(phase: .ready, total: c.total)
         case .open: phase = .open
         case .results: phase = .locked
         case .reveal: phase = .revealed

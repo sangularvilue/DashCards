@@ -237,10 +237,11 @@ private struct QuizSettings: View {
             }
             Toggle("Shuffle answers (new letters each time)", isOn: teaching(\.shuffleAnswers))
             Toggle("Show who hasn't answered on the projector", isOn: teaching(\.showWaiting))
+            Toggle("Show wide pictures on their own first", isOn: teaching(\.widePicturesFirst))
         } header: {
             Text("Running a quiz")
         } footer: {
-            Text("When answers are shuffled, ones like “None of the above”, “Both” or “I don't know” keep their place, and a question whose answers name others by letter (“A and B”) keeps its order. True or false is never shuffled.")
+            Text("A question with a wide picture fills the screen with it first; the next press opens the question and the picture moves aside. When answers are shuffled, ones like “None of the above”, “Both” or “I don't know” keep their place, and a question whose answers name others by letter (“A and B”) keeps its order. True or false is never shuffled.")
         }
         Section {
             Toggle("Game mode (scores on the projector)", isOn: teaching(\.game))

@@ -16,28 +16,24 @@ struct ProjectorView: View {
         let theme = ProjectorTheme(id: st.themeId ?? AppSettings.shared.quizThemeId)
         GeometryReader { geo in
             let h = geo.size.height
+            // The area inside the margins.
+            let area = CGSize(width: geo.size.width - h * 0.2, height: h * 0.85)
+            let place = PicturePlace(st, area: area)
             ZStack {
                 if st.phase == .slide {
                     // Lessons: the slide, full bleed, never cropped, on the theme's letterbox colour.
                     SlideProjection(slide: st.slide, next: st.nextSlide, matte: theme.letterbox)
                 } else {
                 ProjectorBackground(theme: theme).equatable().ignoresSafeArea()
-                VStack(alignment: .leading, spacing: h * 0.04) {
-                    topBar(st, theme, h: h)
-                    if st.game && st.phase == .open, let ends = st.endsAt, st.timerSec > 0 {
-                        drainingTimer(ends: ends, total: st.timerSec, theme, h: h)
-                    }
-                    // The question area takes all the room between the top line and the footer.
-                    content(st, theme, h: h, w: geo.size.width - h * 0.2).frame(maxHeight: .infinity, alignment: .top)
-                    // The footer always shows in full; the question above it sizes itself to what's left.
-                    footer(st, theme, h: h).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
-                }
+                slideBody(st, theme, place: place, h: h, area: area)
                 .padding(.horizontal, h * 0.1)
                 .padding(.top, h * 0.08)
                 .padding(.bottom, h * 0.07)
                 }
             }
             .foregroundStyle(theme.text)
+            // A wide picture shown alone glides into its place when the question opens.
+            .animation(.spring(duration: 0.85, bounce: 0.12), value: place.key)
         }
         .overlay { ProjectorOverlay() } // the phone's laser pointer and blank screen
         .environment(\.colorScheme, theme.isDark ? .dark : .light)
@@ -54,17 +50,121 @@ struct ProjectorView: View {
         }
     }
 
-    /// "Still to answer": a chip per student, like their card. Answered ones flash green and drop out.
-    /// Fits the list into whatever room is left: the biggest chip size at which everyone shows.
-    private func waitingList(_ waiting: [WaitingStudent], _ theme: ProjectorTheme, h: CGFloat) -> some View {
-        ViewThatFits(in: .vertical) {
-            ForEach([1, 0.82, 0.68, 0.56, 0.46, 0.38] as [CGFloat], id: \.self) { s in
-                waitingChips(waiting, theme, h: h, scale: s)
+    /// Where the question's picture is on the slide: alone and as big as it goes (before a question with a wide
+    /// picture opens), down the left of the slide with everything else beside it, or in a band under the top line.
+    struct PicturePlace {
+        enum Kind: Equatable { case none, alone, side, band }
+        let kind: Kind
+        let image: QuestionImage?
+        /// Where the picture sits, inside the margins.
+        let rect: CGRect
+        /// The picture's size alone on the screen: it's drawn once at this size and scaled to `rect`, so it never
+        /// redraws (and flickers) while it moves.
+        let full: CGSize
+        var size: CGSize { rect.size }
+        var key: Kind { kind }
+
+        /// The top line's height when a picture's place depends on it (alone, or a band under it), and the space after it.
+        static func topLine(_ h: CGFloat) -> CGFloat { h * 0.065 }
+        static func topGap(_ h: CGFloat) -> CGFloat { h * 0.04 }
+
+        init(_ st: ProjectorState, area: CGSize) {
+            let h = area.height / 0.85
+            guard let img = st.image, [.picture, .open, .results, .reveal].contains(st.phase) else {
+                kind = .none; image = nil; rect = .zero; full = .zero; return
+            }
+            image = img
+            let below = Self.topLine(h) + Self.topGap(h)
+            full = img.fitted(in: CGSize(width: area.width, height: area.height - below))
+            if st.phase == .picture {
+                kind = .alone
+                // Centred under the top line, as big as it goes.
+                let s = img.fitted(in: CGSize(width: area.width, height: area.height - below))
+                rect = CGRect(x: (area.width - s.width) / 2, y: below + (area.height - below - s.height) / 2, width: s.width, height: s.height)
+            } else if QuestionPictureLayout.place(img) == .band {
+                kind = .band
+                let s = img.fitted(in: CGSize(width: area.width, height: QuestionPictureLayout.bandHeight(img, area: area)))
+                rect = CGRect(origin: CGPoint(x: 0, y: below), size: s)
+            } else {
+                kind = .side
+                let s = img.fitted(in: CGSize(width: QuestionPictureLayout.sideWidth(img, area: area), height: area.height))
+                rect = CGRect(origin: CGPoint(x: 0, y: (area.height - s.height) / 2), size: s)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    /// The layouts leave an empty slot where the picture goes; one picture, drawn over them at the place worked
+    /// out for it, moves and resizes when that place changes: from alone on the screen into its place beside the question.
+    private func slideBody(_ st: ProjectorState, _ theme: ProjectorTheme, place: PicturePlace, h: CGFloat, area: CGSize) -> some View {
+        ZStack(alignment: .topLeading) {
+            layouts(st, theme, place: place, h: h, area: area)
+                .frame(width: area.width, height: area.height, alignment: .topLeading)
+            if let img = place.image {
+                let k = place.rect.width / max(1, place.full.width)
+                QuestionImageView(image: img, cornerRadius: theme.radius(h * 0.012) / max(k, 0.1))
+                    .frame(width: place.full.width, height: place.full.height)
+                    .scaleEffect(k)
+                    .position(x: place.rect.midX, y: place.rect.midY)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: area.width, height: area.height, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private func layouts(_ st: ProjectorState, _ theme: ProjectorTheme, place: PicturePlace, h: CGFloat, area: CGSize) -> some View {
+        let gap = h * 0.05
+        switch place.kind {
+        case .none:
+            mainColumn(st, theme, h: h, w: area.width)
+        case .alone:
+            VStack(alignment: .leading, spacing: PicturePlace.topGap(h)) {
+                topBar(st, theme, h: h).frame(height: PicturePlace.topLine(h))
+                Spacer(minLength: 0)
+            }
+            .transition(.identity)
+        case .side:
+            // The picture down the left of the slide; the top line, question, answers and footer beside it.
+            HStack(alignment: .center, spacing: gap) {
+                slot(place)
+                mainColumn(st, theme, h: h, w: area.width - place.size.width - gap, beside: true)
+                    .frame(maxHeight: .infinity)
+            }
+            // The question comes in once the picture has mostly made room (the slot is empty; the picture is drawn over it).
+            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: h * 0.08)).animation(.easeOut(duration: 0.45).delay(0.35)),
+                                    removal: .identity))
+        case .band:
+            mainColumn(st, theme, h: h, w: area.width, band: slot(place))
+                .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.45).delay(0.35)), removal: .identity))
+        }
+    }
+
+    /// Where the picture goes in a layout: empty room its size (the picture is drawn over it).
+    private func slot(_ place: PicturePlace) -> some View {
+        Color.clear.frame(width: place.size.width, height: place.size.height)
+    }
+
+    /// The top line, the countdown, the question and its answers, and the footer. `beside`: next to a picture
+    /// down the left (the answers in one column). `band`: a picture under the top line.
+    private func mainColumn(_ st: ProjectorState, _ theme: ProjectorTheme, h: CGFloat, w: CGFloat, beside: Bool = false,
+                            band: (some View)? = Optional<EmptyView>.none) -> some View {
+        var plain = st
+        if beside || band != nil { plain.image = nil } // the picture is placed by the slide
+        return VStack(alignment: .leading, spacing: h * 0.04) {
+            // Under a band the top line has a set height, so the picture's place is known.
+            topBar(st, theme, h: h).frame(height: band == nil ? nil : PicturePlace.topLine(h))
+            if let band { band.frame(maxWidth: .infinity, alignment: .leading) }
+            if st.game && st.phase == .open, let ends = st.endsAt, st.timerSec > 0 {
+                drainingTimer(ends: ends, total: st.timerSec, theme, h: h)
+            }
+            // The question area takes all the room between the top line and the footer.
+            content(plain, theme, h: h, w: w, answerColumns: beside ? 1 : 2, compact: beside || band != nil).frame(maxHeight: .infinity, alignment: .top)
+            // The footer always shows in full; the question above it sizes itself to what's left.
+            footer(st, theme, h: h).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+        }
+    }
+
+    /// "Still to answer": a chip per student, like their card. Answered ones flash green and drop out.
     private func waitingChips(_ waiting: [WaitingStudent], _ theme: ProjectorTheme, h base: CGFloat, scale: CGFloat) -> some View {
         let h = base * scale
         let shown = (waiting + leaving).sorted { $0.card < $1.card }
@@ -103,9 +203,9 @@ struct ProjectorView: View {
         HStack(spacing: h * 0.018) {
             DashCardsMark(size: h * 0.042, inverted: theme.isDark)
             Group {
-                if let label = st.label, [.open, .results, .reveal, .scoreboard].contains(st.phase) {
+                if let label = st.label, [.picture, .open, .results, .reveal, .scoreboard].contains(st.phase) {
                     Text(label)
-                } else if st.total > 0, [.open, .results, .reveal].contains(st.phase) {
+                } else if st.total > 0, [.picture, .open, .results, .reveal].contains(st.phase) {
                     Text("Question \(min(st.index + 1, st.total)) of \(st.total)")
                 } else if st.phase == .scoreboard {
                     Text("After question \(min(st.index + 1, st.total)) of \(st.total)")
@@ -153,7 +253,8 @@ struct ProjectorView: View {
     // MARK: Content
 
     @ViewBuilder
-    private func content(_ st: ProjectorState, _ theme: ProjectorTheme, h: CGFloat, w: CGFloat) -> some View {
+    /// `compact`: sharing the slide with a picture (the "still to answer" chips are smaller).
+    private func content(_ st: ProjectorState, _ theme: ProjectorTheme, h: CGFloat, w: CGFloat, answerColumns: Int = 2, compact: Bool = false) -> some View {
         switch st.phase {
         case .idle:
             centered("DashCards", sub: "Waiting for the teacher to start…", theme, h: h)
@@ -174,9 +275,16 @@ struct ProjectorView: View {
             let n = waiting?.count ?? 0
             let k: CGFloat = n > 24 ? 0.66 : n > 12 ? 0.78 : n > 6 ? 0.9 : 1
             if let waiting {
-                VStack(alignment: .leading, spacing: h * 0.05 * k) {
-                    ProjectorQuestionBlock(st: st, h: h, w: w, k: k, roomy: false)
-                    waitingList(waiting, theme, h: h)
+                // The question, its answers and the list all show: the question steps down a size if they
+                // don't fit (beside a picture the column is narrow).
+                let chips: CGFloat = (n > 24 ? 0.56 : n > 12 ? 0.68 : n > 6 ? 0.82 : 1) * (compact ? 0.7 : 1)
+                FirstThatFits {
+                    ForEach([1, 0.88, 0.76, 0.66, 0.56, 0.48, 0.4, 0.34, 0.28] as [CGFloat], id: \.self) { s in
+                        VStack(alignment: .leading, spacing: h * 0.05 * k * s) {
+                            ProjectorQuestionBlock(st: st, h: h, w: w, k: k * s, answerColumns: answerColumns)
+                            waitingChips(waiting, theme, h: h, scale: chips)
+                        }
+                    }
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
             } else {
@@ -185,7 +293,7 @@ struct ProjectorView: View {
                 // ever cut off however wide its letters are).
                 FirstThatFits {
                     ForEach([2.0, 1.75, 1.5, 1.3, 1.15, 1.0, 0.88, 0.76, 0.66, 0.56, 0.48, 0.4] as [CGFloat], id: \.self) { s in
-                        ProjectorQuestionBlock(st: st, h: h, w: w, k: s)
+                        ProjectorQuestionBlock(st: st, h: h, w: w, k: s, answerColumns: answerColumns)
                     }
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -340,55 +448,24 @@ struct ProjectorView: View {
     }
 }
 
-/// The question and its answers at size `k`, with its picture if it has one (see QuestionPictureLayout),
-/// in the theme from the environment. `roomy`: the picture may take most of the height (false while the
-/// "still to answer" list shares the screen).
+/// The question and its answers at size `k`, in the theme from the environment. A question's picture is
+/// placed by the slide around it (ProjectorView.PicturePlace), never in here.
 struct ProjectorQuestionBlock: View {
     let st: ProjectorState
     let h: CGFloat
     let w: CGFloat
     let k: CGFloat
-    var roomy = true
+    /// Answers in two columns, or one beside a picture on the slide.
+    var answerColumns = 2
     @Environment(\.projectorTheme) private var theme
 
     var body: some View {
         let size = h * (st.game && st.phase == .open ? 0.085 : 0.094) * k
-        let text = theme.richDisplay(st.question ?? "", size: size)
-            .font(theme.display(size)).tracking(theme.tracking(size))
-            .fixedSize(horizontal: false, vertical: true)
-        let picture = h * 0.012
-        if let img = st.image {
-            let layout = QuestionPictureLayout(image: img, options: st.options, h: h, w: w, k: k, roomy: roomy)
-            switch layout.place {
-            case .beside:
-                HStack(alignment: .top, spacing: layout.gap) {
-                    VStack(alignment: .leading, spacing: h * 0.05 * k) {
-                        text
-                        ProjectorAnswers(st: st, h: h, k: k, columns: 1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    QuestionImageView(image: img, cornerRadius: theme.radius(picture)).frame(width: layout.size.width, height: layout.size.height)
-                }
-            case .besideAnswers:
-                VStack(alignment: .leading, spacing: h * 0.05 * k) {
-                    text
-                    HStack(alignment: .top, spacing: layout.gap) {
-                        QuestionImageView(image: img, cornerRadius: theme.radius(picture)).frame(width: layout.size.width, height: layout.size.height)
-                        ProjectorAnswers(st: st, h: h, k: k, columns: 1).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            case .above:
-                VStack(alignment: .leading, spacing: h * 0.04 * k) {
-                    text
-                    QuestionImageView(image: img, cornerRadius: theme.radius(picture)).frame(width: layout.size.width, height: layout.size.height)
-                    ProjectorAnswers(st: st, h: h, k: k)
-                }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: h * 0.05 * k) {
-                text
-                ProjectorAnswers(st: st, h: h, k: k)
-            }
+        VStack(alignment: .leading, spacing: h * 0.05 * k) {
+            theme.richDisplay(st.question ?? "", size: size)
+                .font(theme.display(size)).tracking(theme.tracking(size))
+                .fixedSize(horizontal: false, vertical: true)
+            ProjectorAnswers(st: st, h: h, k: k, columns: answerColumns)
         }
     }
 }
@@ -493,32 +570,28 @@ extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
-/// Where a question's picture goes on the projector (and the stage, which copies it), so the question, the
-/// picture and the answers all read from the back of the room:
-/// - upright or square: beside the question and its answers (the screen is wide, so it can be tall there)
-/// - wide, with short answers: under the question, the answers in a column beside it
-/// - wide, with long answers: between the question and the answers
-/// Sized from the screen height `h`, the content width `w` and the text size `k`, so the projector's
-/// measured fit shrinks it with the text when results need the room.
-struct QuestionPictureLayout {
-    enum Place { case beside, besideAnswers, above }
-    let place: Place
-    let size: CGSize
-    let gap: CGFloat
+/// Where a question's picture goes on the projector (and the stage, which copies it), designed so the picture,
+/// the question and the answers all read from the back of the room:
+/// - upright, square or landscape: down the left of the slide, with the top line, question, answers and footer
+///   in a column beside it (an upright picture runs the full height; a landscape one takes about half the width)
+/// - panoramic (more than twice as wide as tall): in a band under the top line, the question and answers below
+/// A wide picture (landscape or panoramic) can also show alone first, as big as the screen allows.
+enum QuestionPictureLayout {
+    enum Place { case side, band }
 
-    init(image: QuestionImage, options: [String], h: CGFloat, w: CGFloat, k: CGFloat, roomy: Bool = true) {
-        gap = h * 0.05
-        let longest = options.map(\.count).max() ?? 0
-        if image.aspect < 1.25 {
-            place = .beside
-            size = image.fitted(in: CGSize(width: w * 0.44, height: h * (roomy ? min(0.62, 0.52 * k) : 0.5 * k)))
-        } else if longest <= 28 {
-            place = .besideAnswers
-            size = image.fitted(in: CGSize(width: w * 0.56, height: h * (roomy ? min(0.56, 0.46 * k) : 0.44 * k)))
-        } else {
-            place = .above
-            size = image.fitted(in: CGSize(width: w, height: h * (roomy ? min(0.38, 0.3 * k) : 0.26 * k)))
-        }
+    static func place(_ image: QuestionImage) -> Place { image.aspect >= 2.1 ? .band : .side }
+
+    /// Shown alone before its question opens (when the teacher wants that): landscape and panoramic pictures.
+    static func showsFirst(_ image: QuestionImage) -> Bool { image.aspect >= 1.25 }
+
+    /// The widest the picture's column may be, inside the margins (`area`).
+    static func sideWidth(_ image: QuestionImage, area: CGSize) -> CGFloat {
+        min(area.height * image.aspect, area.width * (image.aspect < 1.25 ? 0.42 : 0.52))
+    }
+
+    /// The tallest a panoramic picture's band may be.
+    static func bandHeight(_ image: QuestionImage, area: CGSize) -> CGFloat {
+        min(area.width / image.aspect, area.height * 0.32)
     }
 }
 

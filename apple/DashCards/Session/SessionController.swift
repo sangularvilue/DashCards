@@ -6,7 +6,8 @@ import DashCardsCore
 /// results, reveal the answer, show scores. Port of the web app's src/session.ts.
 @MainActor @Observable
 final class SessionController {
-    enum Phase: Equatable { case ready, open, results, reveal, scoreboard, done }
+    /// `picture`: a question's wide picture on its own, before the question opens (answers aren't read yet).
+    enum Phase: Equatable { case ready, picture, open, results, reveal, scoreboard, done }
 
     struct Config {
         var classGroup: ClassGroup
@@ -173,7 +174,7 @@ final class SessionController {
         _ = revision // the tracker isn't observable; this makes views track changes to it
         var out = [UUID: LiveAnswer]()
         switch phase {
-        case .ready:
+        case .ready, .picture:
             return out
         case .open:
             for (card, a) in tracker?.answers() ?? [:] {
@@ -197,6 +198,24 @@ final class SessionController {
     }
 
     // MARK: Steps
+
+    /// Shows the current question: its wide picture on its own first (if the teacher wants that), else opens it.
+    func present() {
+        guard let q = question else { return }
+        if let img = q.image, QuestionPictureLayout.showsFirst(img), AppSettings.shared.teaching.widePicturesFirst {
+            timerTask?.cancel()
+            tracker = nil
+            endsAt = nil
+            lockedByTimer = false
+            overrides = [:]
+            resetCallOn()
+            phase = .picture
+            onActiveChange?(false)
+            publish()
+        } else {
+            open()
+        }
+    }
 
     func open() {
         guard question != nil else { return }
@@ -284,7 +303,8 @@ final class SessionController {
     /// The big button.
     func advance() {
         switch phase {
-        case .ready: open()
+        case .ready: present()
+        case .picture: open()
         case .open: lock()
         case .results: if hasKey { go(.reveal) } else if showsScores { go(.scoreboard) } else { next() }
         case .reveal: if showsScores { go(.scoreboard) } else { next() }
@@ -297,6 +317,7 @@ final class SessionController {
         let nextQ = nextLabel ?? (isLast ? "Finish" : "Next question")
         switch phase {
         case .ready: return "Show first question"
+        case .picture: return "Show the question"
         case .open: return "Lock answers"
         case .results: return hasKey ? "Reveal answer" : (showsScores ? "Show scores" : nextQ)
         case .reveal: return showsScores ? "Show scores" : nextQ
@@ -315,7 +336,7 @@ final class SessionController {
         if let onNext { onNext(); return }
         if isLast { finish(); return }
         index += 1
-        open()
+        present()
     }
 
     /// Lessons: ask question `i` now (locking any open one first).
@@ -325,7 +346,7 @@ final class SessionController {
         if phase == .open { lock() }
         parked = false
         index = i
-        open()
+        present()
     }
 
     /// Lessons: step away from questions (to a slide); locks an open question first.
@@ -504,6 +525,7 @@ final class SessionController {
         st.answered = answers().count
         switch phase {
         case .ready: st.phase = .ready
+        case .picture: st.phase = .picture
         case .open: st.phase = .open
         case .results: st.phase = .results
         case .reveal: st.phase = .reveal

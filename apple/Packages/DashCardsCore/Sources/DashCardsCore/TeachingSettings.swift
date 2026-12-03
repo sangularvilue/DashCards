@@ -22,6 +22,8 @@ public struct TeachingSettings: Codable, Identifiable, Hashable, Sendable {
     public var game = false
     public var speedBonus = false
     public var showWaiting = false
+    /// A question with a wide picture shows the picture alone first; the next press opens the question.
+    public var widePicturesFirst = true
     /// Presentations in game mode: when the scoreboard shows.
     public var scoreboardPacing = ScoreboardPacing.endOfQuiz
 
@@ -58,6 +60,7 @@ public struct TeachingSettings: Codable, Identifiable, Hashable, Sendable {
         game = try c.decodeIfPresent(Bool.self, forKey: .game) ?? d.game
         speedBonus = try c.decodeIfPresent(Bool.self, forKey: .speedBonus) ?? d.speedBonus
         showWaiting = try c.decodeIfPresent(Bool.self, forKey: .showWaiting) ?? d.showWaiting
+        widePicturesFirst = try c.decodeIfPresent(Bool.self, forKey: .widePicturesFirst) ?? d.widePicturesFirst
         scoreboardPacing = (try? c.decodeIfPresent(ScoreboardPacing.self, forKey: .scoreboardPacing)) ?? d.scoreboardPacing
         presentationThemeId = try c.decodeIfPresent(String.self, forKey: .presentationThemeId) ?? d.presentationThemeId
         finalLeaderboard = try c.decodeIfPresent(Bool.self, forKey: .finalLeaderboard) ?? d.finalLeaderboard

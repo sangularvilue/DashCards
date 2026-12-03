@@ -5,7 +5,8 @@ import Observation
 /// Everything the projector shows. Never includes who has or hasn't answered;
 /// the game scoreboard shows nicknames or first names only.
 struct ProjectorState: Equatable {
-    enum Phase: Equatable { case idle, ready, open, results, reveal, scoreboard, done, slide }
+    /// `picture`: the question's wide picture alone, before the question opens.
+    enum Phase: Equatable { case idle, ready, picture, open, results, reveal, scoreboard, done, slide }
     var phase: Phase = .idle
     var title = ""
     var index = 0
