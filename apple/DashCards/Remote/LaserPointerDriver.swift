@@ -10,9 +10,11 @@ import CoreMotion
 /// the dot from wherever it last was, so drift never builds up between presses. Clamped at the
 /// edges, with no hidden overshoot: turning back off an edge moves the dot straight away.
 ///
-/// Motion is read at 60 Hz; updates go out at most 20 times a second (plus one every half
-/// second while held still, so the projector knows it's still held), and the release at once.
-/// Without motion sensors (or with "Point by touch"), dragging on the button moves the dot.
+/// The work happens off the main thread (`PointerEngine`): motion is read at 100 Hz and steadied
+/// (One Euro filter + a tiny dead zone, per Steadiness), and a timer sends the newest dot a steady
+/// 40 times a second while the button is held, each stamped with the phone's clock, so the
+/// projector can play the movement back evenly however Bluetooth bunches it up. The release
+/// goes at once. Without motion sensors (or with "Point by touch"), dragging on the button moves the dot.
 @MainActor @Observable
 final class LaserPointerDriver {
     enum Sensitivity: String, CaseIterable, Identifiable {
@@ -35,26 +37,92 @@ final class LaserPointerDriver {
         }
     }
 
-    /// Where the dot is, 0…1 across and down the projector. Kept between presses.
-    private(set) var position = CGPoint(x: 0.5, y: 0.5)
     private(set) var pointing = false
-    var sensitivity: Sensitivity = .normal
-    /// Sends one update over the link.
+    var sensitivity: Sensitivity = .normal { didSet { engine.set(span: sensitivity.span) } }
+    var steadiness: PointerSteadiness = .normal { didSet { engine.set(steadiness: steadiness) } }
+    /// Sends one update over the link (on the main thread).
     @ObservationIgnored var send: ((LaserPoint) -> Void)?
 
+    @ObservationIgnored private let engine = PointerEngine()
+    @ObservationIgnored private var lastTouch: CGSize = .zero
+
+    init() {
+        engine.deliver = { [weak self] p in
+            // FIFO onto the main thread, where the Bluetooth link lives.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.send?(p) } }
+        }
+    }
+
+    var motionAvailable: Bool { engine.motionAvailable }
+
+    /// Back to the middle of the projector (a new session, a new host).
+    func recenter() { engine.recenter() }
+
+    /// The button went down. With motion, the phone's attitude now is the zero.
+    func begin(useMotion: Bool) {
+        guard !pointing else { return }
+        pointing = true
+        lastTouch = .zero
+        engine.begin(useMotion: useMotion)
+    }
+
+    /// A drag on the button (touch mode): the finger's travel since the press.
+    func drag(_ translation: CGSize) {
+        guard pointing else { return }
+        let d = CGSize(width: translation.width - lastTouch.width, height: translation.height - lastTouch.height)
+        lastTouch = translation
+        // About a third of the screen's width of finger travel crosses the projector at "Normal".
+        let k = 40 * .pi / 180 / sensitivity.span
+        engine.nudge(dx: Double(d.width) / 130 * k, dy: Double(d.height) / 130 * k * PointerEngine.aspect)
+    }
+
+    /// The button came up: the dot goes, and stays where it was for next time.
+    func end() {
+        guard pointing else { return }
+        pointing = false
+        engine.end()
+    }
+}
+
+/// The pointer's motion and sending, on its own serial queue so a busy main thread (camera
+/// results, SwiftUI) never delays or bunches the updates. Everything below runs on `queue`.
+final class PointerEngine: @unchecked Sendable {
     /// The projector's shape, so a turn and a tilt of the same angle move the dot as far.
     static let aspect = 16.0 / 9.0
-    static let sendInterval: TimeInterval = 0.05
-    static let keepAlive: TimeInterval = 0.5
+    /// A steady 40 updates a second while held.
+    static let sendInterval = 0.025
 
-    @ObservationIgnored private var raw = CGPoint(x: 0.5, y: 0.5)
-    @ObservationIgnored private var lastSent: (at: TimeInterval, point: CGPoint)?
-    @ObservationIgnored private var lastTouch: CGSize = .zero
-    @ObservationIgnored private var usingMotion = false
-    @ObservationIgnored private var keepAliveTask: Task<Void, Never>?
+    /// Set once, before the first press; called on the engine's queue.
+    var deliver: ((LaserPoint) -> Void)?
+
+    private let queue = DispatchQueue(label: "dashcards.laser", qos: .userInteractive)
+    private var span = LaserPointerDriver.Sensitivity.normal.span
+    private var smoother = PointerSmoother()
+    private var raw = (x: 0.5, y: 0.5)
+    private var position = (x: 0.5, y: 0.5)
+    /// When the phone had the dot at `position` (uptime, seconds).
+    private var poseAt: TimeInterval = 0
+    private var pointing = false
+    private var usingMotion = false
+    private var timer: DispatchSourceTimer?
+    private var seq: UInt8 = 0
+    private var lastStampAt: TimeInterval = 0
+    private var sent = 0
+    private var pressedAt: TimeInterval = 0
     #if os(iOS)
-    @ObservationIgnored private let motion = CMMotionManager()
-    @ObservationIgnored private var lastMotionAt: TimeInterval?
+    private let motion = CMMotionManager()
+    private lazy var motionQueue: OperationQueue = {
+        let q = OperationQueue()
+        q.maxConcurrentOperationCount = 1
+        q.underlyingQueue = queue
+        return q
+    }()
+    private var lastAttitude: LaserAim.Quaternion?
+    private var lastMotionAt: TimeInterval?
+    /// Which way round CoreMotion's attitude quaternion is, learned from the gyro on the first
+    /// turns (0 = not yet: use the gyro), then the same for the life of the app.
+    private static var attitudeForm = 0
+    private static var evidence = (a: 0.0, b: 0.0, gyro: 0.0)
     #endif
 
     var motionAvailable: Bool {
@@ -65,97 +133,135 @@ final class LaserPointerDriver {
         #endif
     }
 
-    /// Back to the middle of the projector (a new session, a new host).
+    private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    func set(span: Double) { queue.async { self.span = span } }
+    func set(steadiness: PointerSteadiness) { queue.async { self.smoother.steadiness = steadiness } }
+
     func recenter() {
-        position = CGPoint(x: 0.5, y: 0.5)
-        raw = position
+        queue.async {
+            self.position = (0.5, 0.5)
+            self.raw = self.position
+            self.smoother.reset(to: self.position, at: Self.now())
+        }
     }
 
-    /// The button went down. With motion, the phone's attitude now is the zero.
     func begin(useMotion: Bool) {
-        guard !pointing else { return }
-        pointing = true
-        raw = position
-        lastTouch = .zero
-        lastSent = nil
-        usingMotion = false
-        emit(force: true)
-        // Held still (or a finger resting on the button): still tell the projector now and then.
-        keepAliveTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Self.keepAlive))
-                guard let self, self.pointing, !Task.isCancelled else { return }
-                self.emit(force: false)
+        queue.async { [self] in
+            guard !pointing else { return }
+            pointing = true
+            let t = Self.now()
+            pressedAt = t
+            sent = 0
+            raw = position
+            poseAt = t
+            smoother.reset(to: position, at: t)
+            usingMotion = false
+            emit(at: t)
+            let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
+            timer.schedule(deadline: .now() + Self.sendInterval, repeating: Self.sendInterval, leeway: .milliseconds(1))
+            timer.setEventHandler { [weak self] in self?.emit(at: Self.now()) }
+            timer.resume()
+            self.timer = timer
+            #if os(iOS)
+            guard useMotion, motion.isDeviceMotionAvailable else { return }
+            usingMotion = true
+            lastAttitude = nil
+            lastMotionAt = nil
+            motion.deviceMotionUpdateInterval = 1 / 100
+            motion.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: motionQueue) { [weak self] m, _ in
+                guard let m else { return }
+                self?.apply(m)
             }
+            #endif
         }
-        #if os(iOS)
-        guard useMotion, motion.isDeviceMotionAvailable else { return }
-        usingMotion = true
-        lastMotionAt = nil
-        motion.deviceMotionUpdateInterval = 1 / 60
-        motion.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: .main) { [weak self] m, _ in
-            guard let m else { return }
-            MainActor.assumeIsolated { self?.apply(m) }
-        }
-        #endif
     }
 
-    /// A drag on the button (touch mode): the finger's travel since the press.
-    func drag(_ translation: CGSize) {
-        guard pointing else { return }
-        let d = CGSize(width: translation.width - lastTouch.width, height: translation.height - lastTouch.height)
-        lastTouch = translation
-        // About a third of the screen's width of finger travel crosses the projector at "Normal".
-        let k = 40 * .pi / 180 / sensitivity.span
-        move(dx: Double(d.width) / 130 * k, dy: Double(d.height) / 130 * k * Self.aspect)
+    func nudge(dx: Double, dy: Double) {
+        queue.async { [self] in
+            guard pointing else { return }
+            move(dx: dx, dy: dy, at: Self.now())
+        }
     }
 
-    /// The button came up: the dot goes, and stays where it was for next time.
     func end() {
-        guard pointing else { return }
-        pointing = false
-        keepAliveTask?.cancel()
-        #if os(iOS)
-        motion.stopDeviceMotionUpdates()
-        #endif
-        send?(LaserPoint.off(at: position.x, position.y))
-        lastSent = nil
+        queue.async { [self] in
+            guard pointing else { return }
+            pointing = false
+            timer?.cancel()
+            timer = nil
+            #if os(iOS)
+            motion.stopDeviceMotionUpdates()
+            #endif
+            let t = Self.now()
+            var off = LaserPoint.off(at: position.x, position.y)
+            stamp(&off, at: t)
+            deliver?(off)
+            let held = t - pressedAt
+            linkLog.info("laser: phone sent \(self.sent, privacy: .public) updates in \(Int(held * 1000), privacy: .public) ms (\(held > 0 ? Double(self.sent) / held : 0, format: .fixed(precision: 1), privacy: .public)/s)")
+        }
     }
 
     #if os(iOS)
-    /// Turning about the room's vertical axis moves the dot across; tilting the phone's top up or
-    /// down moves it up or down. Works whether the phone is held flat like a remote or upright.
     private func apply(_ m: CMDeviceMotion) {
         guard pointing else { return }
-        defer { lastMotionAt = m.timestamp }
-        guard let last = lastMotionAt else { return }
+        let q = m.attitude.quaternion
+        let att = LaserAim.Quaternion(w: q.w, x: q.x, y: q.y, z: q.z)
+        defer {
+            lastAttitude = att
+            lastMotionAt = m.timestamp
+        }
+        guard let prev = lastAttitude, let last = lastMotionAt else { return }
         let dt = min(0.1, max(0, m.timestamp - last))
         let r = m.rotationRate, g = m.gravity
-        let gl = max(0.01, (g.x * g.x + g.y * g.y + g.z * g.z).squareRoot())
-        // Rate about "up" (−gravity): positive is a turn to the left.
-        let left = -(r.x * g.x + r.y * g.y + r.z * g.z) / gl
-        move(dx: -left * dt / sensitivity.span, dy: -r.x * dt / sensitivity.span * Self.aspect)
+        let gyro = (x: r.x * dt, y: r.y * dt, z: r.z * dt)
+        // The turn between attitudes (exact even if a sample was late or missed). Its form
+        // depends on which way round the quaternion maps; the gyro settles that once.
+        let a = LaserAim.turn(from: prev, to: att)
+        let b = LaserAim.turn(from: prev.conjugate, to: att.conjugate)
+        var turn = gyro
+        switch Self.attitudeForm {
+        case 1: turn = a
+        case 2: turn = b
+        default:
+            let gg = gyro.x * gyro.x + gyro.y * gyro.y + gyro.z * gyro.z
+            Self.evidence.a += a.x * gyro.x + a.y * gyro.y + a.z * gyro.z
+            Self.evidence.b += b.x * gyro.x + b.y * gyro.y + b.z * gyro.z
+            Self.evidence.gyro += gg
+            // About 10° of turning in all: whichever form tracks the gyro closely wins.
+            if Self.evidence.gyro > 0.03 {
+                if Self.evidence.a > 0.9 * Self.evidence.gyro { Self.attitudeForm = 1 } else if Self.evidence.b > 0.9 * Self.evidence.gyro { Self.attitudeForm = 2 }
+                if Self.attitudeForm != 0 { linkLog.info("laser: attitude form \(Self.attitudeForm, privacy: .public)") }
+            }
+        }
+        let step = LaserAim.step(turn: turn, gravity: (g.x, g.y, g.z), span: span, aspect: Self.aspect)
+        move(dx: step.dx, dy: step.dy, at: m.timestamp)
     }
     #endif
 
-    private func move(dx: Double, dy: Double) {
+    private func move(dx: Double, dy: Double, at t: TimeInterval) {
         // Clamp every step, so backing off an edge moves the dot at once.
         raw.x = min(1, max(0, raw.x + dx))
         raw.y = min(1, max(0, raw.y + dy))
-        // Light smoothing against hand tremor (a finger on glass needs none).
-        let k = usingMotion ? 0.55 : 1
-        position.x += (raw.x - position.x) * k
-        position.y += (raw.y - position.y) * k
-        emit(force: false)
+        // Steadied against hand tremor; a finger on glass needs none.
+        position = usingMotion ? smoother.update(x: raw.x, y: raw.y, at: t) : raw
+        poseAt = t
     }
 
-    private func emit(force: Bool) {
-        let now = Date.timeIntervalSinceReferenceDate
-        if !force, let last = lastSent {
-            let moved = abs(last.point.x - position.x) + abs(last.point.y - position.y) > 0.0005
-            guard now - last.at >= (moved ? Self.sendInterval : Self.keepAlive) else { return }
-        }
-        lastSent = (now, position)
-        send?(LaserPoint(x: position.x, y: position.y))
+    private func stamp(_ p: inout LaserPoint, at now: TimeInterval) {
+        // The pose's own time when it's new; otherwise now (the dot is still there). Always forward.
+        let t = max(poseAt > lastStampAt ? poseAt : now, lastStampAt + 0.001)
+        lastStampAt = t
+        p.stamp = PointerClock.stamp(t)
+        p.seq = seq
+        seq &+= 1
+    }
+
+    private func emit(at now: TimeInterval) {
+        guard pointing else { return }
+        var p = LaserPoint(x: position.x, y: position.y)
+        stamp(&p, at: now)
+        sent += 1
+        deliver?(p)
     }
 }

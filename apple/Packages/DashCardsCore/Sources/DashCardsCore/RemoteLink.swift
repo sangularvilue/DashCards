@@ -137,40 +137,61 @@ public enum RemoteControl: UInt8, Sendable {
 }
 
 /// Where the phone's laser pointer is on the projector: 0…1 across (left → right) and
-/// down (top → bottom) the whole projector picture. 5 bytes: [on][x: 2 bytes][y: 2 bytes].
+/// down (top → bottom) the whole projector picture.
+///
+/// [flags][x: 2 bytes][y: 2 bytes], then, from phones that time their updates (flag 2),
+/// [phone clock: ms, 2 bytes][sequence: 1 byte]. Flags: 1 = on, 2 = timed. Hosts from before the
+/// timing read bit 1 and the first 5 bytes only, so they see the same dot as before.
 public struct LaserPoint: Equatable, Sendable {
     public var x: Double
     public var y: Double
     public var on: Bool
+    /// When the phone had the dot here (PointerClock.stamp), and the update's place in line.
+    /// nil from phones that don't time their updates.
+    public var stamp: UInt16?
+    public var seq: UInt8?
 
-    public init(x: Double, y: Double, on: Bool = true) {
+    public init(x: Double, y: Double, on: Bool = true, stamp: UInt16? = nil, seq: UInt8? = nil) {
         self.x = min(1, max(0, x.isFinite ? x : 0.5))
         self.y = min(1, max(0, y.isFinite ? y : 0.5))
         self.on = on
+        if let stamp, let seq {
+            self.stamp = stamp
+            self.seq = seq
+        }
     }
+
+    /// Bytes after the message type: 5, or 8 when timed.
+    public static let timedLength = 8
 
     /// The pointer let go (where it was doesn't matter).
     public static func off(at x: Double = 0.5, _ y: Double = 0.5) -> LaserPoint { LaserPoint(x: x, y: y, on: false) }
 
     /// The same point after a trip over the link (16 bits a side), for comparing.
     public var quantized: LaserPoint {
-        LaserPoint(x: Double(Self.q(x)) / 65535, y: Double(Self.q(y)) / 65535, on: on)
+        LaserPoint(x: Double(Self.q(x)) / 65535, y: Double(Self.q(y)) / 65535, on: on, stamp: stamp, seq: seq)
     }
 
     private static func q(_ v: Double) -> UInt16 { UInt16((min(1, max(0, v)) * 65535).rounded()) }
 
     func encoded() -> [UInt8] {
         let qx = Self.q(x), qy = Self.q(y)
-        return [on ? 1 : 0, UInt8(qx >> 8), UInt8(qx & 0xFF), UInt8(qy >> 8), UInt8(qy & 0xFF)]
+        var b: [UInt8] = [(on ? 1 : 0) | (stamp != nil ? 2 : 0), UInt8(qx >> 8), UInt8(qx & 0xFF), UInt8(qy >> 8), UInt8(qy & 0xFF)]
+        if let stamp, let seq { b += [UInt8(stamp >> 8), UInt8(stamp & 0xFF), seq] }
+        return b
     }
 
-    /// Reads the first 5 bytes; anything after them is for a later version.
+    /// Reads the first 5 bytes, and the timing after them when flagged; anything after that is for a later version.
     init?<B: Collection>(_ bytes: B) where B.Element == UInt8 {
         let b = Array(bytes)
         guard b.count >= 5 else { return nil }
         on = b[0] & 1 != 0
         x = Double(UInt16(b[1]) << 8 | UInt16(b[2])) / 65535
         y = Double(UInt16(b[3]) << 8 | UInt16(b[4])) / 65535
+        if b[0] & 2 != 0, b.count >= Self.timedLength {
+            stamp = UInt16(b[5]) << 8 | UInt16(b[6])
+            seq = b[7]
+        }
     }
 }
 

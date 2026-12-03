@@ -20,6 +20,7 @@ struct BeCameraView: View {
     /// The camera picture is hidden (the camera keeps reading); remembered.
     @AppStorage("companion.hideCamera") private var cameraHidden = false
     @AppStorage("companion.pointerSensitivity") private var sensitivity = LaserPointerDriver.Sensitivity.normal.rawValue
+    @AppStorage(AppSettings.Key.pointerSteadiness) private var steadiness = PointerSteadiness.normal.rawValue
     /// Move the dot by dragging on the Laser button instead of moving the phone.
     @AppStorage("companion.pointerByTouch") private var pointerByTouch = false
     @State private var pointer = LaserPointerDriver()
@@ -77,6 +78,7 @@ struct BeCameraView: View {
         }
         .onChange(of: client.status.inSession) { _, now in if now { pointer.recenter() } }
         .onChange(of: sensitivity, initial: true) { _, s in pointer.sensitivity = .init(rawValue: s) ?? .normal }
+        .onChange(of: steadiness, initial: true) { _, s in pointer.steadiness = .init(rawValue: s) ?? .normal }
         // Dim while the camera is hidden; back to full brightness when it shows, or when leaving.
         .onChange(of: cameraHidden && connected, initial: true) { _, dim in setDimmed(dim && scenePhase == .active) }
         .onChange(of: scenePhase) { _, phase in setDimmed(phase == .active && cameraHidden && connected) }
@@ -116,6 +118,9 @@ struct BeCameraView: View {
             Section("Laser pointer") {
                 Picker("Pointer speed", selection: $sensitivity) {
                     ForEach(LaserPointerDriver.Sensitivity.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                Picker("Steadiness", selection: $steadiness) {
+                    ForEach(PointerSteadiness.allCases) { Text($0.title).tag($0.rawValue) }
                 }
                 if pointer.motionAvailable {
                     Toggle("Point by dragging instead", isOn: $pointerByTouch)

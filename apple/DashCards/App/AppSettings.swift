@@ -23,6 +23,7 @@ final class AppSettings {
         static let runShowWaiting = "run.showWaiting", runMode = "run.mode", runTheme = "run.theme"
         // Companion phone.
         static let cameraHidden = "companion.hideCamera", pointerSpeed = "companion.pointerSensitivity"
+        static let pointerSteadiness = "companion.pointerSteadiness"
         static let pointerByTouch = "companion.pointerByTouch", haptics = "companion.haptics", dimWhenHidden = "companion.dimWhenHidden"
         // Camera and printing.
         static let camera = "camera.preferredId", cardSize = "cards.printSize"

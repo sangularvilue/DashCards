@@ -72,8 +72,11 @@ final class RemoteCameraHost: NSObject {
         super.init()
         save()
         sync.onReadyToSend = { [weak self] in self?.pump() }
-        sync.mayRun = { [weak self] in !(self?.status.active ?? false) }
+        // Syncing waits while a question is open, and while the phone's laser dot shows (its
+        // writes would share the link's time with the pointer's updates).
+        sync.mayRun = { [weak self] in !(self?.status.active ?? false) && !ProjectorOverlayFeed.shared.laserLive }
         ProjectorOverlayFeed.shared.onBlankChanged = { [weak self] in self?.sendStatus() }
+        ProjectorOverlayFeed.shared.onLaserGone = { [weak self] in self?.pump() }
     }
 
     func attach(_ store: LibraryStore) { sync.attach(store) }

@@ -41,10 +41,19 @@ final class RemoteCameraClient: NSObject {
     @ObservationIgnored private var out = OutQueue()
     @ObservationIgnored private var joiner = PacketJoiner()
     /// The newest laser pointer update not yet sent. One slot: a newer one replaces it, so pointer
-    /// updates never queue up behind each other (or ahead of card reads).
+    /// updates never queue up behind each other. It goes straight to the link as one packet,
+    /// between whole messages, ahead of everything else.
     @ObservationIgnored private var pendingPointer: Data?
-    /// The teacher is holding the pointer: syncing waits, so the dot keeps up.
+    /// The teacher is holding the pointer: syncing waits and card frames thin out, so the dot keeps up.
     @ObservationIgnored private var pointing = false
+    /// Low connection latency asked for (while pointing, and a little after).
+    @ObservationIgnored private var lowLatency = false
+    @ObservationIgnored private var latencyRestore: Task<Void, Never>?
+    /// Card frames while pointing: the last one sent, and when (only changes go at once).
+    @ObservationIgnored private var lastFrameReads = Set<Int>()
+    @ObservationIgnored private var lastFrameAt: TimeInterval = 0
+    /// For the log on release: how the pointer's trip to the link went.
+    @ObservationIgnored private var pointerStats = PointerSendStats()
     private static let codeKey = "remote.hostCode"
 
     override init() {
@@ -95,8 +104,15 @@ final class RemoteCameraClient: NSObject {
     }
 
     /// One frame's reads. Dropped if anything else is waiting to go: the next frame is a few tens of ms away.
+    /// While the laser is held, only frames with a new read (a card, or a changed answer) go at once;
+    /// repeats go a few times a second (often enough for the answer tracker's steadiness checks).
     func send(_ reads: [(card: Int, answer: Int)], fps: Double) {
         guard state == .connected, out.isEmpty else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let keys = Set(reads.map { $0.card * 4 + $0.answer })
+        if pointing, keys.isSubset(of: lastFrameReads), now - lastFrameAt < (status.active ? 0.2 : 0.35) { return }
+        lastFrameReads = keys
+        lastFrameAt = now
         let msg = CameraMessage.frame(reads: reads.prefix(80).map { CardRead(card: $0.card, answer: $0.answer) }, fps: Int(fps.rounded()))
         enqueue(msg.encoded())
     }
@@ -111,9 +127,34 @@ final class RemoteCameraClient: NSObject {
     /// in a single slot, replacing any older update, and goes ahead of sync chunks.
     func sendPointer(_ p: LaserPoint) {
         guard state == .connected, status.companion?.features.contains(.pointer) == true else { return }
-        pointing = p.on
+        if p.on != pointing {
+            pointing = p.on
+            setLowLatency(p.on)
+            if p.on { pointerStats = PointerSendStats() } else { pointerStats.log() }
+        }
+        if pendingPointer != nil { pointerStats.replaced += 1 }
+        pointerStats.heard(p)
         pendingPointer = CameraMessage.pointer(p).encoded()
         pump() // after a release, syncing may go on again here too
+    }
+
+    /// While pointing, ask the Mac or iPad for the shortest connection interval, so updates go
+    /// every few ms rather than in bunches; back to medium a few seconds after the release.
+    private func setLowLatency(_ on: Bool) {
+        latencyRestore?.cancel()
+        guard let manager, let host else { return }
+        if on {
+            guard !lowLatency else { return }
+            manager.setDesiredConnectionLatency(.low, for: host)
+            lowLatency = true
+        } else if lowLatency {
+            latencyRestore = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, !Task.isCancelled, !self.pointing, self.lowLatency, let m = self.manager, let h = self.host else { return }
+                m.setDesiredConnectionLatency(.medium, for: h)
+                self.lowLatency = false
+            }
+        }
     }
 
     private func enqueue(_ plain: Data) {
@@ -122,18 +163,29 @@ final class RemoteCameraClient: NSObject {
         pump()
     }
 
-    /// Send queued packets until the link is full; then sync chunks if there's room.
+    /// Send the pointer first (between whole messages), then queued packets until the link is
+    /// full; then sync chunks if there's room. When the link is full, the newest pointer update
+    /// waits in its slot and goes first when `peripheralManagerIsReady` says there's room again.
     private func pump() {
         guard let manager, let toHost, let host, let code else { return }
         while true {
-            if out.isEmpty {
-                if let p = pendingPointer, state == .connected {
+            if let p = pendingPointer, state == .connected, !out.midMessage {
+                let packets = Packets.split(code.seal(p), maxLength: host.maximumUpdateValueLength)
+                if packets.count == 1 {
+                    guard manager.updateValue(packets[0], for: toHost, onSubscribedCentrals: [host]) else {
+                        pointerStats.linkFull += 1
+                        return
+                    }
                     pendingPointer = nil
-                    out.add(code.seal(p), maxLength: host.maximumUpdateValueLength)
-                } else {
-                    guard state == .connected, let chunk = sync.nextChunk() else { return }
-                    out.add(code.seal(chunk), maxLength: host.maximumUpdateValueLength)
+                    continue
                 }
+                // A link that never agreed on a bigger packet size: the message goes in pieces, in line.
+                pendingPointer = nil
+                out.add(code.seal(p), maxLength: host.maximumUpdateValueLength)
+            }
+            if out.isEmpty {
+                guard state == .connected, let chunk = sync.nextChunk() else { return }
+                out.add(code.seal(chunk), maxLength: host.maximumUpdateValueLength)
             }
             guard let packet = out.first else { return }
             guard manager.updateValue(packet, for: toHost, onSubscribedCentrals: [host]) else { return } // resumes in peripheralManagerIsReady
@@ -160,6 +212,8 @@ final class RemoteCameraClient: NSObject {
         out.clear()
         pendingPointer = nil
         pointing = false
+        lowLatency = false
+        latencyRestore?.cancel()
         joiner.reset()
         status = HostStatus()
         onStatus?(status)
@@ -268,5 +322,36 @@ extension RemoteCameraClient: CBPeripheralManagerDelegate {
         }
         if wasActive && !s.active { pump() } // syncing waits while a question is open
         onStatus?(s)
+    }
+}
+
+/// How the pointer's updates went from the motion engine to the link during one press, for the
+/// log ("laser: ..."), so a stall can be told apart from a slow main thread or a full link.
+struct PointerSendStats {
+    var count = 0
+    /// Updates replaced in the slot before they could go (the link was full).
+    var replaced = 0
+    /// Times the link said it was full.
+    var linkFull = 0
+    /// From the pose being taken to reaching the link code (ms): mostly the main thread's delay.
+    var worstHop = 0
+    var totalHop = 0
+    var longestGap = 0.0
+    var lastAt: TimeInterval?
+
+    mutating func heard(_ p: LaserPoint) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let l = lastAt { longestGap = max(longestGap, now - l) }
+        lastAt = now
+        count += 1
+        guard let stamp = p.stamp else { return }
+        let hop = Int(PointerClock.stamp(now) &- stamp)
+        worstHop = max(worstHop, hop)
+        totalHop += hop
+    }
+
+    func log() {
+        guard count > 0 else { return }
+        linkLog.info("laser: link took \(count, privacy: .public) updates; replaced in the slot \(replaced, privacy: .public), link full \(linkFull, privacy: .public)×, main-thread hop avg \(totalHop / count, privacy: .public) ms / worst \(worstHop, privacy: .public) ms, longest gap \(Int(longestGap * 1000), privacy: .public) ms")
     }
 }

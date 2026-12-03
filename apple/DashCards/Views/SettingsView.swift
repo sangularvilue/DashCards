@@ -282,6 +282,7 @@ private struct PresentationSettings: View {
 private struct CompanionSettings: View {
     @AppStorage(AppSettings.Key.cameraHidden) private var cameraHidden = false
     @AppStorage(AppSettings.Key.pointerSpeed) private var speed = LaserPointerDriver.Sensitivity.normal.rawValue
+    @AppStorage(AppSettings.Key.pointerSteadiness) private var steadiness = PointerSteadiness.normal.rawValue
     @AppStorage(AppSettings.Key.pointerByTouch) private var byTouch = false
     @AppStorage(AppSettings.Key.haptics) private var haptics = true
     @AppStorage(AppSettings.Key.dimWhenHidden) private var dim = true
@@ -299,12 +300,15 @@ private struct CompanionSettings: View {
             Picker("Laser pointer speed", selection: $speed) {
                 ForEach(LaserPointerDriver.Sensitivity.allCases) { Text($0.title).tag($0.rawValue) }
             }
+            Picker("Laser pointer steadiness", selection: $steadiness) {
+                ForEach(PointerSteadiness.allCases) { Text($0.title).tag($0.rawValue) }
+            }
             Toggle("Point by dragging a finger", isOn: $byTouch)
             Toggle("A tap you can feel for each card", isOn: $haptics)
         } header: {
             Text("Clicker and pointer")
         } footer: {
-            Text("Gentle needs a bigger turn of the phone to cross the screen; Quick a smaller one. Dragging works when moving the phone doesn't suit.")
+            Text("Gentle needs a bigger turn of the phone to cross the screen; Quick a smaller one. High steadiness smooths out a shaky hand more; Low follows small moves most closely. Dragging works when moving the phone doesn't suit.")
         }
     }
 }

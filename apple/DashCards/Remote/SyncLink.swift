@@ -194,9 +194,18 @@ final class SyncLink {
 /// queued at once so their packets stay together.
 struct OutQueue {
     private(set) var packets: [Data] = []
+    /// Part of a message has gone and the rest hasn't: nothing else may go in between.
+    private(set) var midMessage = false
     var isEmpty: Bool { packets.isEmpty }
     mutating func add(_ sealed: Data, maxLength: Int) { packets += Packets.split(sealed, maxLength: maxLength) }
-    mutating func pop() { packets.removeFirst() }
+    mutating func pop() {
+        // A packet whose first byte has 0x80 set has more of its message after it.
+        midMessage = (packets.first?.first ?? 0) & 0x80 != 0
+        packets.removeFirst()
+    }
     var first: Data? { packets.first }
-    mutating func clear() { packets = [] }
+    mutating func clear() {
+        packets = []
+        midMessage = false
+    }
 }
