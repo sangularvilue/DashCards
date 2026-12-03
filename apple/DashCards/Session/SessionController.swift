@@ -125,13 +125,15 @@ final class SessionController {
     var isLast: Bool { index >= total - 1 }
 
     /// The question's options in the order they're shown (indices into `question.options`).
-    /// Shuffled per showing when the teacher turns on Shuffle answers; true/false keeps True up and False down.
+    /// Shuffled per showing when the teacher turns on Shuffle answers (`AnswerShuffle`): true/false keeps
+    /// True up and False down, "None of the above" and the like keep their place, and answers that name
+    /// other answers by letter ("A and B") keep the whole question in order.
     private(set) var displayOrder: [Int] = []
 
     private func shuffleOrder() {
         guard let q = question else { displayOrder = []; return }
-        let order = Array(q.options.indices)
-        displayOrder = config.shuffleAnswers && q.options.count > 2 ? order.shuffled() : order
+        var g = SystemRandomNumberGenerator()
+        displayOrder = config.shuffleAnswers ? AnswerShuffle.order(options: q.options, using: &g) : Array(q.options.indices)
     }
 
     /// The letter an option has right now (it moves when answers are shuffled).

@@ -548,6 +548,7 @@ private struct NextUpPanel: View {
                                 Text(q.text).font(.system(size: 13, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                                 Text(q.options.indices.map { k in "\(q.letter(k)) \(q.options[k])" + (q.correct == k ? " ✓" : "") }.joined(separator: " · "))
                                     .font(.system(size: 12)).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
+                                ShuffleNote(options: q.options)
                             }
                             .padding(.horizontal, 12).padding(.vertical, 10)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -575,6 +576,8 @@ private struct NextUpPanel: View {
                     optionRow("Shuffle answers (new letters each time)") {
                         Toggle("Shuffle answers (new letters each time)", isOn: $shuffleAnswers)
                     }
+                    ShuffleSummary(questions: set?.questions ?? [], on: shuffleAnswers)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     optionRow("Game scores on the projector") {
                         Toggle("Game scores on the projector", isOn: $game)
                     }

@@ -230,13 +230,17 @@ private struct QuizSettings: View {
         } footer: {
             Text("A quick check still reveals the answer, but it isn't in game scores or anyone's percentage. Each question can change it.")
         }
-        Section("Running a quiz") {
+        Section {
             Picker("Countdown", selection: teaching(\.timerSec)) {
                 Text("Off (I'll lock answers)").tag(0)
                 ForEach(countdownChoices, id: \.self) { Text("\($0) seconds").tag($0) }
             }
             Toggle("Shuffle answers (new letters each time)", isOn: teaching(\.shuffleAnswers))
             Toggle("Show who hasn't answered on the projector", isOn: teaching(\.showWaiting))
+        } header: {
+            Text("Running a quiz")
+        } footer: {
+            Text("When answers are shuffled, ones like “None of the above”, “Both” or “I don't know” keep their place, and a question whose answers name others by letter (“A and B”) keeps its order. True or false is never shuffled.")
         }
         Section {
             Toggle("Game mode (scores on the projector)", isOn: teaching(\.game))
