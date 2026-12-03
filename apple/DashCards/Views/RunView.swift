@@ -202,7 +202,7 @@ struct SessionSetupView: View {
                 }
             }
 
-            options(cls: cls)
+            options(cls: cls, set: set)
 
             VStack(spacing: 8) {
                 Button {
@@ -231,7 +231,7 @@ struct SessionSetupView: View {
     }
 
     /// The options, folded under one line that says what's set.
-    private func options(cls: ClassGroup?) -> some View {
+    private func options(cls: ClassGroup?, set: QuestionSet?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(.snappy) { showOptions.toggle() } } label: {
                 HStack(spacing: 10) {
@@ -272,6 +272,7 @@ struct SessionSetupView: View {
                     Toggle("Show who hasn't answered on the projector", isOn: $showWaiting).frame(minHeight: Theme.touch)
                     RowDivider()
                     Toggle("Shuffle answers (new letters each time)", isOn: $shuffleAnswers).frame(minHeight: Theme.touch)
+                    ShuffleSummary(questions: set?.questions ?? [], on: shuffleAnswers, size: 13).padding(.bottom, 8)
                     RowDivider()
                     Toggle("Game mode (scores on the projector)", isOn: $game).frame(minHeight: Theme.touch)
                     RowDivider()

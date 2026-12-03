@@ -837,7 +837,8 @@ struct PresentLessonSheet: View {
         let lesson = lib.lesson(lessonId)
         let classes = lesson.map { lib.classes(in: $0.courseId) } ?? []
         let cls = classes.first { $0.id.uuidString == classId } ?? classes.first
-        let questions = lesson.map { LessonPlan(lesson: $0, library: lib).questions.count } ?? 0
+        let planned = lesson.map { LessonPlan(lesson: $0, library: lib).questions } ?? []
+        let questions = planned.count
         NavigationStack {
             Form {
                 Section {
@@ -865,6 +866,7 @@ struct PresentLessonSheet: View {
                         ForEach([10, 15, 20, 30, 45, 60, 90], id: \.self) { Text("\($0) seconds").tag($0) }
                     }
                     Toggle("Shuffle answers (new letters each time)", isOn: $shuffleAnswers)
+                    ShuffleSummary(questions: planned, on: shuffleAnswers)
                     Toggle("Show who hasn't answered on the projector", isOn: $showWaiting)
                     Picker("Camera", selection: $mode) {
                         Text("Hold and sweep").tag(ScanMode.sweep.rawValue)

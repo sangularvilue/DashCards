@@ -33,6 +33,7 @@ struct QuestionSetEditor: View {
                                     Text(([q.correct == nil ? "opinion" : q.isUngradedCheck ? "doesn't count" : nil] + q.tags.map(Optional.some)).compactMap { $0 }.joined(separator: " · "))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
+                                ShuffleNote(options: q.options)
                             }
                             .contentShape(Rectangle())
                         }
@@ -125,6 +126,7 @@ struct QuestionEditor: View {
                         if question.isUngradedCheck {
                             Text("A quick check: the right answer is still revealed, but it isn't counted in game scores, team scores or anyone's percentage.")
                         }
+                        ShuffleNote(options: question.options)
                         if twoOnly {
                             Text("With two answers, students hold A or C up (top or bottom edge), so the card stands the same way for both and neighbours can't tell which was chosen.")
                         }

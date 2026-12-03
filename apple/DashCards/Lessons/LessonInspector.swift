@@ -15,6 +15,7 @@ struct LessonInspector: View {
     /// Select an item in the timeline (after breaking up a quiz, its first question).
     var onSelect: (UUID) -> Void = { _ in }
     @State private var sent: String?
+    @AppStorage("run.shuffle") private var shuffleAnswers = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -137,6 +138,7 @@ struct LessonInspector: View {
                         .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            ShuffleNote(options: q.options)
             VStack(alignment: .leading, spacing: 6) {
                 SectionLabel("Picture")
                 QuestionImageEditor(image: Binding(get: { q.image }, set: { img in
@@ -248,6 +250,7 @@ struct LessonInspector: View {
                       : "\(counted) of \(set.questions.count) count toward scores; the rest are opinion questions or quick checks.",
                       systemImage: "checkmark.circle")
                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
+                ShuffleSummary(questions: set.questions, on: shuffleAnswers)
                 Button("Edit quiz…") { onEditQuiz(setId) }.buttonStyle(SecondaryButtonStyle())
                 Text("Changes to the quiz show up everywhere it's used.")
                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint).fixedSize(horizontal: false, vertical: true)
