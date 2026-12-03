@@ -100,7 +100,16 @@ struct LiveSessionView: View {
                 Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.textFaint).lineLimit(1)
             }
             Spacer(minLength: 12)
-            questionPills
+            // The question pills scroll sideways rather than squeeze (one line each, never wrapped).
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    questionPills.padding(.vertical, 2)
+                }
+                .frame(minWidth: 120)
+                .onAppear { proxy.scrollTo(controller.index, anchor: .center) }
+                .onChange(of: controller.index) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
+            }
+            .layoutPriority(-1)
             Spacer(minLength: 12)
             if wide { ProjectorStatus(compact: true).fixedSize() }
             PhoneCameraMenu()
@@ -162,6 +171,7 @@ struct LiveSessionView: View {
                             .background(Capsule().fill(Theme.accent))
                     } else if done {
                         Text("\(i + 1)\(rightSummary(asked[i]))").foregroundStyle(Theme.right)
+                            .help("Question \(i + 1): how many got it right")
                             .padding(.horizontal, 10).padding(.vertical, 4)
                             .background(Capsule().fill(Theme.right.opacity(0.12)))
                     } else {
@@ -171,6 +181,8 @@ struct LiveSessionView: View {
                     }
                 }
                 .font(.system(size: 12).monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
                 .id(i)
             }
         }
@@ -180,7 +192,7 @@ struct LiveSessionView: View {
 
     private func rightSummary(_ a: AskedQuestion) -> String {
         guard let key = a.question.correct else { return "" }
-        return " · \(a.responses.filter { $0.answer == key }.count)/\(a.rosterIds.count) right"
+        return " · \(a.responses.filter { $0.answer == key }.count)/\(a.rosterIds.count)"
     }
 
     private var phaseLabel: String {
