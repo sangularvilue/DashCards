@@ -462,17 +462,12 @@ struct ProjectorHint: View {
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
-    @State private var display = ExternalDisplay.shared
 
     var body: some View {
         #if os(macOS)
         ProjectorStatus()
         #else
-        if display.connected {
-            Label("TV or projector connected. It shows the class view; your controls stay here.", systemImage: "tv")
-        } else {
-            Label("To show questions on a TV, turn on Screen Mirroring in Control Center (or plug in an HDMI adapter). DashCards shows the class view there and keeps your controls here.", systemImage: "tv.slash")
-        }
+        ExternalDisplayHelp()
         #endif
     }
 }

@@ -72,10 +72,12 @@ targets:
           - CFBundleURLName: xyz.grannis.dashcards.pair
             CFBundleURLSchemes: [dashcards]
         # A TV or projector (AirPlay Screen Mirroring, HDMI) shows the class view only if the app
-        # puts its own window in the external-display scene; without a scene manifest iOS mirrors.
-        # One teacher window: external-display scenes don't count as multiple scenes.
+        # puts its own window in the external-display scene; otherwise iOS mirrors. iOS 17-26 offer
+        # that scene through this manifest; iOS 27 only after the app registers a scene accessory
+        # (ProjectorScreens in DashCardsApp.swift). Multiple scenes: on an iPad whose TV is a second
+        # screen (Stage Manager, windowed apps) the class view is a window of its own to move there.
         UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
+          UIApplicationSupportsMultipleScenes: true
           UISceneConfigurations:
             UIWindowSceneSessionRoleExternalDisplayNonInteractive:
               - UISceneConfigurationName: Projector
