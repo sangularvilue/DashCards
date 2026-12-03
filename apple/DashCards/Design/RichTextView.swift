@@ -8,7 +8,8 @@ extension Text {
     ///
     /// `weight` is the text's own weight. Bold words go well past it; when it's already heavy
     /// (a bold heading), the plain words drop to regular so the bold ones still stand out.
-    init(rich s: String, weight: Font.Weight? = nil) {
+    init(rich raw: String, weight: Font.Weight? = nil) {
+        let s = RichText.curlyQuotes(raw)
         guard RichText.mayHaveMarkup(s) else {
             self = weight.map { Text(verbatim: s).fontWeight($0) } ?? Text(verbatim: s)
             return

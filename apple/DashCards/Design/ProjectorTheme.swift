@@ -97,7 +97,8 @@ struct ProjectorTheme: Equatable {
     /// Each run gets its own font, so emphasis shows even in faces without heavier weights or an
     /// italic: Space Grotesk stops at Bold and Chalkboard at Bold, so there the plain words step
     /// down a little instead, and italics come from the system face at the same weight.
-    private static func rich(_ s: String, font f: ThemeFont, size: CGFloat, atLeast: Font.Weight?) -> Text {
+    private static func rich(_ raw: String, font f: ThemeFont, size: CGFloat, atLeast: Font.Weight?) -> Text {
+        let s = RichText.curlyQuotes(raw)
         guard RichText.mayHaveMarkup(s) else { return Text(verbatim: s).font(font(f, size: size, atLeast: atLeast)) }
         let runs = RichText.runs(s)
         let w = heavier(f.weight, atLeast)

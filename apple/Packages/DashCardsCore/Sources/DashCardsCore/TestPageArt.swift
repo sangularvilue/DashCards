@@ -295,7 +295,8 @@ public enum TestPageArt {
     }
 
     /// Text with any **bold**/*italic* markers turned into the font's bold and italic faces.
-    static func styled(_ s: String, font: CTFont, color: CGColor) -> NSAttributedString {
+    static func styled(_ raw: String, font: CTFont, color: CGColor) -> NSAttributedString {
+        let s = RichText.curlyQuotes(raw)
         func attrs(_ f: CTFont) -> [NSAttributedString.Key: Any] {
             [NSAttributedString.Key(kCTFontAttributeName as String): f,
              NSAttributedString.Key(kCTForegroundColorAttributeName as String): color]

@@ -557,7 +557,8 @@ public struct TestLayout: Sendable {
     /// A width estimate for the system font (SF Pro), within a few percent of the real thing.
     public static let estimateWidth: Measure = { text, size, bold in
         var w: CGFloat = 0
-        for ch in text {
+        // Measures what prints: straight quotes print curly.
+        for ch in RichText.curlyQuotes(text) {
             let c: CGFloat
             switch ch {
             case "i", "j", "l", ".", ",", ":", ";", "'", "!", "|", "I", "`", "\u{2019}": c = 0.30
@@ -594,7 +595,7 @@ public struct TestLayout: Sendable {
     public static let estimateDyslexicWidth: Measure = { text, size, bold in
         let table = bold ? dyslexicBoldAdvance : dyslexicAdvance
         var w: CGFloat = 0
-        for ch in text {
+        for ch in RichText.curlyQuotes(text) {
             if let a = ch.asciiValue, a >= 32, a < 127 {
                 w += CGFloat(table[Int(a) - 32])
             } else {

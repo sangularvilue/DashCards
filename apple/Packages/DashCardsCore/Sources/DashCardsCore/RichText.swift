@@ -70,6 +70,25 @@ public enum RichText {
         return out
     }
 
+    /// Typographer's quotes for showing text: "dog" becomes “dog” and it's becomes it’s. Display
+    /// faces like Space Grotesk draw the straight marks slanted, so they'd all look like closing quotes.
+    public static func curlyQuotes(_ s: String) -> String {
+        guard s.contains(where: { $0 == "\"" || $0 == "'" }) else { return s }
+        var out = ""
+        var prev: Character? = nil
+        for ch in s {
+            if ch == "\"" || ch == "'" {
+                // Opening after the start, a space, an opening bracket, a dash or another opening quote.
+                let opens = prev.map { $0.isWhitespace || "([{“‘—–-/*".contains($0) } ?? true
+                if ch == "\"" { out.append(opens ? "“" : "”") } else { out.append(opens ? "‘" : "’") }
+            } else {
+                out.append(ch)
+            }
+            prev = out.last
+        }
+        return out
+    }
+
     // MARK: Parsing
 
     private static func escape(_ s: String) -> String {

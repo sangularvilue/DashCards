@@ -73,3 +73,12 @@ final class RichTextLayoutTests: XCTestCase {
         XCTAssertEqual(TestLayout.wrap(t, width: 100, size: 11, bold: false, measure: TestLayout.estimate(for: .standard)).joined(separator: " "), t)
     }
 }
+
+final class CurlyQuoteTests: XCTestCase {
+    func testQuotes() {
+        XCTAssertEqual(RichText.curlyQuotes("A student defines \"dog\" as \"an animal.\" What"), "A student defines “dog” as “an animal.” What")
+        XCTAssertEqual(RichText.curlyQuotes("it's the 'genus' (\"kind\")"), "it’s the ‘genus’ (“kind”)")
+        XCTAssertEqual(RichText.curlyQuotes("\"Start\" and **\"bold\"**"), "“Start” and **“bold”**")
+        XCTAssertEqual(RichText.curlyQuotes("no quotes"), "no quotes")
+    }
+}
