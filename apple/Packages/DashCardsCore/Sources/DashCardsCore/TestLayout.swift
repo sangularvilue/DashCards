@@ -519,7 +519,7 @@ public struct TestLayout: Sendable {
             let labels = TestLayout.labels(for: item)
             let texts = item.kind == .trueFalse ? ["True", "False"] : item.options
             let gapAfterBubble = 7 * r / 8
-            let widths = texts.map { measure($0, m.optionSize, false) }
+            let widths = texts.map { TestLayout.measureRich($0, size: m.optionSize, measure: measure) }
             let rowWidth = widths.reduce(0) { $0 + 2 * r + gapAfterBubble + $1 } + m.optionGap * CGFloat(max(0, texts.count - 1))
             var bubbles = [Bubble](), lines = [Line]()
             if rowWidth <= textWidth {
@@ -539,7 +539,7 @@ public struct TestLayout: Sendable {
                 bubbles.append(Bubble(option: i, label: labels[i], center: CGPoint(x: textX + r, y: y + r + 1), radius: r))
                 for (j, l) in wrapped.enumerated() {
                     lines.append(Line(text: l, origin: CGPoint(x: textX + 2 * r + gapAfterBubble, y: y + r + 1 - m.lineHeight / 2 + CGFloat(j) * m.lineHeight),
-                                      size: m.optionSize, style: .option, width: measure(l, m.optionSize, false)))
+                                      size: m.optionSize, style: .option, width: TestLayout.measureRich(l, size: m.optionSize, measure: measure)))
                 }
                 y += max(2 * r + 2, CGFloat(wrapped.count) * m.lineHeight + 2) + m.optionRowGap
             }
@@ -610,8 +610,16 @@ public struct TestLayout: Sendable {
         return w / 100 * size * 1.01
     }
 
-    /// Greedy word wrap. Words longer than a line are broken.
+    /// The width of text that may hold **bold**/*italic* markers, measured without them.
+    public static func measureRich(_ text: String, size: CGFloat, bold: Bool = false, measure: Measure) -> CGFloat {
+        guard RichText.mayHaveMarkup(text) else { return measure(text, size, bold) }
+        return RichText.runs(text).reduce(0) { $0 + measure($1.text, size, bold || $1.bold) * ($1.italic ? 1.02 : 1) }
+    }
+
+    /// Greedy word wrap. Words longer than a line are broken. Text with **bold**/*italic* wraps on
+    /// what's shown, and each line comes back with its own markers, so it draws on its own.
     public static func wrap(_ text: String, width: CGFloat, size: CGFloat, bold: Bool, measure: Measure) -> [String] {
+        if RichText.mayHaveMarkup(text) { return richWrap(text, width: width, size: size, bold: bold, measure: measure) }
         var out = [String]()
         for paragraph in text.components(separatedBy: "\n") {
             var line = ""
@@ -637,7 +645,64 @@ public struct TestLayout: Sendable {
         return out.isEmpty ? [""] : out
     }
 
+    private static func richWrap(_ text: String, width: CGFloat, size: CGFloat, bold: Bool, measure: Measure) -> [String] {
+        typealias Run = RichText.Run
+        func w(_ runs: [Run]) -> CGFloat {
+            runs.reduce(0) { $0 + measure($1.text, size, bold || $1.bold) * ($1.italic ? 1.02 : 1) }
+        }
+        var out = [String]()
+        for paragraph in text.components(separatedBy: "\n") {
+            // Words, each made of styled pieces.
+            var words = [[Run]](), word = [Run]()
+            for run in RichText.runs(paragraph) {
+                var piece = ""
+                for ch in run.text {
+                    if ch == " " {
+                        if !piece.isEmpty { word.append(Run(piece, bold: run.bold, italic: run.italic)); piece = "" }
+                        if !word.isEmpty { words.append(word); word = [] }
+                    } else {
+                        piece.append(ch)
+                    }
+                }
+                if !piece.isEmpty { word.append(Run(piece, bold: run.bold, italic: run.italic)) }
+            }
+            if !word.isEmpty { words.append(word) }
+
+            var line = [Run]()
+            for word in words {
+                let candidate = line.isEmpty ? word : line + [Run(" ")] + word
+                if w(candidate) <= width {
+                    line = candidate
+                    continue
+                }
+                if !line.isEmpty { out.append(RichText.markdown(line)) }
+                // Break a word too long for a line (rare; it keeps the style of its first piece).
+                let first = word[0]
+                var rest = word.map(\.text).joined()
+                func styled(_ s: String) -> [Run] { [Run(s, bold: first.bold, italic: first.italic)] }
+                if w(word) > width {
+                    while w(styled(rest)) > width && rest.count > 1 {
+                        var n = rest.count - 1
+                        while n > 1 && w(styled(String(rest.prefix(n)))) > width { n -= 1 }
+                        out.append(RichText.markdown(styled(String(rest.prefix(n)))))
+                        rest = String(rest.dropFirst(n))
+                    }
+                    line = styled(rest)
+                } else {
+                    line = word
+                }
+            }
+            out.append(RichText.markdown(line))
+        }
+        return out.isEmpty ? [""] : out
+    }
+
     static func truncate(_ text: String, width: CGFloat, size: CGFloat, bold: Bool, measure: Measure) -> String {
+        if RichText.mayHaveMarkup(text) {
+            // Cutting through markers would show them; a cut-short line drops its formatting instead.
+            if measureRich(text, size: size, bold: bold, measure: measure) <= width { return text }
+            return RichText.markdown([RichText.Run(truncate(RichText.plain(text), width: width, size: size, bold: bold, measure: measure))])
+        }
         if measure(text, size, bold) <= width { return text }
         var t = text
         while !t.isEmpty && measure(t + "…", size, bold) > width { t.removeLast() }

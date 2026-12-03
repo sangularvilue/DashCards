@@ -539,7 +539,7 @@ struct TestPreview: View {
         ForEach(Array(test.items.enumerated()), id: \.offset) { i, item in
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .top, spacing: 8) {
-                    Text("\(i + 1). \(item.prompt)").fontWeight(.medium)
+                    (Text("\(i + 1). ") + Text(rich: item.prompt)).fontWeight(.medium)
                     Spacer(minLength: 0)
                     if let img = item.image { QuestionImageThumb(image: img, side: 40) }
                 }
@@ -550,7 +550,7 @@ struct TestPreview: View {
                         HStack(spacing: 8) {
                             LetterTile(letter: item.kind == .trueFalse ? (k == 0 ? "T" : "F") : ["A", "B", "C", "D"][min(k, 3)], size: 20,
                                        fill: k == item.correct ? Theme.right : Theme.ink)
-                            Text(o).font(.callout)
+                            Text(rich: o).font(.callout)
                         }
                     }
                 } else if let key = item.acceptedAnswers.first ?? item.modelAnswer {

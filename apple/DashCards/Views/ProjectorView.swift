@@ -353,7 +353,7 @@ struct ProjectorQuestionBlock: View {
 
     var body: some View {
         let size = h * (st.game && st.phase == .open ? 0.085 : 0.094) * k
-        let text = Text(st.question ?? "")
+        let text = theme.richDisplay(st.question ?? "", size: size)
             .font(theme.display(size)).tracking(theme.tracking(size))
             .fixedSize(horizontal: false, vertical: true)
         let picture = h * 0.012
@@ -432,7 +432,7 @@ struct ProjectorAnswers: View {
                                      fill: right ? theme.right : theme.tile, letterColor: right ? theme.onRight : theme.onTile)
                         .overlay(alignment: .topTrailing) { if right { tick(tile, fill: theme.onRight, mark: theme.right) } }
                 }
-                Text(o).font(theme.body(h * 0.05 * k, weight: card == nil ? .medium : .semibold)).foregroundStyle(ink)
+                theme.richBody(o, size: h * 0.05 * k, weight: card == nil ? .medium : .semibold).foregroundStyle(ink)
                     .lineLimit(2).minimumScaleFactor(0.6)
                 Spacer(minLength: 0)
                 if showCounts { Text("\(st.counts[safe: i] ?? 0)").font(theme.display(h * 0.05)).monospacedDigit().foregroundStyle(ink) }

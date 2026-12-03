@@ -224,7 +224,7 @@ struct LiveSessionView: View {
                     Text("Question \(controller.index + 1) of \(controller.total)" + (q.tags.isEmpty ? "" : " · " + q.tags.joined(separator: ", ")))
                         .foregroundStyle(Theme.textFaint)
                     HStack(alignment: .top, spacing: 16) {
-                        Text(q.text).font(.system(size: 24, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                        Text(rich: q.text).font(.system(size: 24, weight: .bold)).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         // The picture the class sees, small: a reminder, not a second projector.
                         if let img = q.image { QuestionImageThumb(image: img, side: 72) }
@@ -235,7 +235,7 @@ struct LiveSessionView: View {
                             let isKey = q.correct == i
                             HStack(spacing: 12) {
                                 LetterTile(letter: controller.letter(i), fill: revealed && isKey ? Theme.right : Theme.ink)
-                                Text(o).font(.system(size: 14))
+                                Text(rich: o).font(.system(size: 14))
                                 Spacer()
                                 if isKey && !revealed { Text("key").font(.system(size: 12)).foregroundStyle(Theme.textFaint) }
                                 if showResults { Text("\(counts[i])").font(.system(size: 15, weight: .bold).monospacedDigit()) }

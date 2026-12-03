@@ -178,7 +178,7 @@ struct SessionSetupView: View {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text("\(i + 1)").font(Theme.displayScaled(14, relativeTo: .subheadline)).monospacedDigit()
                                     .foregroundStyle(Theme.textFaint).frame(width: 18, alignment: .trailing)
-                                Text(q.text).font(.subheadline).foregroundStyle(Theme.textMuted).lineLimit(2)
+                                Text(rich: q.text).font(.subheadline).foregroundStyle(Theme.textMuted).lineLimit(2)
                             }
                         }
                         if set.questions.count > 3 {
@@ -237,7 +237,7 @@ struct SessionSetupView: View {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Options").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
-                        Text(optionsSummary).font(.footnote).foregroundStyle(Theme.textFaint).lineLimit(2)
+                        Text(rich: optionsSummary).font(.footnote).foregroundStyle(Theme.textFaint).lineLimit(2)
                     }
                     Spacer()
                     Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textFaint)

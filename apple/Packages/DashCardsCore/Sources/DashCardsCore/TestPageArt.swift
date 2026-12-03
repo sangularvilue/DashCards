@@ -291,11 +291,41 @@ public enum TestPageArt {
     }
 
     private static func ctLine(_ s: String, font: CTFont, color: CGColor) -> CTLine {
-        let attrs: [NSAttributedString.Key: Any] = [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
-        ]
-        return CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: attrs))
+        CTLineCreateWithAttributedString(styled(s, font: font, color: color))
+    }
+
+    /// Text with any **bold**/*italic* markers turned into the font's bold and italic faces.
+    static func styled(_ s: String, font: CTFont, color: CGColor) -> NSAttributedString {
+        func attrs(_ f: CTFont) -> [NSAttributedString.Key: Any] {
+            [NSAttributedString.Key(kCTFontAttributeName as String): f,
+             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color]
+        }
+        guard RichText.mayHaveMarkup(s) else { return NSAttributedString(string: s, attributes: attrs(font)) }
+        let out = NSMutableAttributedString()
+        for r in RichText.runs(s) {
+            out.append(NSAttributedString(string: r.text, attributes: attrs(styledFont(font, bold: r.bold, italic: r.italic))))
+        }
+        return out
+    }
+
+    /// The bold/italic face of a font. Fonts without an italic (OpenDyslexic, Space Grotesk) get a slant instead.
+    static func styledFont(_ font: CTFont, bold: Bool, italic: Bool) -> CTFont {
+        guard bold || italic else { return font }
+        var f = font
+        if bold {
+            let name = CTFontCopyPostScriptName(font) as String
+            if name.hasPrefix("OpenDyslexic"), let d = dyslexicFont(CTFontGetSize(font), bold: true) { f = d }
+            else if let b = CTFontCreateCopyWithSymbolicTraits(font, 0, nil, .traitBold, .traitBold) { f = b }
+        }
+        if italic {
+            if let i = CTFontCreateCopyWithSymbolicTraits(f, 0, nil, .traitItalic, .traitItalic) {
+                f = i
+            } else {
+                var slant = CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)
+                f = CTFontCreateCopyWithAttributes(f, CTFontGetSize(f), &slant, nil)
+            }
+        }
+        return f
     }
 
     static func width(_ s: String, font: CTFont) -> CGFloat {

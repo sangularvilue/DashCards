@@ -207,7 +207,7 @@ public enum TestResultsSheet {
         }
 
         func prompt(_ item: TestItem) -> String {
-            let p = item.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            let p = RichText.plain(item.prompt).trimmingCharacters(in: .whitespacesAndNewlines)
             return p.isEmpty ? item.kind.name : p
         }
 
@@ -215,7 +215,7 @@ public enum TestResultsSheet {
             let labels = TestLayout.labels(for: item)
             let letter = labels.indices.contains(i) ? labels[i] : "?"
             if item.kind == .trueFalse { return i == 0 ? "True" : "False" }
-            return item.options.indices.contains(i) ? "\(letter): \(item.options[i])" : letter
+            return item.options.indices.contains(i) ? "\(letter): \(RichText.plain(item.options[i]))" : letter
         }
 
         func pointsText(_ p: Double?, of max: Double) -> String { "\(p.map(formatPoints) ?? "–") / \(formatPoints(max))" }

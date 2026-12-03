@@ -242,11 +242,11 @@ struct AnalysesContent: View {
         return HStack(spacing: 10) {
             QuestionChip(number: s.index + 1)
             VStack(alignment: .leading, spacing: 1) {
-                Text(promptLine(item)).font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
+                Text(rich: promptLine(item)).font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
                 Text(rowCaption(s, item)).font(.system(size: 11)).foregroundStyle(Theme.textFaint).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .help(item.prompt)
+            .help(RichText.plain(item.prompt))
             VStack(alignment: .trailing, spacing: 3) {
                 Text(bar == .right ? percentText(s.difficulty * 100, decimals: 0) : rText(s.discrimination))
                     .font(.system(size: 13, weight: .semibold)).monospacedDigit()
@@ -338,7 +338,7 @@ struct AnalysesContent: View {
         return HStack(spacing: 10) {
             QuestionChip(number: g.item + 1)
             VStack(alignment: .leading, spacing: 1) {
-                Text(promptLine(item)).font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
+                Text(rich: promptLine(item)).font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
                 Text("\(className(g.lowest)) \(percentText(g.lowestMean * 100, decimals: 0)) · \(className(g.highest)) \(percentText(g.highestMean * 100, decimals: 0))")
                     .font(.system(size: 11)).foregroundStyle(Theme.textFaint).monospacedDigit().lineLimit(1)
             }
@@ -408,7 +408,7 @@ struct AnalysesContent: View {
         let warn = s.flags.filter(\.isWarning)
         return tableRow(header: false, cells: [
             AnyView(Text("\(s.index + 1)").fontWeight(.semibold)),
-            AnyView(Text(promptLine(item)).lineLimit(1).help(item.prompt)),
+            AnyView(Text(rich: promptLine(item)).lineLimit(1).help(RichText.plain(item.prompt))),
             narrow ? nil : AnyView(Text(kindShort(item.kind)).foregroundStyle(Theme.textMuted)),
             AnyView(HStack(spacing: 6) {
                 Text(percentText(s.difficulty * 100, decimals: 0)).frame(width: 40, alignment: narrow ? .leading : .trailing)
@@ -1040,7 +1040,7 @@ struct ItemAnalysisDetail: View {
                             HStack(spacing: 8) {
                                 if let opt = o.option {
                                     LetterTile(letter: optionLetter(item, opt), size: 22)
-                                    Text(item.options[safe: opt] ?? "").font(.system(size: 13)).lineLimit(2)
+                                    Text(rich: item.options[safe: opt] ?? "").font(.system(size: 13)).lineLimit(2)
                                 } else {
                                     Text("Blank").font(.system(size: 13)).foregroundStyle(Theme.textMuted)
                                 }

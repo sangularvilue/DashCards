@@ -68,7 +68,7 @@ struct NewQuizSheet: View {
                                     ForEach(Array(q.options.enumerated()), id: \.offset) { k, o in
                                         HStack(spacing: 8) {
                                             LetterTile(letter: q.letter(k), size: 20, fill: k == q.correct ? Theme.right : Theme.ink)
-                                            Text(o).font(.callout)
+                                            Text(rich: o).font(.callout)
                                         }
                                     }
                                 }

@@ -386,7 +386,7 @@ public struct TestAnalysis: Sendable {
             }.joined(separator: "; ")
             lines.append([
                 "\(s.index + 1)", item.kind.name, item.topics.joined(separator: "; "), formatPoints(item.points), "\(students.count)",
-                f(s.difficulty * 100, 1), f(s.discrimination), f(s.upperLower), opts, s.flags.map(\.text).joined(separator: "; "), item.prompt,
+                f(s.difficulty * 100, 1), f(s.discrimination), f(s.upperLower), opts, s.flags.map(\.text).joined(separator: "; "), RichText.plain(item.prompt),
             ].map(q).joined(separator: ","))
         }
         lines.append("")

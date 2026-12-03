@@ -129,12 +129,12 @@ struct CompanionScreen<Preview: View, MenuItems: View>: View {
     private func presenterCard(_ c: CompanionInfo) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if !c.now.isEmpty {
-                Text(c.now).font(.system(size: 17, weight: .semibold)).lineLimit(2)
+                Text(rich: c.now).font(.system(size: 17, weight: .semibold)).lineLimit(2)
             }
             if !c.next.isEmpty {
                 HStack(spacing: 6) {
                     Text("NEXT").font(Theme.sectionLabel).tracking(0.44).foregroundStyle(Theme.textFaint)
-                    Text(c.next).font(.system(size: 13)).foregroundStyle(Theme.textMuted).lineLimit(1)
+                    Text(rich: c.next).font(.system(size: 13)).foregroundStyle(Theme.textMuted).lineLimit(1)
                 }
             }
             if !c.notes.isEmpty {

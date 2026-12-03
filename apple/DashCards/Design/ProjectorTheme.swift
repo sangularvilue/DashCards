@@ -84,6 +84,49 @@ struct ProjectorTheme: Equatable {
         }
     }
 
+    /// Question text with **bold** and *italic* in the theme's display face.
+    func richDisplay(_ s: String, size: CGFloat) -> Text {
+        Self.rich(s, font: spec.display, size: size, atLeast: nil)
+    }
+
+    /// Answer text with **bold** and *italic* in the theme's text face.
+    func richBody(_ s: String, size: CGFloat, weight: Font.Weight = .regular) -> Text {
+        Self.rich(s, font: spec.body, size: size * scale, atLeast: weight)
+    }
+
+    /// Each run gets its own font, so emphasis shows even in faces without heavier weights or an
+    /// italic: Space Grotesk stops at Bold and Chalkboard at Bold, so there the plain words step
+    /// down a little instead, and italics come from the system face at the same weight.
+    private static func rich(_ s: String, font f: ThemeFont, size: CGFloat, atLeast: Font.Weight?) -> Text {
+        guard RichText.mayHaveMarkup(s) else { return Text(verbatim: s).font(font(f, size: size, atLeast: atLeast)) }
+        let runs = RichText.runs(s)
+        let w = heavier(f.weight, atLeast)
+        // Bold words go two steps heavier; near the face's heaviest weight, the plain words step down instead.
+        let weights: [Font.Weight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
+        let top = rank(f.family == .spaceGrotesk || f.family == .chalkboard ? .bold : .black)
+        var plainW = w, boldW = weights[min(top, rank(w) + 2)]
+        if rank(w) + 2 > top {
+            boldW = weights[top]
+            plainW = weights[max(rank(.regular), min(rank(w), top - 2))]
+            if f.family == .chalkboard { plainW = .regular }
+        }
+        func piece(_ r: RichText.Run) -> Text {
+            let weight = r.bold ? boldW : (runs.contains { $0.bold } ? plainW : w)
+            let t = Text(verbatim: r.text)
+            if r.italic {
+                switch f.family {
+                case .rounded: return t.font(.system(size: size, weight: weight, design: .rounded).italic())
+                case .serif: return t.font(.system(size: size, weight: weight, design: .serif).italic())
+                default: return t.font(.system(size: size, weight: weight).italic())
+                }
+            }
+            return t.font(font(ThemeFont(f.family, .regular), size: size, atLeast: weight))
+        }
+        var out = Text(verbatim: "")
+        for r in runs { out = Text("\(out)\(piece(r))") }
+        return out
+    }
+
     private static func rank(_ w: Font.Weight) -> Int {
         [Font.Weight.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black].firstIndex(of: w) ?? 3
     }

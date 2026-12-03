@@ -452,7 +452,7 @@ struct StudentHistoryView: View {
                     ForEach(rows) { r in
                         let q = r.question
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(q.text)
+                            Text(rich: q.text)
                             HStack(spacing: 6) {
                                 let ok = q.correct.map { $0 == r.response.answer }
                                 Image(systemName: ok == nil ? "circle" : ok! ? "checkmark.circle.fill" : "xmark.circle.fill")

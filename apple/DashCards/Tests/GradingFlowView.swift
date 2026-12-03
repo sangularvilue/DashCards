@@ -382,7 +382,7 @@ struct BubbleCheckView: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 tile
-                Text(text).font(.system(size: 16, weight: chosen ? .semibold : .regular)).lineLimit(2)
+                Text(rich: text).font(.system(size: 16, weight: chosen ? .semibold : .regular)).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if isKey {
                     Text("✓ key").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.right).fixedSize()

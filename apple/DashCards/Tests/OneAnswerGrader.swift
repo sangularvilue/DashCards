@@ -336,7 +336,7 @@ struct OneAnswerGrader: View {
                 Button { choose(k) } label: {
                     HStack(spacing: 12) {
                         LetterTile(letter: optionLetter(item, k), size: 30)
-                        Text(item.options[k]).font(.system(size: 15, weight: chosen ? .semibold : .regular)).lineLimit(2)
+                        Text(rich: item.options[k]).font(.system(size: 15, weight: chosen ? .semibold : .regular)).lineLimit(2)
                         if item.correct == k {
                             Text("✓ key").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.right).fixedSize()
                         }

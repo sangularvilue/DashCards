@@ -460,7 +460,7 @@ struct StageQuiz: View {
                     HStack(alignment: .firstTextBaseline, spacing: h * 0.014) {
                         Text("\(i + 1)").font(theme.display(h * 0.03)).monospacedDigit().foregroundStyle(muted)
                             .frame(minWidth: h * 0.035, alignment: .trailing)
-                        Text(q.text).font(theme.body(h * 0.032, weight: .medium)).lineLimit(1)
+                        Text(rich: q.text).font(theme.body(h * 0.032, weight: .medium)).lineLimit(1)
                         Spacer(minLength: 0)
                         if let c = q.correct {
                             ThemedLetterTile(letter: q.letter(c), size: h * 0.045, fill: q.isUngradedCheck ? theme.tile : theme.right,

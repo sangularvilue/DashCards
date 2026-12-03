@@ -545,8 +545,8 @@ private struct NextUpPanel: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("\(i + 1)" + (q.tags.isEmpty ? "" : " · " + q.tags.joined(separator: ", ")))
                                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
-                                Text(q.text).font(.system(size: 13, weight: .medium)).fixedSize(horizontal: false, vertical: true)
-                                Text(q.options.indices.map { k in "\(q.letter(k)) \(q.options[k])" + (q.correct == k ? " ✓" : "") }.joined(separator: " · "))
+                                Text(rich: q.text).font(.system(size: 13, weight: .medium)).fixedSize(horizontal: false, vertical: true)
+                                Text(rich: q.options.indices.map { k in "\(q.letter(k)) \(q.options[k])" + (q.correct == k ? " ✓" : "") }.joined(separator: " · "))
                                     .font(.system(size: 12)).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(.horizontal, 12).padding(.vertical, 10)

@@ -142,7 +142,7 @@ struct LessonTimeline<InsertMenu: View>: View {
             SlideImage(slide: SlideRef(s, lessonId: lesson.id), matte: .black)
         case .question(let q):
             VStack(alignment: .leading, spacing: 4) {
-                Text(q.text.isEmpty ? "Untitled question" : q.text)
+                Text(rich: q.text.isEmpty ? "Untitled question" : q.text)
                     .font(.system(size: compact ? 9.5 : 11, weight: .semibold))
                     .foregroundStyle(q.text.isEmpty ? Color(hex: 0x5B6566) : Theme.ink)
                     .lineLimit(compact ? 2 : 3)
