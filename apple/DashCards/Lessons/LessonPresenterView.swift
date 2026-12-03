@@ -238,7 +238,7 @@ struct LessonPresenterView: View {
                         Text(next.quizName.map { "\($0) · \(next.positionInQuiz ?? 1) of \(next.quizCount ?? 1)" } ?? (q.correct == nil ? "Opinion question" : "Question"))
                             .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textFaint)
                         HStack(alignment: .top, spacing: 8) {
-                            Text(rich: q.text).font(.system(size: 14, weight: .semibold)).lineLimit(3)
+                            Text(rich: q.text, weight: .semibold).font(.system(size: 14)).lineLimit(3)
                             Spacer(minLength: 0)
                             if let img = q.image { QuestionImageThumb(image: img, side: 36) }
                         }

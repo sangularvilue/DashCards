@@ -19,7 +19,7 @@ struct QuestionSetEditor: View {
                         Button { editing = q } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(alignment: .top, spacing: 10) {
-                                    Text("\(i + 1). \(q.text)").fontWeight(.semibold)
+                                    Text(rich: "\(i + 1). " + q.text, weight: .semibold)
                                     Spacer(minLength: 0)
                                     if let img = q.image { QuestionImageThumb(image: img, side: 40) }
                                 }

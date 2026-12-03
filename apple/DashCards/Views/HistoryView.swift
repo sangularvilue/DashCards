@@ -41,7 +41,7 @@ struct HistoryView: View {
                                 ForEach(Array(flagged.enumerated()), id: \.element.id) { i, q in
                                     if i > 0 { RowDivider() }
                                     VStack(alignment: .leading, spacing: 3) {
-                                        Text(rich: q.question.text).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                                        Text(rich: q.question.text, weight: .semibold).font(.subheadline).foregroundStyle(Theme.text)
                                         Label(q.flag!, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Theme.wrong)
                                     }
                                     .padding(.vertical, 10)
@@ -170,7 +170,7 @@ struct HistoryView: View {
     private func questionRow(_ q: QuestionStats) -> some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(rich: q.question.text).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+                Text(rich: q.question.text, weight: .medium).font(.subheadline).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     Text("asked \(q.timesAsked)× · \(q.n) answers")
                     if let tw = q.topWrong {
@@ -224,7 +224,7 @@ struct HistoryView: View {
                     if !flagged.isEmpty {
                         Section("Questions to check") {
                             ForEach(flagged) { q in
-                                VStack(alignment: .leading) { Text(rich: q.question.text).bold(); Text(q.flag!).font(.callout).foregroundStyle(.orange) }
+                                VStack(alignment: .leading) { Text(rich: q.question.text, weight: .bold); Text(q.flag!).font(.callout).foregroundStyle(.orange) }
                             }
                         }
                     }

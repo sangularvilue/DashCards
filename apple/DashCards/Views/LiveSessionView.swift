@@ -224,7 +224,7 @@ struct LiveSessionView: View {
                     Text("Question \(controller.index + 1) of \(controller.total)" + (q.tags.isEmpty ? "" : " · " + q.tags.joined(separator: ", ")))
                         .foregroundStyle(Theme.textFaint)
                     HStack(alignment: .top, spacing: 16) {
-                        Text(rich: q.text).font(.system(size: 24, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                        Text(rich: q.text, weight: .bold).font(.system(size: 24)).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         // The picture the class sees, small: a reminder, not a second projector.
                         if let img = q.image { QuestionImageThumb(image: img, side: 72) }

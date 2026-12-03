@@ -101,13 +101,13 @@ struct ProjectorTheme: Equatable {
         guard RichText.mayHaveMarkup(s) else { return Text(verbatim: s).font(font(f, size: size, atLeast: atLeast)) }
         let runs = RichText.runs(s)
         let w = heavier(f.weight, atLeast)
-        // Bold words go two steps heavier; near the face's heaviest weight, the plain words step down instead.
+        // Bold words go three steps heavier; near the face's heaviest weight, the plain words step down instead.
         let weights: [Font.Weight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
         let top = rank(f.family == .spaceGrotesk || f.family == .chalkboard ? .bold : .black)
-        var plainW = w, boldW = weights[min(top, rank(w) + 2)]
-        if rank(w) + 2 > top {
+        var plainW = w, boldW = weights[min(top, rank(w) + 3)]
+        if rank(w) + 3 > top {
             boldW = weights[top]
-            plainW = weights[max(rank(.regular), min(rank(w), top - 2))]
+            plainW = weights[max(rank(.regular), min(rank(w), top - 3))]
             if f.family == .chalkboard { plainW = .regular }
         }
         func piece(_ r: RichText.Run) -> Text {
@@ -368,11 +368,14 @@ struct ProjectorThemeMenu: View {
     var body: some View {
         let current = ProjectorThemeSpec.named(themeId ?? defaultId)
         Menu {
-            Picker("Projector theme", selection: $themeId) {
-                if let d = defaultId { Text("Default (\(ProjectorThemeSpec.named(d).name))").tag(String?.none) }
-                ForEach(ProjectorThemeSpec.all) { t in Text(t.name).tag(Optional(t.id)) }
+            // Plain items: an inline Picker inside a Menu shows up empty on the Mac.
+            if let d = defaultId {
+                item("Default (\(ProjectorThemeSpec.named(d).name))", selected: themeId == nil) { themeId = nil }
+                Divider()
             }
-            .pickerStyle(.inline)
+            ForEach(ProjectorThemeSpec.all) { t in
+                item(t.name, selected: themeId == t.id || (themeId == nil && defaultId == nil && t.id == current.id)) { themeId = t.id }
+            }
         } label: {
             HStack(spacing: 6) {
                 ProjectorThemeSwatch(theme: ProjectorTheme(current), width: 30)
@@ -380,5 +383,11 @@ struct ProjectorThemeMenu: View {
             }
         }
         .accessibilityLabel("Projector theme: \(current.name)")
+    }
+
+    private func item(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if selected { Label(name, systemImage: "checkmark") } else { Text(name) }
+        }
     }
 }
