@@ -80,12 +80,14 @@ struct LiveSessionView: View {
                 .disabled(!controller.canCallOn)
                 .opacity(0)
         }
-        .confirmationDialog(picking.map { "Answer for \($0.name)" } ?? "", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible) {
-            if let e = picking, let q = controller.question {
-                ForEach(controller.displayOrder, id: \.self) { i in
-                    Button("\(controller.letter(i)). \(q.options[i])") { controller.setManual(e.id, i) }
-                }
-                Button("Clear answer", role: .destructive) { controller.setManual(e.id, nil) }
+        // A sheet rather than a confirmation dialog: the dialog tinted every answer in the accent
+        // colour (hard to read on its dark glass) and can't show bold or italic.
+        .sheet(item: $picking) { e in
+            if let q = controller.question {
+                ManualAnswerSheet(name: e.name, question: q, order: controller.displayOrder,
+                                  letter: { controller.letter($0) }, current: controller.answers()[e.id]?.answer,
+                                  choose: { controller.setManual(e.id, $0); picking = nil },
+                                  cancel: { picking = nil })
             }
         }
     }
@@ -508,5 +510,58 @@ private struct TileState {
             fill = Theme.accentSoft; border = Theme.accentLine; markColor = Theme.accentText
             spoken = "answered"
         }
+    }
+}
+
+
+/// Entering a student's answer by hand: the question's answers as big, readable rows.
+private struct ManualAnswerSheet: View {
+    let name: String
+    let question: Question
+    let order: [Int]
+    let letter: (Int) -> String
+    let current: Int?
+    let choose: (Int?) -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Answer for \(name)").font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.text)
+                Spacer()
+                Button("Cancel", action: cancel).foregroundStyle(Theme.accentText)
+            }
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(order, id: \.self) { i in
+                        Button { choose(i) } label: {
+                            HStack(spacing: 12) {
+                                LetterTile(letter: letter(i), size: 34)
+                                Text(rich: question.options[i]).font(.system(size: 17)).foregroundStyle(Theme.text)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                                if current == i { Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.accentText) }
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(current == i ? Theme.accentSoft : Theme.canvas))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(current == i ? Theme.accentLine : Theme.line))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            if current != nil {
+                Button(role: .destructive) { choose(nil) } label: {
+                    Text("Clear answer").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 10)
+                }
+                .foregroundStyle(Theme.wrong)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 320)
+        .background(Theme.window)
+        .presentationDetents([.medium, .large])
     }
 }
