@@ -362,7 +362,51 @@ public enum PaperPageReader {
             let mean = diskLevel(c, radius: b.radius * 0.66, gray, scale)
             return max(0, min(1, (paper - mean) / max(paper, 40)))
         }
-        return (classify(darkness), darkness)
+        let strokes = bubbles.map { b in
+            inkShare(CGPoint(x: b.center.x + best.dx, y: b.center.y + best.dy), radius: b.radius * 0.8, paper: paper, gray, scale)
+        }
+        return (classify(darkness, strokes: strokes), darkness)
+    }
+
+    /// A tick or a cross through a bubble: this share of the inside crossed by dark strokes.
+    public static let strokeMark = 0.07
+    /// Below this, a bubble has no strokes in it (stray dust, a pencil tip touching it).
+    static let noStrokes = 0.025
+
+    /// Decides which bubble is marked from how dark each one is and, when none is filled in, from the
+    /// pen or pencil strokes in each (`strokes`, the share of the bubble crossed by dark lines): a tick
+    /// or a cross in one bubble is an answer too. Ticks in several is two answers, for the teacher to check.
+    public static func classify(_ darkness: [Double], strokes: [Double]) -> BubbleRead {
+        let read = classify(darkness)
+        // A bubble filled in wins; ticks only decide when nothing is.
+        let empty = min(darkness.min() ?? 0, emptyCeiling)
+        guard strokes.count == darkness.count, (darkness.max() ?? 0) - empty < strongMark else { return read }
+        let ticked = strokes.indices.filter { strokes[$0] >= strokeMark }
+        guard !ticked.isEmpty else { return read }
+        if ticked.count > 1 { return BubbleRead(choice: nil, needsReview: true) }
+        let others = strokes.indices.filter { $0 != ticked[0] }.map { strokes[$0] }.max() ?? 0
+        return BubbleRead(choice: ticked[0], needsReview: others >= noStrokes)
+    }
+
+    /// The share of a disk (page points) covered by dark ink: darker than the grey letter printed in the bubble.
+    static func inkShare(_ c: CGPoint, radius: CGFloat, paper: Double, _ g: GrayImage, _ scale: CGFloat) -> Double {
+        let r = radius * scale, cx = c.x * scale, cy = c.y * scale
+        let dark = paper * 0.5
+        var inked = 0.0, n = 0.0
+        var y = Int((cy - r).rounded(.down))
+        while CGFloat(y) <= cy + r {
+            var x = Int((cx - r).rounded(.down))
+            while CGFloat(x) <= cx + r {
+                let ddx = CGFloat(x) + 0.5 - cx, ddy = CGFloat(y) + 0.5 - cy
+                if ddx * ddx + ddy * ddy <= r * r, x >= 0, y >= 0, x < g.width, y < g.height {
+                    if Double(g.pixels[y * g.width + x]) < dark { inked += 1 }
+                    n += 1
+                }
+                x += 1
+            }
+            y += 1
+        }
+        return n > 0 ? inked / n : 0
     }
 
     /// Decides which bubble is filled from how dark each one is.

@@ -20,15 +20,8 @@ extension AnswerReader {
     nonisolated static func transcribe(_ url: URL) -> String {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return "" }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        do { try VNImageRequestHandler(cgImage: cg, options: [:]).perform([request]) } catch { return "" }
-        // Vision's boxes have their origin at the bottom left: higher lines first, then left to right.
-        let lines = (request.results ?? []).sorted { a, b in
-            abs(a.boundingBox.midY - b.boundingBox.midY) > 0.02 ? a.boundingBox.midY > b.boundingBox.midY : a.boundingBox.minX < b.boundingBox.minX
-        }
-        return lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+        let lines = uprightLines(cg, languageCorrection: true)
+        return lines.compactMap { $0.candidates.first?.string }.joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

@@ -369,7 +369,7 @@ struct BubbleCheckView: View {
                         choose(e, item, k)
                     }
                 }
-                optionRow(tile: AnyView(BlankTile(size: 30)), text: "Blank (no answer)", key: "0", isKey: false,
+                optionRow(tile: AnyView(BlankTile(size: 30)), text: "No answer (blank, or more than one marked)", key: "0", isKey: false,
                           chosen: decided && r?.choice == nil, compact: compact) {
                     choose(e, item, nil)
                 }

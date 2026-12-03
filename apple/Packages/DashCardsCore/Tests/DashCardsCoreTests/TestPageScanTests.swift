@@ -243,6 +243,45 @@ final class TestPageScanTests: XCTestCase {
         XCTAssertNil(full.images[id(2)])
     }
 
+    func testTicksAndCrossesCount() throws {
+        let page = layout.page(1)!
+        func bubble(_ item: Int, _ option: Int) -> TestLayout.Bubble { page.region(for: id(item))!.bubbles[option] }
+        let image = try XCTUnwrap(try TestPageArt.render(page: page, of: layout, testNumber: copy.testNumber, card: copy.card, period: copy.period,
+                                                         studentName: "Ada Lovelace", className: "3rd Period", scale: 2) { ctx in
+            ctx.setStrokeColor(gray: 0.25, alpha: 1)
+            ctx.setLineWidth(1.4)
+            ctx.setLineCap(.round)
+            func tick(_ b: TestLayout.Bubble) {
+                let c = b.center, r = b.radius
+                ctx.move(to: CGPoint(x: c.x - r * 0.8, y: c.y - r * 0.1))
+                ctx.addLine(to: CGPoint(x: c.x - r * 0.15, y: c.y + r * 0.75))
+                ctx.addLine(to: CGPoint(x: c.x + r * 1.1, y: c.y - r * 1.3))
+                ctx.strokePath()
+            }
+            func cross(_ b: TestLayout.Bubble) {
+                let c = b.center, r = b.radius
+                ctx.move(to: CGPoint(x: c.x - r, y: c.y - r)); ctx.addLine(to: CGPoint(x: c.x + r, y: c.y + r))
+                ctx.move(to: CGPoint(x: c.x - r, y: c.y + r)); ctx.addLine(to: CGPoint(x: c.x + r, y: c.y - r))
+                ctx.strokePath()
+            }
+            tick(bubble(0, 1))
+            cross(bubble(1, 1))
+            tick(bubble(2, 0)); tick(bubble(2, 1))
+        })
+        let r = try read(photograph(image, corners: warped, size: frame), withImages: false)
+        XCTAssertEqual(r.choices[id(0)], BubbleRead(choice: 1, needsReview: false), "tick: \(r.darkness[id(0)] ?? [])")
+        XCTAssertEqual(r.choices[id(1)], BubbleRead(choice: 1, needsReview: false), "cross: \(r.darkness[id(1)] ?? [])")
+        XCTAssertEqual(r.choices[id(2)], BubbleRead(choice: nil, needsReview: true), "two ticks: \(r.darkness[id(2)] ?? [])")
+    }
+
+    func testClassifyStrokes() {
+        // A filled bubble decides as before, whatever else is ticked; a lone tick is an answer; ticks in two need a look.
+        XCTAssertEqual(PaperPageReader.classify([0.1, 0.7, 0.1], strokes: [0.2, 0.9, 0]), BubbleRead(choice: 1, needsReview: false))
+        XCTAssertEqual(PaperPageReader.classify([0.1, 0.12, 0.1], strokes: [0, 0.15, 0]), BubbleRead(choice: 1, needsReview: false))
+        XCTAssertEqual(PaperPageReader.classify([0.12, 0.12, 0.1], strokes: [0.15, 0.12, 0]), BubbleRead(choice: nil, needsReview: true))
+        XCTAssertEqual(PaperPageReader.classify([0.1, 0.1, 0.1], strokes: [0, 0.01, 0]), BubbleRead(choice: nil, needsReview: false))
+    }
+
     func testLaterPagesAndOtherPages() throws {
         XCTAssertGreaterThan(layout.pageCount, 1)
         let last = layout.pageCount

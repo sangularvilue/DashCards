@@ -511,13 +511,13 @@ struct QuestionPictureLayout {
         let longest = options.map(\.count).max() ?? 0
         if image.aspect < 1.25 {
             place = .beside
-            size = image.fitted(in: CGSize(width: w * 0.44, height: h * (roomy ? min(0.62, 0.52 * k) : 0.3)))
+            size = image.fitted(in: CGSize(width: w * 0.44, height: h * (roomy ? min(0.62, 0.52 * k) : 0.5 * k)))
         } else if longest <= 28 {
             place = .besideAnswers
-            size = image.fitted(in: CGSize(width: w * 0.56, height: h * (roomy ? min(0.56, 0.46 * k) : 0.26)))
+            size = image.fitted(in: CGSize(width: w * 0.56, height: h * (roomy ? min(0.56, 0.46 * k) : 0.44 * k)))
         } else {
             place = .above
-            size = image.fitted(in: CGSize(width: w, height: h * (roomy ? min(0.38, 0.3 * k) : 0.2)))
+            size = image.fitted(in: CGSize(width: w, height: h * (roomy ? min(0.38, 0.3 * k) : 0.26 * k)))
         }
     }
 }

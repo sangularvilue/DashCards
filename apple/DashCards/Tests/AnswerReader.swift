@@ -178,14 +178,54 @@ final class AnswerReader {
     nonisolated static func recognizeWithConfidence(_ url: URL) -> (texts: [String], confidence: Float) {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return ([], 0) }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        do { try VNImageRequestHandler(cgImage: cg, options: [:]).perform([request]) } catch { return ([], 0) }
-        let lines = request.results ?? []
-        let tops = lines.compactMap { $0.topCandidates(1).first }
+        let lines = uprightLines(cg, languageCorrection: false)
+        let tops = lines.compactMap { $0.candidates.first }
         let whole = tops.map(\.string).joined(separator: " ")
-        return ([whole] + lines.flatMap { $0.topCandidates(3).map(\.string) }, tops.map(\.confidence).min() ?? 0)
+        return ([whole] + lines.flatMap { $0.candidates.map(\.string) }, tops.map(\.confidence).min() ?? 0)
+    }
+
+    /// A line Vision read: its best readings, and where it is (Vision's units: 0…1, origin at the bottom left).
+    struct ReadLine {
+        var candidates: [VNRecognizedText]
+        var box: CGRect
+    }
+
+    /// The lines of an answer picture, top to bottom. Cut-outs are always upright, but Vision guesses
+    /// the writing's orientation and now and then takes a short word for upside-down text ("two" comes
+    /// back as "om+"). Lines it read upside down are dropped, and then the picture is read again as if
+    /// it were turned around: what reads upside down that way is the right way up here. The reading
+    /// with more text wins.
+    nonisolated static func uprightLines(_ cg: CGImage, languageCorrection: Bool) -> [ReadLine] {
+        func read(_ orientation: CGImagePropertyOrientation) -> [VNRecognizedTextObservation] {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = languageCorrection
+            do { try VNImageRequestHandler(cgImage: cg, orientation: orientation, options: [:]).perform([request]) } catch { return [] }
+            return request.results ?? []
+        }
+        // Which way the line's baseline runs: +1 left to right, -1 right to left (upside down), 0 sideways.
+        func direction(_ o: VNRecognizedTextObservation) -> Int {
+            let dx = o.bottomRight.x - o.bottomLeft.x, dy = o.bottomRight.y - o.bottomLeft.y
+            return abs(dx) <= abs(dy) ? 0 : dx > 0 ? 1 : -1
+        }
+        func lines(_ obs: [VNRecognizedTextObservation], turned: Bool) -> [ReadLine] {
+            obs.map { o in
+                let b = o.boundingBox
+                return ReadLine(candidates: o.topCandidates(3),
+                                box: turned ? CGRect(x: 1 - b.maxX, y: 1 - b.maxY, width: b.width, height: b.height) : b)
+            }
+        }
+        let first = read(.up)
+        var best = lines(first.filter { direction($0) == 1 }, turned: false)
+        if first.contains(where: { direction($0) != 1 }) {
+            let again = lines(read(.down).filter { direction($0) == -1 }, turned: true)
+            func letters(_ l: [ReadLine]) -> Int { l.reduce(0) { $0 + ($1.candidates.first?.string.count ?? 0) } }
+            if letters(again) > letters(best) { best = again }
+        }
+        // Higher lines first, then left to right.
+        return best.sorted { a, b in
+            abs(a.box.midY - b.box.midY) > 0.02 ? a.box.midY > b.box.midY : a.box.minX < b.box.minX
+        }
     }
 
     /// Remember a reading made elsewhere (by the handwriting queue), so the grid doesn't read it again.

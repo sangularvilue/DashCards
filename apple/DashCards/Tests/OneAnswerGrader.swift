@@ -356,7 +356,7 @@ struct OneAnswerGrader: View {
             Button { chooseBlank() } label: {
                 HStack(spacing: 12) {
                     BlankTile(size: 30)
-                    Text("Blank (no answer)").font(.system(size: 15, weight: blank ? .semibold : .regular))
+                    Text("No answer (blank, or more than one marked)").font(.system(size: 15, weight: blank ? .semibold : .regular))
                     Spacer(minLength: 8)
                     if blank { Text("Their answer").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.accentText).fixedSize() }
                 }
