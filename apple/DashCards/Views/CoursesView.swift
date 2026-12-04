@@ -7,6 +7,7 @@ enum Route: Hashable {
     case questionSet(UUID)
     case test(UUID)
     case lesson(UUID)
+    case plan(UUID)
 }
 
 struct CoursesView: View {
@@ -58,6 +59,7 @@ struct CoursesView: View {
                 case .questionSet(let id): QuestionSetEditor(setId: id)
                 case .test(let id): TestPage(testId: id)
                 case .lesson(let id): LessonEditorView(lessonId: id)
+                case .plan(let id): CoursePlanView(courseId: id)
                 }
             }
             .navigationDestination(for: ModulesPage.self) { _ in ModulesView() }
@@ -132,6 +134,17 @@ struct CoursesView: View {
                     RowDivider(inset: 46)
                 }
                 AddRow(title: "Add a class") { action = .addClass(course.id) }
+            }
+            group("Plan") {
+                let plan = lib.plan(for: course.id)
+                let days = plan.days.count
+                NavigationLink(value: Route.plan(course.id)) {
+                    PhoneRow(title: plan.isEmpty ? "Plan the course" : "Units and days",
+                             subtitle: plan.isEmpty ? "Units, days and what's taught each day" : "\(plan.units.count) unit\(plan.units.count == 1 ? "" : "s") · \(days) day\(days == 1 ? "" : "s")") {
+                        SymbolTile(systemImage: "calendar.day.timeline.left", size: 34)
+                    } trailing: { EmptyView() }
+                }
+                .buttonStyle(PressableStyle())
             }
             if !sets.isEmpty {
                 group("Quizzes") {

@@ -135,11 +135,99 @@ public struct SharedPresentation: Codable, Hashable, Sendable {
     }
 }
 
+/// A course plan as it travels: units, sections and days, each day naming things in the same
+/// file by their place in `contents`. A unit without sections has "days" instead of "sections".
+///
+///   { "kind": "plan", "name": "Logic", "units": [
+///       { "title": "Unit 4: Division and Definition", "days": [
+///           { "items": [ { "content": 2 } ], "note": "Read pp. 40–45" } ] } ] }
+public struct SharedPlan: Codable, Hashable, Sendable {
+    public struct Ref: Codable, Hashable, Sendable {
+        /// Index into the file's `contents`.
+        public var content: Int
+        public init(content: Int) { self.content = content }
+    }
+    public struct Day: Codable, Hashable, Sendable {
+        public var title: String?
+        public var note: String?
+        public var items: [Ref]
+        public init(title: String? = nil, note: String? = nil, items: [Ref]) {
+            self.title = title
+            self.note = note
+            self.items = items
+        }
+    }
+    public struct Section: Codable, Hashable, Sendable {
+        public var title: String?
+        public var days: [Day]
+        public init(title: String?, days: [Day]) {
+            self.title = title
+            self.days = days
+        }
+    }
+    public struct Unit: Codable, Hashable, Sendable {
+        public var title: String
+        public var sections: [Section]
+        public init(title: String, sections: [Section]) {
+            self.title = title
+            self.sections = sections
+        }
+        enum CodingKeys: String, CodingKey { case title, sections, days }
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            title = (try? c.decode(String.self, forKey: .title)) ?? "Unit"
+            if let secs = try c.decodeIfPresent([Section].self, forKey: .sections), !secs.isEmpty {
+                sections = secs
+            } else {
+                sections = [Section(title: nil, days: try c.decodeIfPresent([Day].self, forKey: .days) ?? [])]
+            }
+        }
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(title, forKey: .title)
+            if sections.contains(where: { $0.title != nil }) {
+                try c.encode(sections, forKey: .sections)
+            } else {
+                try c.encode(sections.flatMap(\.days), forKey: .days)
+            }
+        }
+    }
+
+    public var name: String
+    public var units: [Unit]
+
+    public init(name: String, units: [Unit]) {
+        self.name = name
+        self.units = units
+    }
+
+    public var dayCount: Int { units.reduce(0) { $0 + $1.sections.reduce(0) { $0 + $1.days.count } } }
+
+    /// "2 units, 14 days"
+    public var summary: String {
+        "\(units.count) unit\(units.count == 1 ? "" : "s"), \(dayCount) day\(dayCount == 1 ? "" : "s")"
+    }
+
+    /// A course's plan for a file whose contents include its quizzes, tests and presentations:
+    /// `index` gives each one's place in `contents` (by id); items not in the file are left out.
+    public static func make(_ plan: CoursePlan, name: String, index: [UUID: Int]) -> SharedPlan {
+        SharedPlan(name: name, units: plan.units.map { u in
+            Unit(title: u.title, sections: u.sections.map { s in
+                Section(title: s.title, days: s.days.map { d in
+                    Day(title: d.title, note: d.note, items: d.items.compactMap { index[$0.ref].map(Ref.init) })
+                })
+            })
+        })
+    }
+}
+
 /// One thing in a `.dashcards` file.
 public enum SharedContent: Hashable, Sendable {
     case quiz(SharedQuiz)
     case test(ModuleTest)
     case presentation(SharedPresentation)
+    /// How the other contents are taught: units, sections and days.
+    case plan(SharedPlan)
     /// A kind this DashCards doesn't know (or a newer version of one): listed, never added.
     case unsupported(kind: String, name: String?)
 
@@ -148,6 +236,7 @@ public enum SharedContent: Hashable, Sendable {
         case .quiz(let q): q.name
         case .test(let t): t.name
         case .presentation(let p): p.name
+        case .plan(let p): p.name
         case .unsupported(_, let name): name ?? "Something new"
         }
     }
@@ -158,6 +247,7 @@ public enum SharedContent: Hashable, Sendable {
         case .quiz: "Quiz"
         case .test: "Test"
         case .presentation: "Presentation"
+        case .plan: "Course plan"
         case .unsupported: "Newer item"
         }
     }
@@ -167,7 +257,7 @@ public enum SharedContent: Hashable, Sendable {
 
 extension SharedContent: Codable {
     /// The newest version of each kind this build reads.
-    static let kindVersions = ["quiz": 1, "test": 1, "presentation": 1]
+    static let kindVersions = ["quiz": 1, "test": 1, "presentation": 1, "plan": 1]
 
     private enum Keys: String, CodingKey { case kind, version, name, questions, instructions, items }
 
@@ -180,6 +270,7 @@ extension SharedContent: Codable {
         switch kind {
         case "quiz": self = .quiz(try SharedQuiz(from: decoder))
         case "test": self = .test(try ModuleTest(from: decoder))
+        case "plan": self = .plan(try SharedPlan(from: decoder))
         default: self = .presentation(try SharedPresentation(from: decoder))
         }
     }
@@ -190,6 +281,7 @@ extension SharedContent: Codable {
         case .quiz(let q): try c.encode("quiz", forKey: .kind); try q.encode(to: encoder)
         case .test(let t): try c.encode("test", forKey: .kind); try t.encode(to: encoder)
         case .presentation(let p): try c.encode("presentation", forKey: .kind); try p.encode(to: encoder)
+        case .plan(let p): try c.encode("plan", forKey: .kind); try p.encode(to: encoder)
         case .unsupported(let kind, let name): try c.encode(kind, forKey: .kind); try c.encodeIfPresent(name, forKey: .name)
         }
     }
@@ -274,12 +366,14 @@ public struct SharedFile: Codable, Hashable, Sendable {
     public var quizzes: [SharedQuiz] { contents.compactMap { if case .quiz(let q) = $0 { q } else { nil } } }
     public var tests: [ModuleTest] { contents.compactMap { if case .test(let t) = $0 { t } else { nil } } }
     public var presentations: [SharedPresentation] { contents.compactMap { if case .presentation(let p) = $0 { p } else { nil } } }
+    public var plans: [SharedPlan] { contents.compactMap { if case .plan(let p) = $0 { p } else { nil } } }
 
     /// "2 quizzes, 1 test and 1 presentation".
     public var contentsSummary: String {
         func n(_ k: Int, _ one: String, _ many: String) -> String? { k == 0 ? nil : "\(k) \(k == 1 ? one : many)" }
         let parts = [n(quizzes.count, "quiz", "quizzes"), n(tests.count, "test", "tests"), n(presentations.count, "presentation", "presentations"),
-                     n(contents.count - quizzes.count - tests.count - presentations.count, "newer item", "newer items")].compactMap { $0 }
+                     n(plans.count, "course plan", "course plans"),
+                     n(contents.count - quizzes.count - tests.count - presentations.count - plans.count, "newer item", "newer items")].compactMap { $0 }
         guard let last = parts.last else { return "Nothing" }
         return parts.count == 1 ? last : parts.dropLast().joined(separator: ", ") + " and " + last
     }
@@ -297,7 +391,7 @@ public struct SharedFile: Codable, Hashable, Sendable {
             case .presentation(let p):
                 add(p.items.compactMap(\.question))
                 for q in p.quizzes { add(q.questions) }
-            case .unsupported: break
+            case .plan, .unsupported: break
             }
         }
         return names
@@ -316,7 +410,7 @@ public struct SharedFile: Codable, Hashable, Sendable {
                 for i in p.items.indices { if var q = p.items[i].question { change(&q.image); p.items[i].question = q } }
                 for i in p.quizzes.indices { fix(&p.quizzes[i].questions) }
                 contents[k] = .presentation(p)
-            case .unsupported: break
+            case .plan, .unsupported: break
             }
         }
     }
@@ -431,12 +525,15 @@ public struct SharedAddResult: Equatable, Sendable {
     public var reusedTests: [String] = []
     /// The new presentations, in file order.
     public var lessons: [Lesson] = []
+    /// Units added to the course's plan.
+    public var units: [String] = []
 
     /// "Added Warm-up, Chapter 4 test and Validity."
     public var sentence: String {
         let added = addedQuizzes + addedTests + lessons.map(\.name)
         var s = added.isEmpty ? "Nothing new to add." : "Added \(Self.list(added))."
         let reused = reusedQuizzes + reusedTests
+        if !units.isEmpty { s += " The plan now has \(Self.list(units)) at the end." }
         if !reused.isEmpty { s += " The course already had \(Self.list(reused)), so \(reused.count == 1 ? "that's" : "those are") used as \(reused.count == 1 ? "it is" : "they are")." }
         return s
     }
@@ -456,19 +553,40 @@ extension Library {
     public mutating func addShared(_ file: SharedFile, to courseId: UUID, only chosen: Set<Int>? = nil,
                                    lessonIds: [Int: UUID] = [:]) -> SharedAddResult {
         var r = SharedAddResult()
+        // What each content became in the course, for the plan.
+        var added = [Int: PlanItem]()
         for (k, content) in file.contents.enumerated() where chosen?.contains(k) ?? true {
             switch content {
             case .quiz(let q):
-                let (_, name, reused) = addSharedQuiz(q, to: courseId)
+                let (id, name, reused) = addSharedQuiz(q, to: courseId)
                 if reused { r.reusedQuizzes.append(name) } else { r.addedQuizzes.append(name) }
+                added[k] = PlanItem(kind: .quiz, ref: id)
             case .test(let t):
-                let (name, reused) = addSharedTest(t, to: courseId)
+                let (id, name, reused) = addSharedTest(t, to: courseId)
                 if reused { r.reusedTests.append(name) } else { r.addedTests.append(name) }
+                added[k] = PlanItem(kind: .test, ref: id)
             case .presentation(let p):
-                r.lessons.append(addSharedPresentation(p, to: courseId, lessonId: lessonIds[k] ?? UUID(), result: &r))
-            case .unsupported:
+                let l = addSharedPresentation(p, to: courseId, lessonId: lessonIds[k] ?? UUID(), result: &r)
+                r.lessons.append(l)
+                added[k] = PlanItem(kind: .presentation, ref: l.id)
+            case .plan, .unsupported:
                 continue
             }
+        }
+        // Plans last, once everything they name is in the course. Their units go after the
+        // course's own; anything they name that wasn't added is left off its day.
+        for (k, content) in file.contents.enumerated() where chosen?.contains(k) ?? true {
+            guard case .plan(let p) = content else { continue }
+            let units = p.units.map { u in
+                PlanUnit(title: u.title, sections: u.sections.map { s in
+                    PlanSection(title: s.title, days: s.days.map { d in
+                        PlanDay(title: d.title, note: d.note, items: d.items.compactMap { added[$0.content].map { PlanItem(kind: $0.kind, ref: $0.ref) } })
+                    })
+                })
+            }
+            guard !units.isEmpty else { continue }
+            updatePlan(courseId) { $0.units += units }
+            r.units += units.map(\.title)
         }
         return r
     }
@@ -482,7 +600,7 @@ extension Library {
         return (set.id, name, false)
     }
 
-    mutating func addSharedTest(_ t: ModuleTest, to courseId: UUID) -> (String, Bool) {
+    mutating func addSharedTest(_ t: ModuleTest, to courseId: UUID) -> (UUID, String, Bool) {
         let items = t.items.map { item -> TestItem in
             var i = item
             i.id = UUID()
@@ -490,11 +608,11 @@ extension Library {
             return i
         }
         let probe = PaperTest(courseId: courseId, name: t.name, instructions: t.instructions ?? "", items: items)
-        if let same = duplicate(of: probe, in: courseId) { return (same.name, true) }
+        if let same = duplicate(of: probe, in: courseId) { return (same.id, same.name, true) }
         var test = probe
         test.name = Self.freeName(t.name, taken: tests(in: courseId).map(\.name))
         save(test)
-        return (test.name, false)
+        return (test.id, test.name, false)
     }
 
     mutating func addSharedPresentation(_ p: SharedPresentation, to courseId: UUID, lessonId: UUID, result r: inout SharedAddResult) -> Lesson {

@@ -243,6 +243,21 @@ extension Library {
             r.mergedTests.append(testName(keep))
         }
 
+        // The plan's units follow the target's, naming the combined quizzes and tests.
+        let foldedTest = Dictionary(folds.map { ($0.drop.id, $0.keep.id) }, uniquingKeysWith: { a, _ in a })
+        let sourcePlan = plan(for: sourceId)
+        if !sourcePlan.isEmpty {
+            var units = sourcePlan.units
+            for u in units.indices { for s in units[u].sections.indices { for d in units[u].sections[s].days.indices {
+                for k in units[u].sections[s].days[d].items.indices {
+                    let ref = units[u].sections[s].days[d].items[k].ref
+                    units[u].sections[s].days[d].items[k].ref = mergedQuiz[ref] ?? foldedTest[ref] ?? ref
+                }
+            } } }
+            plans.removeAll { $0.courseId == sourceId }
+            updatePlan(targetId) { $0.units += units }
+        }
+
         if let scale = source.gradingScale, scale != target.gradingScale {
             r.notes.append("\(source.name) had its own grading scale. The combined course uses \(target.name)'s.")
         }
@@ -309,6 +324,8 @@ extension Library {
             removeCurve(of: classId, fromTest: drop.id)
             r.mergedTests.append(testName(keep))
         }
+        // Its place was in the old course's plan.
+        if let i = classes.firstIndex(where: { $0.id == classId }) { classes[i].progress = nil }
         r.cardChanges = fixCardClashes()
         return r
     }

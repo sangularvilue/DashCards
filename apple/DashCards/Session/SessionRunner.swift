@@ -199,6 +199,10 @@ final class SessionRunner {
             let id = c.session.id
             store.update { $0.deleteSession(id) }
             finished = nil
+        } else {
+            // Ticks off what it covered on the class's day in the course plan.
+            let s = c.session
+            if store.library.today(of: s.classId) != nil { store.update { $0.recordPlanProgress(s) } }
         }
         controller = nil
         lesson = nil

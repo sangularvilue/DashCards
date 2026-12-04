@@ -153,6 +153,11 @@ struct SessionSetupView: View {
             .plainMenu()
             .accessibilityLabel("Class: \(cls.map(lib.displayName) ?? "none")")
 
+            if let cls, lib.hasPlan(cls.courseId) {
+                PlanTodayCard(classId: cls.id)
+                SectionLabel("Or run any quiz").padding(.top, 4)
+            }
+
             // The quiz: name, size and a peek at its questions.
             VStack(alignment: .leading, spacing: 0) {
                 Menu {

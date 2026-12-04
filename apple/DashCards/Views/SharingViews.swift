@@ -55,6 +55,8 @@ final class AppNavigator {
     struct LessonTarget: Equatable { var courseId: UUID; var lessonId: UUID }
     /// A presentation to open in the editor; whoever shows it clears this.
     var lessonToOpen: LessonTarget?
+    /// A course whose plan to show (from a class's Today card); whoever shows it clears this.
+    var planToOpen: UUID?
 }
 
 // MARK: - Share
@@ -62,6 +64,8 @@ final class AppNavigator {
 /// Something in a course that can go in a shared file.
 enum ShareChoice: Hashable, Identifiable {
     case quiz(UUID), test(UUID), presentation(UUID)
+    /// The course's plan (the id is the course's).
+    case plan(UUID)
     var id: Self { self }
 }
 
@@ -71,6 +75,7 @@ func courseId(of choice: ShareChoice, in lib: Library) -> UUID? {
     case .quiz(let id): lib.questionSets.first { $0.id == id }?.courseId
     case .test(let id): lib.test(id)?.courseId
     case .presentation(let id): lib.lesson(id)?.courseId
+    case .plan(let id): id
     }
 }
 
@@ -116,7 +121,14 @@ struct ShareSheet: View {
             Row(id: .test($0.id), label: $0.displayName, detail: "\($0.items.count) question\($0.items.count == 1 ? "" : "s") · \(formatPoints($0.totalPoints)) points", icon: "doc.text")
         } + lib.lessons(in: courseId).filter { !$0.items.isEmpty }.map {
             Row(id: .presentation($0.id), label: $0.name, detail: "\($0.slideCount) slide\($0.slideCount == 1 ? "" : "s")", icon: "rectangle.on.rectangle")
-        }
+        } + (lib.hasPlan(courseId) ? [planRow(lib.plan(for: courseId))] : [])
+    }
+
+    private func planRow(_ plan: CoursePlan) -> Row {
+        let days = plan.days.count
+        return Row(id: .plan(courseId), label: "Course plan",
+                   detail: "\(plan.units.count) unit\(plan.units.count == 1 ? "" : "s"), \(days) day\(days == 1 ? "" : "s")",
+                   icon: "calendar.day.timeline.left")
     }
 
     var body: some View {
@@ -138,8 +150,13 @@ struct ShareSheet: View {
                     }
                     if all.isEmpty { Text("Nothing to share yet: this course's quizzes, tests and presentations are empty.").foregroundStyle(Theme.textFaint) }
                 } header: { Text("What to include") } footer: {
-                    if wholeCourse {
-                        Text("Classes, students, attendance, answers and grades stay on your devices. Only the teaching material goes in the file.")
+                    VStack(alignment: .leading, spacing: 4) {
+                        if chosen.contains(.plan(courseId)) {
+                            Text("The plan brings the presentations, quizzes and tests on its days, so whoever opens the file gets the course laid out the same way. Where each of your classes is stays with you.")
+                        }
+                        if wholeCourse {
+                            Text("Classes, students, attendance, answers and grades stay on your devices. Only the teaching material goes in the file.")
+                        }
                     }
                 }
                 if !lessons.isEmpty {
@@ -196,6 +213,7 @@ struct ShareSheet: View {
         case .quiz: return "Share quiz"
         case .test: return "Share test"
         case .presentation: return "Share presentation"
+        case .plan: return "Share plan"
         }
     }
 
@@ -216,14 +234,22 @@ struct ShareSheet: View {
 
     @MainActor private func makeFile() async throws -> URL {
         let lib = library.library
+        // The plan brings everything on its days.
+        let plan = chosen.contains(.plan(courseId)) ? lib.plan(for: courseId) : nil
+        let planned = Set(plan?.allItems.map(\.ref) ?? [])
         var contents = [SharedContent]()
-        for s in lib.questionSets(in: courseId) where chosen.contains(.quiz(s.id)) {
+        var index = [UUID: Int]()
+        for s in lib.questionSets(in: courseId) where chosen.contains(.quiz(s.id)) || planned.contains(s.id) {
+            index[s.id] = contents.count
             contents.append(.quiz(SharedQuiz(name: s.name, questions: s.questions)))
         }
-        for t in lib.tests(in: courseId) where chosen.contains(.test(t.id)) {
+        for t in lib.tests(in: courseId) where chosen.contains(.test(t.id)) || planned.contains(t.id) {
+            index[t.id] = contents.count
             contents.append(.test(ModuleTest(name: t.name, instructions: t.instructions.isEmpty ? nil : t.instructions, items: t.items)))
         }
-        let lessons = lib.lessons(in: courseId).filter { chosen.contains(.presentation($0.id)) }
+        let lessons = lib.lessons(in: courseId).filter { chosen.contains(.presentation($0.id)) || planned.contains($0.id) }
+        // Presentations go after the quizzes and tests, in this order.
+        for (i, l) in lessons.enumerated() { index[l.id] = contents.count + i }
         let notes = includeNotes
         let presentations = await Task.detached(priority: .userInitiated) {
             lessons.enumerated().map { i, l in
@@ -231,6 +257,7 @@ struct ShareSheet: View {
             }
         }.value
         contents += presentations.map(SharedContent.presentation)
+        if let plan { contents.append(.plan(SharedPlan.make(plan, name: lib.course(courseId)?.name ?? "Course plan", index: index))) }
         let file = SharedFile(title: title, summary: summary, subject: subject, level: level, author: author, contents: contents)
         return try await SharedFiles.write(file, name: fileName)
     }
@@ -350,6 +377,7 @@ struct OpenSharedSheet: View {
             let qs = p.questionCount + p.quizBlockCount
             if qs > 0 { parts.append("\(p.quizBlockCount) quiz\(p.quizBlockCount == 1 ? "" : "zes"), \(p.questionCount) question\(p.questionCount == 1 ? "" : "s")") }
             return parts.joined(separator: " · ")
+        case .plan(let p): return p.summary
         case .unsupported: return ""
         }
     }
@@ -400,6 +428,12 @@ struct OpenSharedSheet: View {
                     DisclosureGroup("\(qs.count) question\(qs.count == 1 ? "" : "s") between the slides") { QuestionsPreview(questions: qs) }
                 }
             } header: { Text("Presentation: \(p.name)") }
+        case .plan(let p):
+            Section {
+                PlanPreview(plan: p, contents: file?.contents ?? [])
+            } header: { Text("Course plan: \(p.summary)") } footer: {
+                Text("Its units go at the end of the course's plan. Anything left unticked above is left off its day.")
+            }
         case .unsupported:
             EmptyView()
         }
@@ -658,5 +692,41 @@ struct OpenSharedFileButton: View {
             }
         }
         .sheet(item: $opening) { OpenSharedSheet(source: $0, courseId: courseId) }
+    }
+}
+
+
+/// A shared plan's outline: units, sections and days, with what's on each day.
+struct PlanPreview: View {
+    let plan: SharedPlan
+    let contents: [SharedContent]
+
+    var body: some View {
+        ForEach(Array(plan.units.enumerated()), id: \.offset) { _, unit in
+            VStack(alignment: .leading, spacing: 6) {
+                Text(unit.title).font(.headline)
+                let numbered = numberedDays(unit)
+                ForEach(Array(unit.sections.enumerated()), id: \.offset) { s, section in
+                    if let t = section.title { Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textMuted).padding(.top, 2) }
+                    ForEach(numbered.filter { $0.section == s }, id: \.number) { d in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(d.day.title ?? "Day \(d.number)").font(.caption.weight(.semibold)).frame(width: 64, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                let names = d.day.items.compactMap { contents.indices.contains($0.content) ? contents[$0.content].name : nil }
+                                Text(names.isEmpty ? "Nothing planned" : names.joined(separator: " · ")).font(.caption)
+                                    .foregroundStyle(names.isEmpty ? Theme.textFaint : Theme.text)
+                                if let note = d.day.note { Text(note).font(.caption2).foregroundStyle(Theme.textFaint) }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func numberedDays(_ unit: SharedPlan.Unit) -> [(section: Int, number: Int, day: SharedPlan.Day)] {
+        var n = 0
+        return unit.sections.enumerated().flatMap { s, section in section.days.map { d in n += 1; return (s, n, d) } }
     }
 }

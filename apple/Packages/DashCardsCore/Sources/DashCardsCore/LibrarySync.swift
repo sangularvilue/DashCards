@@ -39,6 +39,7 @@ public struct SyncBundle: Codable, Sendable, Equatable {
     public var tests: [PaperTest]?
     public var submissions: [TestSubmission]?
     public var lessons: [Lesson]?
+    public var plans: [CoursePlan]?
     /// The teacher's defaults (at most one record).
     public var settings: [TeachingSettings]?
     public var stamps: [UUID: SyncStamp] = [:]
@@ -82,6 +83,7 @@ extension Library {
         tests.forEach { ids.insert($0.id) }
         submissions.forEach { ids.insert($0.id) }
         lessons.forEach { ids.insert($0.id) }
+        plans.forEach { ids.insert($0.id) }
         settingsList.forEach { ids.insert($0.id) }
         return ids
     }
@@ -115,6 +117,7 @@ extension Library {
         diff(old.tests, tests)
         diff(old.submissions, submissions)
         diff(old.lessons, lessons)
+        diff(old.plans, plans)
         diff(old.settingsList, settingsList)
         sync = meta
     }
@@ -156,6 +159,8 @@ extension Library {
         b.submissions = sb.isEmpty ? nil : sb
         let ls = pick(lessons)
         b.lessons = ls.isEmpty ? nil : ls
+        let pl = pick(plans)
+        b.plans = pl.isEmpty ? nil : pl
         let st = pick(settingsList)
         b.settings = st.isEmpty ? nil : st
         // Only tell the peer about deletions of records it still has.
@@ -205,6 +210,9 @@ extension Library {
         var ls = lessons
         upsert(b.lessons ?? [], into: &ls)
         lessons = ls
+        var pl = plans
+        upsert(b.plans ?? [], into: &pl)
+        plans = pl
         var st = settingsList
         upsert(b.settings ?? [], into: &st)
         settingsList = st
@@ -224,6 +232,7 @@ extension Library {
                 tests.removeAll { $0.id == id }
                 submissions.removeAll { $0.id == id }
                 lessons.removeAll { $0.id == id }
+                plans.removeAll { $0.id == id }
                 if settingsRecord?.id == id { settingsRecord = nil }
                 ids.remove(id)
                 meta.stamps[id] = nil

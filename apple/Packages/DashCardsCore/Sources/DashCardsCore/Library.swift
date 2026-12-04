@@ -21,6 +21,8 @@ public struct ClassGroup: Codable, Identifiable, Hashable, Sendable {
     var teamList: [Team]?
     /// The class's number in its course (printed as a code on paper tests). Given out by `Library.periodNumber(of:)`.
     public var period: Int?
+    /// Where this class is in its course's plan (see CoursePlan). nil: at the start.
+    public var progress: PlanProgress?
 
     public var teams: [Team] {
         get { teamList ?? [] }
@@ -255,6 +257,8 @@ public struct Library: Codable, Sendable {
     var submissionList: [TestSubmission]?
     /// Lessons (slides with questions woven in). Optional so older files load.
     var lessonList: [Lesson]?
+    /// Course plans (units, sections and days). Optional so older files load.
+    var planList: [CoursePlan]?
     /// The teacher's synced defaults (see TeachingSettings). Optional so older files load.
     var settingsRecord: TeachingSettings?
     /// When each record last changed, for syncing between devices (see LibrarySync.swift).
@@ -324,6 +328,7 @@ public struct Library: Codable, Sendable {
         tests.removeAll { testIds.contains($0.id) }
         questionSets.removeAll { $0.courseId == id }
         lessons.removeAll { $0.courseId == id }
+        plans.removeAll { $0.courseId == id }
         courses.removeAll { $0.id == id }
         removeOrphanStudents()
     }

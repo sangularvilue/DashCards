@@ -19,6 +19,7 @@ struct HubRootView: View {
         case quizzes(UUID)
         case tests(UUID)
         case lessons(UUID)
+        case plan(UUID)
     }
 
     var body: some View {
@@ -47,6 +48,10 @@ struct HubRootView: View {
         #endif
         // A presentation just added from a shared file: show its course's presentations (which opens it).
         .onChange(of: AppNavigator.shared.lessonToOpen) { _, t in if let t { selection = .lessons(t.courseId) } }
+        // "Open the plan" from a class's Today card.
+        .onChange(of: AppNavigator.shared.planToOpen) { _, id in
+            if let id { selection = .plan(id); AppNavigator.shared.planToOpen = nil }
+        }
         .backupFlows(saving: Bindable(BackupMenu.shared).saving, restoring: Bindable(BackupMenu.shared).restoring)
         // View ▸ Pair a Phone… (⇧⌘K), any time, including during a session.
         .sheet(isPresented: Bindable(PairingMenu.shared).showing) { PairingSheet(host: remoteHost) }
@@ -77,6 +82,8 @@ struct HubRootView: View {
             CourseTestList(courseId: id)
         case .lessons(let id) where store.library.course(id) != nil:
             CourseLessonList(courseId: id)
+        case .plan(let id) where store.library.course(id) != nil:
+            CoursePlanView(courseId: id)
         case .students:
             StudentsView()
         case .history:
@@ -138,6 +145,13 @@ private struct HubSidebar: View {
                             .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
                     }
                     .buttonStyle(.plain)
+                    HStack {
+                        Text("Plan")
+                        Spacer()
+                        let days = lib.plan(for: course.id).days.count
+                        Text(days == 0 ? "" : "\(days) day\(days == 1 ? "" : "s")").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .tag(HubRootView.SidebarItem.plan(course.id))
                     HStack {
                         Text("Quizzes")
                         Spacer()
@@ -523,7 +537,10 @@ private struct NextUpPanel: View {
         let rosterCount = lib.roster(classId).count
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                SectionLabel("Next up")
+                if let cls, lib.hasPlan(cls.courseId) {
+                    PlanTodayCard(classId: classId) { AppNavigator.shared.planToOpen = cls.courseId }
+                }
+                SectionLabel(cls.map { lib.hasPlan($0.courseId) } == true ? "Or run any quiz" : "Next up")
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Quiz").font(.system(size: 12)).foregroundStyle(Theme.textMuted)
                     Picker("Quiz", selection: Binding(get: { set?.id.uuidString ?? "" }, set: { setId = $0 })) {
