@@ -24,7 +24,9 @@ struct HubRootView: View {
 
     var body: some View {
         Group {
-            if let lesson = runner.lesson, runner.inSession {
+            if let controller = runner.controller, runner.inSession, controller.phase == .attendance {
+                SessionAttendanceView(controller: controller) { runner.end() }
+            } else if let lesson = runner.lesson, runner.inSession {
                 LessonPresenterView(lesson: lesson) { runner.end() }
             } else if let controller = runner.controller, runner.inSession {
                 LiveSessionView(controller: controller) { runner.end() }
@@ -523,6 +525,7 @@ private struct NextUpPanel: View {
     @AppStorage("run.game") private var game = false
     @AppStorage("run.speed") private var speedBonus = false
     @AppStorage("run.mode") private var mode = ScanMode.sweep.rawValue
+    @AppStorage("run.attendance") private var takeAttendance = true
     @AppStorage("run.showWaiting") private var showWaiting = false
     @AppStorage("run.shuffle") private var shuffleAnswers = false
     @AppStorage("run.theme") private var theme = ""
@@ -586,6 +589,9 @@ private struct NextUpPanel: View {
                             Text("Off").tag(0)
                             ForEach([10, 15, 20, 30, 45, 60, 90], id: \.self) { Text("\($0) seconds").tag($0) }
                         }
+                    }
+                    optionRow("Take attendance first") {
+                        Toggle("Take attendance first", isOn: $takeAttendance)
                     }
                     optionRow("Show who hasn't answered on the projector") {
                         Toggle("Show who hasn't answered on the projector", isOn: $showWaiting)

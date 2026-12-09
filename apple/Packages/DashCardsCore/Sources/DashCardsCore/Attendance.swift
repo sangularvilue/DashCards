@@ -51,6 +51,11 @@ extension Library {
 
     public mutating func deleteAttendance(_ id: UUID) { attendance.removeAll { $0.id == id } }
 
+    /// The class's attendance taken today, if any (the latest, if it was taken more than once).
+    public func attendanceToday(in classId: UUID, calendar: Calendar = .current, now: Date = Date()) -> AttendanceRecord? {
+        attendance(in: classId).first { calendar.isDate($0.date, inSameDayAs: now) }
+    }
+
     /// Every day a student was marked late or absent, across their classes, newest first.
     public func missedDays(of studentId: UUID) -> [(record: AttendanceRecord, status: AttendanceStatus)] {
         let mine = Set(enrollments.filter { $0.studentId == studentId }.map(\.id))

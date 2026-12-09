@@ -197,6 +197,40 @@ struct ProjectorView: View {
         }
     }
 
+    /// Taking attendance: the slide starts empty, and each student's name joins it as their card reads.
+    private func attendance(_ present: [WaitingStudent], _ theme: ProjectorTheme, h base: CGFloat) -> some View {
+        let n = present.count
+        let h = base * (n > 30 ? 0.62 : n > 20 ? 0.72 : n > 12 ? 0.85 : 1)
+        return VStack(alignment: .leading, spacing: base * 0.035) {
+            VStack(alignment: .leading, spacing: base * 0.015) {
+                Text("Who's here?").font(theme.display(base * 0.085)).tracking(theme.tracking(base * 0.085))
+                Text("Hold up your card, any way up, until your name appears.")
+                    .font(theme.body(base * 0.036)).foregroundStyle(theme.muted)
+            }
+            FlowLayout(spacing: h * 0.014) {
+                ForEach(present) { s in
+                    HStack(spacing: h * 0.012) {
+                        Text("\(s.card)").font(theme.display(h * 0.032)).monospacedDigit()
+                            .foregroundStyle(theme.onRight)
+                            .frame(minWidth: h * 0.054, minHeight: h * 0.054)
+                            .background(RoundedRectangle(cornerRadius: theme.radius(h * 0.009), style: .continuous).fill(theme.onRight.opacity(0.18)))
+                        Text(s.name).font(theme.body(h * 0.04, weight: .semibold)).foregroundStyle(theme.onRight)
+                    }
+                    .padding(.leading, h * 0.01).padding(.trailing, h * 0.024).padding(.vertical, h * 0.01)
+                    .background(RoundedRectangle(cornerRadius: theme.radius(h * 0.016), style: .continuous).fill(theme.right))
+                    .overlay {
+                        if let o = theme.outline {
+                            RoundedRectangle(cornerRadius: theme.radius(h * 0.016), style: .continuous).strokeBorder(o, lineWidth: theme.outlineWidth(h) * 0.6)
+                        }
+                    }
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(duration: 0.45, bounce: 0.3), value: present.map(\.card))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
     // MARK: Top bar
 
     private func topBar(_ st: ProjectorState, _ theme: ProjectorTheme, h: CGFloat) -> some View {
@@ -258,6 +292,8 @@ struct ProjectorView: View {
         switch st.phase {
         case .idle:
             centered("DashCards", sub: "Waiting for the teacher to start…", theme, h: h)
+        case .attendance:
+            attendance(st.present ?? [], theme, h: h)
         case .ready:
             centered("Get your cards ready",
                      sub: "Turn your card so your answer's letter is on top, then hold it up facing the front."
@@ -414,7 +450,13 @@ struct ProjectorView: View {
 
     @ViewBuilder
     private func footerLine(_ st: ProjectorState, _ theme: ProjectorTheme, h: CGFloat) -> some View {
-        if st.phase == .open && st.game {
+        if st.phase == .attendance {
+            HStack(spacing: h * 0.03) {
+                ThemedBar(fraction: Double(st.answered) / Double(max(1, st.expected)), fill: theme.bar, track: theme.track, height: h * 0.017)
+                    .animation(.easeOut(duration: 0.3), value: st.answered)
+                Text("\(st.answered) of \(st.expected) here").font(theme.body(h * 0.037, weight: .semibold)).monospacedDigit()
+            }
+        } else if st.phase == .open && st.game {
             // The countdown bar is already at the top; keep this one plain so they don't look alike.
             Text("\(st.answered) of \(st.expected) answered").font(theme.display(h * 0.045)).monospacedDigit()
         } else if st.phase == .open {

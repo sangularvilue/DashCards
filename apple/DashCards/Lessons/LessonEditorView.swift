@@ -812,6 +812,7 @@ struct PresentLessonSheet: View {
     @AppStorage("run.classId") private var classId = ""
     @AppStorage("run.timer") private var timerSec = 0
     @AppStorage("run.mode") private var mode = ScanMode.sweep.rawValue
+    @AppStorage("run.attendance") private var takeAttendance = true
     @AppStorage("run.showWaiting") private var showWaiting = false
     @AppStorage("run.shuffle") private var shuffleAnswers = false
     @AppStorage("run.teamRule") private var teamRule = ""
@@ -867,6 +868,7 @@ struct PresentLessonSheet: View {
                     }
                     Toggle("Shuffle answers (new letters each time)", isOn: $shuffleAnswers)
                     ShuffleSummary(questions: planned, on: shuffleAnswers)
+                    Toggle("Take attendance first", isOn: $takeAttendance)
                     Toggle("Show who hasn't answered on the projector", isOn: $showWaiting)
                     Picker("Camera", selection: $mode) {
                         Text("Hold and sweep").tag(ScanMode.sweep.rawValue)

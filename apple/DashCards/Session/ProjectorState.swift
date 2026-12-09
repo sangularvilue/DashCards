@@ -5,8 +5,9 @@ import Observation
 /// Everything the projector shows. Never includes who has or hasn't answered;
 /// the game scoreboard shows nicknames or first names only.
 struct ProjectorState: Equatable {
+    /// `attendance`: names appear as cards read, before the first question.
     /// `picture`: the question's wide picture alone, before the question opens.
-    enum Phase: Equatable { case idle, ready, picture, open, results, reveal, scoreboard, done, slide }
+    enum Phase: Equatable { case idle, attendance, ready, picture, open, results, reveal, scoreboard, done, slide }
     var phase: Phase = .idle
     var title = ""
     var index = 0
@@ -33,6 +34,8 @@ struct ProjectorState: Equatable {
     var teamRule: TeamRule?
     /// Students who haven't answered the open question, if the teacher shows them (card, name).
     var waiting: [WaitingStudent]?
+    /// Taking attendance: who's here so far, in the order they were found (`answered` of `expected`).
+    var present: [WaitingStudent]?
     /// Lessons: the top line instead of "Question 2 of 8".
     var label: String?
     /// Lessons: the slide showing (phase `.slide`), and the one after it, drawn ahead so it's ready.
@@ -47,7 +50,7 @@ struct ProjectorState: Equatable {
         a.phase == b.phase && a.title == b.title && a.index == b.index && a.total == b.total && a.question == b.question && a.image == b.image
             && a.options == b.options && a.letters == b.letters && a.endsAt == b.endsAt && a.answered == b.answered && a.expected == b.expected
             && a.counts == b.counts && a.correct == b.correct && a.leaderboard == b.leaderboard
-            && a.game == b.game && a.speedBonus == b.speedBonus && a.timerSec == b.timerSec && a.timeUp == b.timeUp && a.teamRule == b.teamRule && a.waiting == b.waiting
+            && a.game == b.game && a.speedBonus == b.speedBonus && a.timerSec == b.timerSec && a.timeUp == b.timeUp && a.teamRule == b.teamRule && a.waiting == b.waiting && a.present == b.present
             && a.label == b.label && a.slide == b.slide && a.nextSlide == b.nextSlide && a.callOn == b.callOn && a.themeId == b.themeId
     }
 }

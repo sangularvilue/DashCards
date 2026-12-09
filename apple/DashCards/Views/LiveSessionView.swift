@@ -199,6 +199,7 @@ struct LiveSessionView: View {
 
     private var phaseLabel: String {
         switch controller.phase {
+        case .attendance: "attendance"
         case .ready: "ready"
         case .picture: "showing the picture"
         case .open: "answering"

@@ -48,8 +48,17 @@ final class SessionRunner {
         l.onChange = { [weak self] in self?.pushSessionStatus() }
         self.lesson = l
         lessonBase = base
-        run(l.session)
-        l.start(at: at)
+        if l.session.phase == .attendance {
+            // The presentation opens once attendance is done.
+            l.session.onAttendanceDone = { [weak self, weak l] in
+                l?.start(at: at)
+                self?.pushSessionStatus()
+            }
+            run(l.session)
+        } else {
+            run(l.session)
+            l.start(at: at)
+        }
     }
 
     /// The presentation's controllers, continuing the class's last run when `resume` (and there
@@ -107,6 +116,7 @@ final class SessionRunner {
         choseThisDevice = false
         cameraSource = remoteHost.isConnected ? .phone : .thisDevice
         if cameraSource == .thisDevice { Task { await scanner.start() } }
+        scanner.setActive(c.isReading)
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = true
         #endif
@@ -116,7 +126,12 @@ final class SessionRunner {
     private func pushSessionStatus() {
         guard let c = controller, c.phase != .done else { return }
         let timeUp = c.lockedByTimer && c.phase == .results ? " · time's up, answers locked" : ""
-        if let l = lesson {
+        if c.phase == .attendance {
+            remoteHost.update(roster: c.rosterCards, active: true, counted: c.countedCards, button: c.advanceLabel,
+                              caption: "Attendance · \(c.here.count) of \(c.roster.count) here", inSession: true,
+                              answered: c.here.count, teacher: TeacherView(phase: .ready, total: c.total),
+                              companion: Self.companionInfo(c, lesson: lesson))
+        } else if let l = lesson {
             let caption: String
             if l.isAsking {
                 caption = (c.config.questionLabels?[safe: c.index] ?? "Question") + timeUp
@@ -142,7 +157,7 @@ final class SessionRunner {
         guard !onSlide, let q = c.question else { return TeacherView(phase: .slide) }
         let phase: TeacherView.Phase
         switch c.phase {
-        case .ready, .picture: return TeacherView(phase: .ready, total: c.total)
+        case .attendance, .ready, .picture: return TeacherView(phase: .ready, total: c.total)
         case .open: phase = .open
         case .results: phase = .locked
         case .reveal: phase = .revealed
@@ -171,7 +186,10 @@ final class SessionRunner {
         var info = CompanionInfo()
         let asking = c.phase == .open && !(l != nil && c.parked)
         if asking { info.endsAt = c.endsAt }
-        if let l {
+        if c.phase == .attendance {
+            info.now = "Attendance: \(c.here.count) of \(c.roster.count) here"
+            info.next = l?.step.map(l!.shortName) ?? c.config.set.questions.first?.text ?? ""
+        } else if let l {
             info.now = l.step.map(l.shortName) ?? ""
             info.next = l.nextStep.map(l.shortName) ?? "End of the presentation"
             // Notes only while no question is open: the status goes out on every counted card then.

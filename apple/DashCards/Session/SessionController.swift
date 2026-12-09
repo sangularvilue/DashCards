@@ -6,8 +6,9 @@ import DashCardsCore
 /// results, reveal the answer, show scores. Port of the web app's src/session.ts.
 @MainActor @Observable
 final class SessionController {
-    /// `picture`: a question's wide picture on its own, before the question opens (answers aren't read yet).
-    enum Phase: Equatable { case ready, picture, open, results, reveal, scoreboard, done }
+    /// `attendance`: before anything else, the class holds up their cards and each name appears on the
+    /// projector as it reads. `picture`: a question's wide picture on its own, before the question opens.
+    enum Phase: Equatable { case attendance, ready, picture, open, results, reveal, scoreboard, done }
 
     struct Config {
         var classGroup: ClassGroup
@@ -24,6 +25,8 @@ final class SessionController {
         var teamCount: Int = 2
         /// Team games: students count toward their team only once they've answered (`TeamGame.onlyAnswering`).
         var teamOnlyAnswering: Bool = UserDefaults.standard.object(forKey: "run.teamOnlyAnswering") as? Bool ?? true
+        /// Start by taking attendance: only the students found here are expected to answer.
+        var takeAttendance: Bool = UserDefaults.standard.object(forKey: "run.attendance") as? Bool ?? true
         /// List who hasn't answered yet on the projector.
         var showWaiting = false
         /// Give the options new letters, at random, each time a question is shown.
@@ -69,6 +72,81 @@ final class SessionController {
     var nextLabel: String?
     /// Lessons: a slide (or a look back at an earlier question) is showing, so the projector belongs to the lesson.
     private(set) var parked = false
+    /// Lessons: attendance is done, so the presentation can open (instead of the first question).
+    var onAttendanceDone: (() -> Void)?
+
+    // MARK: Attendance
+
+    /// Card reads while attendance was being taken.
+    private var attendanceReads = [Int: Int]()
+    /// Set by hand, or a student who turned up after attendance (late).
+    private var marked = [UUID: AttendanceStatus]()
+    /// Who's here, in the order they were found (the projector adds names as they come).
+    private(set) var arrivals = [UUID]()
+    /// Taking attendance, or took it: then only the students here are expected to answer.
+    private(set) var tookAttendance = false
+    /// Saved to the class's attendance for today.
+    private var attendanceRecordId = UUID()
+    private var attendanceDate = Date()
+    /// Two reads say someone's here, as in Take attendance (RoomCheckView).
+    private static let readsToBeHere = 2
+
+    func attendanceStatus(_ e: Enrollment) -> AttendanceStatus {
+        if let m = marked[e.id] { return m }
+        return (attendanceReads[e.card] ?? 0) >= Self.readsToBeHere ? .present : .absent
+    }
+
+    /// The students expected to answer: everyone, or with attendance, those here.
+    var here: [Enrollment] {
+        guard tookAttendance else { return roster }
+        let ids = Set(arrivals)
+        return roster.filter { ids.contains($0.id) }
+    }
+
+    /// Tap a student while taking attendance: present → late → absent.
+    func cycleAttendance(_ e: Enrollment) {
+        let order: [AttendanceStatus] = [.present, .late, .absent]
+        let s = attendanceStatus(e)
+        marked[e.id] = order[((order.firstIndex(of: s) ?? 0) + 1) % order.count]
+        refreshArrivals()
+        publish()
+    }
+
+    private func refreshArrivals() {
+        let ids = Set(roster.filter { attendanceStatus($0) != .absent }.map(\.id))
+        arrivals.removeAll { !ids.contains($0) }
+        for e in roster where ids.contains(e.id) && !arrivals.contains(e.id) { arrivals.append(e.id) }
+    }
+
+    /// Someone not marked here answered (came in late, or their card didn't read at the start).
+    private func arrived(_ id: UUID) {
+        guard tookAttendance, phase != .attendance, !arrivals.contains(id) else { return }
+        marked[id] = .late
+        arrivals.append(id)
+        saveAttendance()
+    }
+
+    private func saveAttendance() {
+        let statuses = Dictionary(uniqueKeysWithValues: roster.map { ($0.id, attendanceStatus($0)) })
+        let record = AttendanceRecord(id: attendanceRecordId, classId: config.classGroup.id, date: attendanceDate, statuses: statuses)
+        store.update { $0.save(record) }
+    }
+
+    /// "Everyone's here": attendance is saved, the teams are made from who's here, and the first question
+    /// (or the presentation) opens.
+    private func finishAttendance() {
+        saveAttendance()
+        if config.game, let rule = config.teamRule, !resumed || session.teamGame == nil {
+            var g = store.library.teamGame(for: config.classGroup.id, rule: rule, source: config.teamSource,
+                                           randomCount: config.teamCount, among: Set(arrivals))
+            g?.onlyAnswering = config.teamOnlyAnswering ? true : nil
+            session.teamGame = g
+            save()
+        }
+        phase = .ready
+        onActiveChange?(false)
+        if let onAttendanceDone { onAttendanceDone() } else { present() }
+    }
 
     /// `resuming`: an earlier run of the same presentation with this class, continued (its
     /// answers stay, and game scores carry on from them) instead of starting a new session.
@@ -101,9 +179,23 @@ final class SessionController {
                               speedBonus: config.speedBonus, teamGame: teamGame)
             session.lessonId = config.lessonId
         }
+        if config.takeAttendance {
+            tookAttendance = true
+            phase = .attendance
+            // Taken already today (Take attendance, or an earlier session): start from it and keep it up to date.
+            if let today = store.library.attendanceToday(in: config.classGroup.id) {
+                attendanceRecordId = today.id
+                attendanceDate = today.date
+                for e in roster { if let s = today.statuses[e.id] { marked[e.id] = s } }
+            }
+            refreshArrivals()
+        }
         store.update { $0.save(session) }
         publish()
     }
+
+    /// Reading cards now: taking attendance, or a question is open.
+    var isReading: Bool { phase == .attendance || phase == .open }
 
     /// This session continues an earlier run (a presentation resumed with the same class).
     private(set) var resumed = false
@@ -119,8 +211,9 @@ final class SessionController {
 
     var rosterCards: Set<Int> { Set(roster.map(\.card)) }
 
-    /// Cards whose answer has counted for the open question.
+    /// Cards whose answer has counted for the open question (taking attendance: the cards of those here).
     var countedCards: Set<Int> {
+        if phase == .attendance { return Set(here.map(\.card)) }
         guard phase == .open else { return [] }
         let ids = answers()
         return Set(roster.filter { ids[$0.id] != nil }.map(\.card))
@@ -158,6 +251,7 @@ final class SessionController {
     /// Card reads from the camera: (card, answer) pairs seen at time t (ms, `now()` clock).
     /// The answer is the edge held up; it's turned into an option here (true/false uses A and C).
     func ingest(_ reads: [(card: Int, answer: Int)], at t: Double) {
+        if phase == .attendance { ingestAttendance(reads); return }
         guard phase == .open, let tracker, let q = question else { return }
         var mine = [(card: Int, answer: Int)]()
         var changed = false
@@ -171,14 +265,36 @@ final class SessionController {
                 changed = true
             }
         }
-        if tracker.ingest(mine, at: t) || changed { publish() }
+        if tracker.ingest(mine, at: t) || changed {
+            if tookAttendance {
+                for card in tracker.answers().keys { if let e = byCard[card] { arrived(e.id) } }
+            }
+            publish()
+        }
+    }
+
+    /// Any edge up counts: two reads of a card and that student is here.
+    private func ingestAttendance(_ reads: [(card: Int, answer: Int)]) {
+        var changed = false
+        for r in reads {
+            if let e = byCard[r.card] {
+                attendanceReads[r.card, default: 0] += 1
+                if attendanceReads[r.card] == Self.readsToBeHere && marked[e.id] == nil { changed = true }
+            } else if strangers.insert(r.card).inserted {
+                changed = true
+            }
+        }
+        if changed {
+            refreshArrivals()
+            publish()
+        }
     }
 
     func answers() -> [UUID: LiveAnswer] {
         _ = revision // the tracker isn't observable; this makes views track changes to it
         var out = [UUID: LiveAnswer]()
         switch phase {
-        case .ready, .picture:
+        case .attendance, .ready, .picture:
             return out
         case .open:
             for (card, a) in tracker?.answers() ?? [:] {
@@ -223,6 +339,7 @@ final class SessionController {
 
     func open() {
         guard question != nil else { return }
+        if phase == .attendance { return }
         shuffleOrder()
         tracker = AnswerTracker(openedAt: Self.now(), mode: config.scanMode)
         lockedByTimer = false
@@ -262,7 +379,7 @@ final class SessionController {
             openedAt: Date().addingTimeInterval(-(Self.now() - openedMs) / 1000),
             lockedAt: Date(),
             timerSec: config.timerSec,
-            rosterIds: roster.map(\.id),
+            rosterIds: here.map(\.id),
             responses: responses
         ))
         endsAt = nil
@@ -274,6 +391,7 @@ final class SessionController {
 
     /// The teacher enters or changes a student's answer by hand (nil clears it).
     func setManual(_ enrollmentId: UUID, _ answer: Int?) {
+        if answer != nil { arrived(enrollmentId) }
         switch phase {
         case .open:
             overrides[enrollmentId] = .some(answer)
@@ -307,6 +425,7 @@ final class SessionController {
     /// The big button.
     func advance() {
         switch phase {
+        case .attendance: finishAttendance()
         case .ready: present()
         case .picture: open()
         case .open: lock()
@@ -320,6 +439,9 @@ final class SessionController {
     var advanceLabel: String {
         let nextQ = nextLabel ?? (isLast ? "Finish" : "Next question")
         switch phase {
+        case .attendance:
+            let start = onAttendanceDone == nil ? "Show first question" : "Start"
+            return here.count == roster.count ? "Everyone's here · \(start)" : "\(start) with \(here.count) here"
         case .ready: return "Show first question"
         case .picture: return "Show the question"
         case .open: return "Lock answers"
@@ -345,7 +467,7 @@ final class SessionController {
 
     /// Lessons: ask question `i` now (locking any open one first).
     func ask(_ i: Int) {
-        guard config.set.questions.indices.contains(i) else { return }
+        guard config.set.questions.indices.contains(i), phase != .attendance else { return }
         leavingScoreboard()
         if phase == .open { lock() }
         parked = false
@@ -366,6 +488,7 @@ final class SessionController {
         parked = false // the end screen (or the podium) is the session's
         timerTask?.cancel()
         if phase == .open { lock() }
+        if phase == .attendance { saveAttendance() }
         keepCallOn()
         session.endedAt = Date()
         phase = .done
@@ -525,9 +648,10 @@ final class SessionController {
         st.title = config.title
         st.index = index
         st.total = total
-        st.expected = roster.count
+        st.expected = here.count
         st.answered = answers().count
         switch phase {
+        case .attendance: st.phase = .attendance
         case .ready: st.phase = .ready
         case .picture: st.phase = .picture
         case .open: st.phase = .open
@@ -536,7 +660,13 @@ final class SessionController {
         case .scoreboard: st.phase = .scoreboard
         case .done: st.phase = .done
         }
-        if phase != .ready && phase != .done, let q = question {
+        if phase == .attendance {
+            let byId = Dictionary(roster.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            st.present = arrivals.compactMap { byId[$0] }.map { WaitingStudent(card: $0.card, name: displayName($0)) }
+            st.expected = roster.count
+            st.answered = arrivals.count
+        }
+        if phase != .attendance && phase != .ready && phase != .done, let q = question {
             st.question = q.text
             st.image = q.image
             st.options = displayOrder.map { q.options[$0] }
@@ -553,7 +683,7 @@ final class SessionController {
         if phase == .open { st.endsAt = endsAt }
         if phase == .open && config.showWaiting {
             let done = answers()
-            st.waiting = roster.filter { done[$0.id] == nil }.map { WaitingStudent(card: $0.card, name: displayName($0)) }
+            st.waiting = here.filter { done[$0.id] == nil }.map { WaitingStudent(card: $0.card, name: displayName($0)) }
         }
         if phase == .results || phase == .reveal {
             let c = counts()

@@ -214,8 +214,9 @@ extension Library {
 
     /// A team game for this class, if the source gives at least two teams with students in it.
     /// `.random` shuffles the class into `randomCount` teams for this game only.
-    public func teamGame(for classId: UUID, rule: TeamRule, source: TeamSource, randomCount: Int = 2) -> TeamGame? {
-        let roster = self.roster(classId)
+    /// `among`: only these enrollments play (the students the session's attendance found here).
+    public func teamGame(for classId: UUID, rule: TeamRule, source: TeamSource, randomCount: Int = 2, among: Set<UUID>? = nil) -> TeamGame? {
+        let roster = self.roster(classId).filter { among?.contains($0.id) ?? true }
         var teams: [Team]
         var teamOf = [UUID: UUID]()
         switch source {

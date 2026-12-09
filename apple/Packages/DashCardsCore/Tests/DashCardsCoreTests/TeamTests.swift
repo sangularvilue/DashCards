@@ -78,6 +78,32 @@ final class TeamTests: XCTestCase {
         // Saved games from before the setting score as they did.
         XCTAssertNil(TeamGame(rule: .average, teams: [], teamOf: [:]).onlyAnswering)
     }
+
+    func testTeamsFromWhoIsHere() throws {
+        var lib = Library.sample()
+        let cls = lib.classes[0].id
+        let roster = lib.roster(cls)
+        let here = Set(roster.prefix(4).map(\.id))
+        let g = try XCTUnwrap(lib.teamGame(for: cls, rule: .average, source: .random, randomCount: 2, among: here))
+        XCTAssertEqual(Set(g.teamOf.keys), here)
+        lib.shuffleTeams(in: cls, count: 3)
+        // A saved team with nobody here sits out.
+        let firstTeam = lib.teams(in: cls)[0].id
+        let without = Set(lib.roster(cls).filter { $0.teamId != firstTeam }.map(\.id))
+        let saved = try XCTUnwrap(lib.teamGame(for: cls, rule: .average, source: .classTeams, among: without))
+        XCTAssertFalse(saved.teams.contains { $0.id == firstTeam })
+    }
+
+    func testAttendanceToday() {
+        var lib = Library()
+        let cls = UUID()
+        let yesterday = Date().addingTimeInterval(-86_400 * 2)
+        lib.save(AttendanceRecord(classId: cls, date: yesterday, statuses: [:]))
+        XCTAssertNil(lib.attendanceToday(in: cls))
+        let today = AttendanceRecord(classId: cls, statuses: [UUID(): .present])
+        lib.save(today)
+        XCTAssertEqual(lib.attendanceToday(in: cls)?.id, today.id)
+    }
 }
 
 final class HouseTests: XCTestCase {

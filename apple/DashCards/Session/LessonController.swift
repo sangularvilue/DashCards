@@ -99,12 +99,12 @@ final class LessonController {
 
     /// The big button, →, Space, the clicker.
     func advance() {
-        if isAsking { session.advance() } else { go(position + 1) }
+        if session.phase == .attendance || isAsking { session.advance() } else { go(position + 1) }
     }
 
     /// ←, Page Up, the phone's other volume button.
     func back() {
-        guard position > 0 else { return }
+        guard position > 0, session.phase != .attendance else { return }
         go(position - 1)
     }
 
@@ -116,7 +116,7 @@ final class LessonController {
     }
 
     var advanceLabel: String {
-        isAsking ? session.advanceLabel : label(after: position)
+        session.phase == .attendance || isAsking ? session.advanceLabel : label(after: position)
     }
 
     /// What the button says to leave step `i`.
