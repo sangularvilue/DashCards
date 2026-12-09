@@ -22,6 +22,8 @@ final class SessionController {
         var teamSource: TeamSource = .random
         /// How many teams when they're random.
         var teamCount: Int = 2
+        /// Team games: students count toward their team only once they've answered (`TeamGame.onlyAnswering`).
+        var teamOnlyAnswering: Bool = UserDefaults.standard.object(forKey: "run.teamOnlyAnswering") as? Bool ?? true
         /// List who hasn't answered yet on the projector.
         var showWaiting = false
         /// Give the options new letters, at random, each time a question is shown.
@@ -81,6 +83,7 @@ final class SessionController {
                 earlier.teamGame = config.teamRule.flatMap {
                     store.library.teamGame(for: config.classGroup.id, rule: $0, source: config.teamSource, randomCount: config.teamCount)
                 }
+                earlier.teamGame?.onlyAnswering = config.teamOnlyAnswering ? true : nil
             }
             earlier.game = config.game
             earlier.speedBonus = config.speedBonus
@@ -90,9 +93,10 @@ final class SessionController {
             resumed = true
             boardBase = earlier.asked.count // the first scoreboard after resuming shows today's gains
         } else {
-            let teamGame = config.game ? config.teamRule.flatMap {
+            var teamGame = config.game ? config.teamRule.flatMap {
                 store.library.teamGame(for: config.classGroup.id, rule: $0, source: config.teamSource, randomCount: config.teamCount)
             } : nil
+            teamGame?.onlyAnswering = config.teamOnlyAnswering ? true : nil
             session = Session(classId: config.classGroup.id, setId: config.set.id, setName: config.set.name, game: config.game,
                               speedBonus: config.speedBonus, teamGame: teamGame)
             session.lessonId = config.lessonId

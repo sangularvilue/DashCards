@@ -86,6 +86,7 @@ struct TeamGameOptions: View {
     /// Empty until the teacher picks: then houses if the class has them (see `preferredTeamSource`).
     @AppStorage("run.teamSource") private var source = ""
     @AppStorage("run.teamCount") private var count = 2
+    @AppStorage("run.teamOnlyAnswering") private var onlyAnswering = true
     @State private var editingClassTeams = false
     @State private var editingHouses = false
 
@@ -122,6 +123,14 @@ struct TeamGameOptions: View {
                 Text(rule.explanation + (available(src) ? "" : " " + missing(src)))
                     .font(.system(size: 12)).foregroundStyle(available(src) ? Theme.textFaint : Theme.wrong)
                     .fixedSize(horizontal: false, vertical: true)
+                if rule != .total {
+                    Toggle("Don't count absent students", isOn: $onlyAnswering).font(.system(size: 13))
+                    Text(onlyAnswering
+                         ? "A student counts for their team from the first question they answer, so someone who's away doesn't cost their team. After that, a skipped question counts as wrong."
+                         : "Every student on the roster counts for their team on every question; anyone who doesn't answer, absent or not, counts as wrong. Best for tests.")
+                        .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let classId, src != .random, let g = lib.teamGame(for: classId, rule: rule, source: src) {
                     // The teams exactly as the scoreboard will name them.
                     Text("Playing: " + g.teams.map { t in "\(t.name) (\(g.teamOf.values.filter { $0 == t.id }.count))" }.joined(separator: " · "))

@@ -53,11 +53,15 @@ public struct TeamGame: Codable, Hashable, Sendable {
     public var teams: [Team]
     /// Enrollment → team, at the start of the session.
     public var teamOf: [UUID: UUID]
+    /// Students count toward their team only from the first question they answer, so someone
+    /// absent doesn't cost their team on every question. nil (games before this existed): everyone counts.
+    public var onlyAnswering: Bool?
 
-    public init(rule: TeamRule, teams: [Team], teamOf: [UUID: UUID]) {
+    public init(rule: TeamRule, teams: [Team], teamOf: [UUID: UUID], onlyAnswering: Bool = false) {
         self.rule = rule
         self.teams = teams
         self.teamOf = teamOf
+        self.onlyAnswering = onlyAnswering ? true : nil
     }
 }
 
@@ -87,10 +91,16 @@ public enum GameScoring {
     public static func teamScores<C: Collection>(_ asked: C, game: TeamGame, speedBonus: Bool) -> [UUID: Int] where C.Element == AskedQuestion {
         var out = [UUID: Int]()
         for t in game.teams { out[t.id] = 0 }
-        for a in asked where a.question.correct != nil {
-            // Members present for this question, per team.
+        // With `onlyAnswering`, everyone who has answered a question so far, this one included.
+        var answered = Set<UUID>()
+        for a in asked {
+            answered.formUnion(a.responses.map(\.enrollmentId))
+            guard a.question.correct != nil else { continue }
+            // Members who count for this question, per team.
             var size = [UUID: Int](), sum = [UUID: Int](), right = [UUID: Int]()
-            for id in a.rosterIds { if let t = game.teamOf[id] { size[t, default: 0] += 1 } }
+            for id in a.rosterIds where game.onlyAnswering != true || answered.contains(id) {
+                if let t = game.teamOf[id] { size[t, default: 0] += 1 }
+            }
             for r in a.responses {
                 guard let t = game.teamOf[r.enrollmentId] else { continue }
                 let p = points(r, in: a, speedBonus: speedBonus)

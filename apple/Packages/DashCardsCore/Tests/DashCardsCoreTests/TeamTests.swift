@@ -55,6 +55,29 @@ final class TeamTests: XCTestCase {
         XCTAssertEqual(GameScoring.teamScores([q], game: game, speedBonus: true), [x.id: 1, y.id: 1])
         XCTAssertEqual(GameScoring.studentScores([q], speedBonus: true), [a: 1000, b: 500])
     }
+
+    func testAbsentStudentsDontCostTheirTeam() {
+        // X: a, b, and absent "gone". Y: c, d. Everyone here answers right on Q1; on Q2 b skips.
+        let a = UUID(), b = UUID(), gone = UUID(), c = UUID(), d = UUID(), late = UUID()
+        let x = Team(name: "X"), y = Team(name: "Y")
+        let teamOf = [a: x.id, b: x.id, gone: x.id, c: y.id, d: y.id, late: y.id]
+        func right(_ ids: UUID...) -> [StudentResponse] { ids.map { StudentResponse(enrollmentId: $0, answer: 0, rtMs: 1000, changes: 0) } }
+        let roster = [a, b, gone, c, d, late]
+        let asked = [AskedQuestion(question: question(0), openedAt: Date(), lockedAt: Date(), timerSec: 0, rosterIds: roster, responses: right(a, b, c, d)),
+                     AskedQuestion(question: question(0), openedAt: Date(), lockedAt: Date(), timerSec: 0, rosterIds: roster, responses: right(a, c, d, late))]
+        func score(_ rule: TeamRule, only: Bool) -> [UUID: Int] {
+            GameScoring.teamScores(asked, game: TeamGame(rule: rule, teams: [x, y], teamOf: teamOf, onlyAnswering: only), speedBonus: false)
+        }
+        // Everyone counts: the absent student drags X down on both questions, "late" drags Y on Q1.
+        XCTAssertEqual(score(.average, only: false), [x.id: 667 + 333, y.id: 667 + 1000])
+        // Only students who've answered: "gone" never counts; b still counts on Q2 after skipping it;
+        // "late" counts from Q2, when they first answer.
+        XCTAssertEqual(score(.average, only: true), [x.id: 1000 + 500, y.id: 1000 + 1000])
+        XCTAssertEqual(score(.rounds, only: true), [x.id: 1, y.id: 2])
+        XCTAssertEqual(score(.total, only: true), score(.total, only: false), "absent students never cost a total")
+        // Saved games from before the setting score as they did.
+        XCTAssertNil(TeamGame(rule: .average, teams: [], teamOf: [:]).onlyAnswering)
+    }
 }
 
 final class HouseTests: XCTestCase {
