@@ -161,18 +161,18 @@ struct LiveSessionView: View {
     }
 
     private var questionPills: some View {
-        let asked = controller.session.asked
+        let asked = Dictionary(controller.session.asked.map { ($0.question.id, $0) }, uniquingKeysWith: { $1 })
         return HStack(spacing: 6) {
             ForEach(0..<controller.total, id: \.self) { i in
                 let isCurrent = i == controller.index && controller.phase != .ready
-                let done = i < asked.count && !(isCurrent && controller.phase == .open)
+                let done = asked[controller.config.set.questions[i].id]
                 Group {
                     if isCurrent {
                         Text("\(i + 1) · \(phaseLabel)").fontWeight(.semibold).foregroundStyle(.white)
                             .padding(.horizontal, 12).padding(.vertical, 4)
                             .background(Capsule().fill(Theme.accent))
-                    } else if done {
-                        Text("\(i + 1)\(rightSummary(asked[i]))").foregroundStyle(Theme.right)
+                    } else if let done {
+                        Text("\(i + 1)\(rightSummary(done))").foregroundStyle(Theme.right)
                             .help("Question \(i + 1): how many got it right")
                             .padding(.horizontal, 10).padding(.vertical, 4)
                             .background(Capsule().fill(Theme.right.opacity(0.12)))
@@ -302,7 +302,7 @@ struct LiveSessionView: View {
 
     private var answeredCard: some View {
         let answers = controller.answers()
-        let roster = controller.roster
+        let roster = controller.here
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("Answered").foregroundStyle(Theme.inkLine).font(.system(size: 13, weight: .medium))
@@ -345,7 +345,7 @@ struct LiveSessionView: View {
 
     @ViewBuilder private var cameraCard: some View {
         let answers = controller.answers()
-        let waiting = controller.roster.filter { answers[$0.id] == nil }
+        let waiting = controller.here.filter { answers[$0.id] == nil }
         VStack(alignment: .leading, spacing: 10) {
             if runner.cameraSource == .phone && remoteHost.state != .off {
                 phoneStatus

@@ -103,7 +103,7 @@ struct CourseTestList: View {
                     }
                 }
             }
-            .navigationTitle("\(lib.course(courseId)?.name ?? "") tests")
+            .navigationTitle("\(lib.course(courseId)?.name ?? "") paper tests")
             .navigationDestination(for: UUID.self) { TestPage(testId: $0) }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -164,7 +164,7 @@ struct CourseTestsSection: View {
                 Button { scanning = true } label: { Label("Scan tests", systemImage: "doc.viewfinder") }
                 Button { importing = true } label: { Label("Import scans…", systemImage: "square.and.arrow.down") }
             }
-        } header: { Text("Tests") } footer: { Text("Printed one per student, answered with a pen, scanned and graded.") }
+        } header: { Text("Paper tests") } footer: { Text("Printed one per student, answered with a pen, scanned and graded.") }
         .sheet(isPresented: $scanning) { TestScanView(courseId: courseId) }
         .sheet(isPresented: $importing) { ScanImportView(courseId: courseId) }
         .confirmationDialog("Delete \(deleting?.displayName ?? "this test") and its scans and grades?",

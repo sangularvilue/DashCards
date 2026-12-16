@@ -15,6 +15,7 @@ struct CoursesView: View {
     @State private var showNew = false
     @State private var path = NavigationPath()
     @State private var newQuizFor: UUID?
+    @State private var newReviewFor: UUID?
     @State private var newLessonFor: UUID?
     @State private var action: CourseAction?
     @State private var sharing: ShareChoice?
@@ -68,6 +69,9 @@ struct CoursesView: View {
             .sheet(item: $newQuizFor) { courseId in
                 NewQuizSheet(courseId: courseId) { id, _ in path.append(Route.questionSet(id)) }
             }
+            .sheet(item: $newReviewFor) { courseId in
+                NewQuizSheet(courseId: courseId, review: true) { id, _ in path.append(Route.questionSet(id)) }
+            }
             .sheet(item: $newLessonFor) { courseId in
                 NewLessonSheet(courseId: courseId) { path.append(Route.lesson($0)) }
             }
@@ -91,7 +95,8 @@ struct CoursesView: View {
     /// A course: its name and counts, its classes, then its quizzes, tests and presentations.
     private func courseCard(_ course: Course, _ lib: Library) -> some View {
         let classes = lib.classes(in: course.id)
-        let sets = lib.questionSets(in: course.id)
+        let sets = lib.questionSets(in: course.id).filter { !$0.isReview }
+        let reviews = lib.questionSets(in: course.id).filter(\.isReview)
         let tests = lib.tests(in: course.id)
         let lessons = lib.lessons(in: course.id)
         let students = Set(classes.flatMap { lib.roster($0.id).map(\.studentId) }).count
@@ -104,6 +109,7 @@ struct CoursesView: View {
                         CountPill(count: classes.count, noun: "class", plural: "classes")
                         CountPill(count: students, noun: "student")
                         CountPill(count: sets.count, noun: "quiz", plural: "quizzes")
+                        if !reviews.isEmpty { CountPill(count: reviews.count, noun: "review set") }
                         CountPill(count: tests.count, noun: "test")
                         CountPill(count: lessons.count, noun: "presentation")
                     }
@@ -160,8 +166,22 @@ struct CoursesView: View {
                     }
                 }
             }
+            if !reviews.isEmpty {
+                group("Review sets") {
+                    ForEach(Array(reviews.enumerated()), id: \.element.id) { i, set in
+                        if i > 0 { RowDivider(inset: 46) }
+                        NavigationLink(value: Route.questionSet(set.id)) {
+                            PhoneRow(title: set.name, subtitle: "\(set.questions.count) question\(set.questions.count == 1 ? "" : "s")") {
+                                SymbolTile(systemImage: "list.bullet.rectangle", size: 34)
+                            } trailing: { EmptyView() }
+                        }
+                        .buttonStyle(PressableStyle())
+                        .contextMenu { Button { sharing = .quiz(set.id) } label: { Label("Share…", systemImage: "square.and.arrow.up") } }
+                    }
+                }
+            }
             if !tests.isEmpty {
-                group("Tests") {
+                group("Paper tests") {
                     ForEach(Array(tests.enumerated()), id: \.element.id) { i, test in
                         if i > 0 { RowDivider(inset: 46) }
                         NavigationLink(value: Route.test(test.id)) {
@@ -193,11 +213,17 @@ struct CoursesView: View {
                 Button { newQuizFor = course.id } label: { Label("Quiz", systemImage: "plus") }
                     .buttonStyle(PhoneSecondaryButtonStyle())
                     .accessibilityLabel("New quiz")
+                Button { newReviewFor = course.id } label: { Label("Review set", systemImage: "plus") }
+                    .buttonStyle(PhoneSecondaryButtonStyle())
+                    .accessibilityLabel("New review set")
+            }
+            .padding(.top, 14)
+            HStack(spacing: 10) {
                 Button { newLessonFor = course.id } label: { Label("Presentation", systemImage: "plus") }
                     .buttonStyle(PhoneSecondaryButtonStyle())
                     .accessibilityLabel("New presentation")
             }
-            .padding(.top, 14)
+            .padding(.top, 10)
             VStack(spacing: 0) {
                 OpenSharedFileButton(courseId: course.id)
                     .buttonStyle(.plain)
@@ -242,6 +268,7 @@ struct CourseDetailView: View {
     @State private var confirmDelete = false
     @State private var openSet: UUID?
     @State private var showNewQuiz = false
+    @State private var showNewReview = false
     @State private var sharing = false
     @State private var openTest: UUID?
     @State private var draft: String?
@@ -270,19 +297,29 @@ struct CourseDetailView: View {
                     }
                 } header: { Text("Classes") } footer: { Text("Each period or section of this course is a class with its own roster and cards. Its classes share the quizzes and tests below.") }
                 Section {
-                    ForEach(lib.questionSets(in: courseId)) { set in
+                    ForEach(lib.questionSets(in: courseId).filter { !$0.isReview }) { set in
                         NavigationLink(value: Route.questionSet(set.id)) {
                             LabeledContent(set.name, value: "\(set.questions.count) questions")
                         }
                     }
                     .onDelete { idx in
-                        let sets = lib.questionSets(in: courseId)
+                        let sets = lib.questionSets(in: courseId).filter { !$0.isReview }
                         store.update { l in idx.forEach { l.deleteQuestionSet(sets[$0].id) } }
                     }
                     Button { showNewQuiz = true } label: { Label("New quiz", systemImage: "plus") }
                     Button { sharing = true } label: { Label("Share as a module…", systemImage: "square.and.arrow.up") }
                         .disabled(lib.questionSets(in: courseId).allSatisfy { $0.questions.isEmpty })
                 } header: { Text("Quizzes") } footer: { Text("Every class of this course can use these.") }
+                Section("Review sets") {
+                    let reviews = lib.questionSets(in: courseId).filter(\.isReview)
+                    ForEach(reviews) { set in
+                        NavigationLink(value: Route.questionSet(set.id)) {
+                            LabeledContent(set.name, value: "\(set.questions.count) questions")
+                        }
+                    }
+                    .onDelete { idx in store.update { l in idx.forEach { l.deleteQuestionSet(reviews[$0].id) } } }
+                    Button { showNewReview = true } label: { Label("New review set", systemImage: "plus") }
+                }
                 CourseTestsSection(courseId: courseId) { openTest = $0 }
                 Section {
                     Button("Delete course", role: .destructive) { confirmDelete = true }
@@ -296,6 +333,7 @@ struct CourseDetailView: View {
             .navigationDestination(item: $openSet) { QuestionSetEditor(setId: $0) }
             .navigationDestination(item: $openTest) { TestPage(testId: $0) }
             .sheet(isPresented: $showNewQuiz) { NewQuizSheet(courseId: courseId) { id, _ in openSet = id } }
+            .sheet(isPresented: $showNewReview) { NewQuizSheet(courseId: courseId, review: true) { id, _ in openSet = id } }
             .sheet(isPresented: $sharing) { ShareSheet(courseId: courseId) }
             .confirmationDialog("Delete \(course.name), its classes, quizzes, tests and history?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {

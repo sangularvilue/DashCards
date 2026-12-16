@@ -241,7 +241,7 @@ struct ShareSheet: View {
         var index = [UUID: Int]()
         for s in lib.questionSets(in: courseId) where chosen.contains(.quiz(s.id)) || planned.contains(s.id) {
             index[s.id] = contents.count
-            contents.append(.quiz(SharedQuiz(name: s.name, questions: s.questions)))
+            contents.append(.quiz(SharedQuiz(name: s.name, questions: s.questions, review: s.review)))
         }
         for t in lib.tests(in: courseId) where chosen.contains(.test(t.id)) || planned.contains(t.id) {
             index[t.id] = contents.count

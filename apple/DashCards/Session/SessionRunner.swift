@@ -35,9 +35,12 @@ final class SessionRunner {
 
     var inSession: Bool { controller.map { $0.phase != .done } ?? false }
 
-    func start(_ config: SessionController.Config) {
+    /// `resume`: carries on the class's unfinished run of this quiz, if there is one. Otherwise a new
+    /// run; earlier ones stay in history.
+    func start(_ config: SessionController.Config, resume: Bool = false) {
         lesson = nil
-        run(SessionController(config: config, store: store))
+        let earlier = resume ? store.library.resumableRun(of: config.set, classId: config.classGroup.id)?.session : nil
+        run(SessionController(config: config, store: store, resuming: earlier))
     }
 
     /// Presents a lesson to a class, with the session options in `base` (class, countdown, game, camera…).
@@ -198,8 +201,8 @@ final class SessionRunner {
         } else {
             let qs = c.config.set.questions
             info.now = c.phase == .ready ? c.config.title : (c.question?.text ?? "")
-            let n = c.phase == .ready ? c.index : c.index + 1
-            info.next = qs.indices.contains(n) ? qs[n].text : "End of the quiz"
+            let n = c.phase == .ready ? c.index : c.nextIndex
+            info.next = n.flatMap { qs[safe: $0]?.text } ?? "End of the quiz"
         }
         return info
     }
@@ -265,7 +268,7 @@ final class SessionRunner {
         guard !inSession else { return }
         let config = SessionSetupView.savedConfig(store.library)
         remoteHost.update(roster: [], active: false, counted: [],
-                          button: config == nil ? "" : "Start",
+                          button: config.map { store.library.resumableRun(of: $0.set, classId: $0.classGroup.id) == nil ? "Start" : "Resume" } ?? "",
                           caption: config?.title ?? "Choose a class and a quiz with questions on the Mac or iPad",
                           inSession: false)
     }
@@ -279,7 +282,7 @@ final class SessionRunner {
             } else if let controller, inSession {
                 controller.advance()
             } else if let config = SessionSetupView.savedConfig(store.library) {
-                start(config)
+                start(config, resume: true)
             }
         case .endSession:
             if inSession { end() }

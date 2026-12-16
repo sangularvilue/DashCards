@@ -13,6 +13,7 @@ struct QuestionSetEditor: View {
             List {
                 Section {
                     TextField("Set name", text: Binding(get: { set.name }, set: { v in var s = set; s.name = v; store.update { $0.save(s) } }))
+                    Toggle("Review set", isOn: Binding(get: { set.isReview }, set: { v in var s = set; s.isReview = v; store.update { $0.save(s) } }))
                 }
                 Section {
                     ForEach(Array(set.questions.enumerated()), id: \.element.id) { i, q in
@@ -49,7 +50,7 @@ struct QuestionSetEditor: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button { sharing = .quiz(set.id) } label: { Label("Share quiz…", systemImage: "doc.badge.plus") }
+                        Button { sharing = .quiz(set.id) } label: { Label(set.isReview ? "Share…" : "Share quiz…", systemImage: "doc.badge.plus") }
                         ShareLink(item: QuestionsText.text(for: set.questions)) { Label("Copy as text", systemImage: "doc.on.doc") }
                     } label: { Label("Share", systemImage: "square.and.arrow.up") }
                         .disabled(set.questions.isEmpty)

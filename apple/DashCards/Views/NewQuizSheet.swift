@@ -16,6 +16,7 @@ struct NewQuizSheet: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let courseId: UUID
+    var review = false
     let onCreated: (_ setId: UUID, _ openEditor: Bool) -> Void
     @State private var mode = Mode.write
     @State private var name = ""
@@ -26,7 +27,7 @@ struct NewQuizSheet: View {
 
     var body: some View {
         let parsed = QuestionImport.parse(text)
-        let defaultName = "Quiz \(store.library.questionSets(in: courseId).count + 1)"
+        let defaultName = "\(review ? "Review set" : "Quiz") \(store.library.questionSets(in: courseId).filter { $0.isReview == review }.count + 1)"
         NavigationStack {
             Form {
                 Section {
@@ -36,7 +37,7 @@ struct NewQuizSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    TextField("Quiz name", text: $name, prompt: Text(parsed.name ?? defaultName))
+                    TextField(review ? "Name" : "Quiz name", text: $name, prompt: Text(parsed.name ?? defaultName))
                 }
                 if mode == .importing {
                     Section {
@@ -79,7 +80,7 @@ struct NewQuizSheet: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("New quiz")
+            .navigationTitle(review ? "New review set" : "New quiz")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -109,7 +110,7 @@ struct NewQuizSheet: View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         let finalName = !trimmed.isEmpty ? trimmed : (mode == .importing ? parsed.name : nil) ?? defaultName
         let questions = mode == .importing ? parsed.questions : []
-        guard let set = store.update({ $0.addQuestionSet(to: courseId, name: finalName, questions: questions) }) else { return }
+        guard let set = store.update({ $0.addQuestionSet(to: courseId, name: finalName, questions: questions, review: review) }) else { return }
         dismiss()
         onCreated(set.id, true) // open it either way, to write or to check the imported questions
     }

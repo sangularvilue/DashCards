@@ -16,7 +16,7 @@ struct RunView: View {
                 } else if let controller = runner.controller, runner.inSession {
                     LiveSessionView(controller: controller) { runner.end() }
                 } else {
-                    SessionSetupView(finished: runner.finished) { runner.start($0) }.phoneRootPage()
+                    SessionSetupView(finished: runner.finished) { runner.start($0, resume: $1) }.phoneRootPage()
                 }
             }
             .navigationTitle("Run")
@@ -27,6 +27,58 @@ struct RunView: View {
         .onAppear { runner.pushIdleStatus() }
         .onChange(of: classId) { runner.pushIdleStatus() }
         .onChange(of: setId) { runner.pushIdleStatus() }
+    }
+}
+
+/// Start, or for a class partway through the quiz, Resume and Start over.
+struct StartQuizButtons: View {
+    @Environment(LibraryStore.self) private var store
+    let set: QuestionSet?
+    let classId: UUID?
+    var large = false
+    let disabled: Bool
+    let onStart: (_ config: SessionController.Config, _ resume: Bool) -> Void
+
+    var body: some View {
+        let run = set.flatMap { s in classId.flatMap { store.library.resumableRun(of: s, classId: $0) } }
+        VStack(spacing: 8) {
+            Button { start(resume: run != nil) } label: {
+                Label(run.map { "Resume · \($0.next + 1) of \(set?.questions.count ?? 0)" } ?? set.map { "Start \($0.name)" } ?? "Start", systemImage: "play.fill")
+            }
+            .buttonStyle(PrimaryButtonStyle(large: large))
+            .keyboardShortcut(.return, modifiers: .command)
+            if run != nil {
+                if large {
+                    Button("Start over") { start(resume: false) }.buttonStyle(PhoneSecondaryButtonStyle())
+                } else {
+                    Button("Start over") { start(resume: false) }.buttonStyle(SecondaryButtonStyle())
+                }
+            }
+        }
+        .disabled(disabled)
+    }
+
+    private func start(resume: Bool) {
+        if let config = SessionSetupView.savedConfig(store.library) { onStart(config, resume) }
+    }
+}
+
+/// A course's quizzes, then its review sets, as a picker's choices.
+struct QuizChoices: View {
+    let sets: [QuestionSet]
+
+    var body: some View {
+        let quizzes = sets.filter { !$0.isReview }, reviews = sets.filter(\.isReview)
+        if reviews.isEmpty {
+            rows(quizzes)
+        } else {
+            if !quizzes.isEmpty { Section("Quizzes") { rows(quizzes) } }
+            Section("Review sets") { rows(reviews) }
+        }
+    }
+
+    private func rows(_ list: [QuestionSet]) -> some View {
+        ForEach(list) { s in Text("\(s.name) · \(s.questions.count)").tag(s.id.uuidString) }
     }
 }
 
@@ -58,7 +110,7 @@ struct SessionSetupView: View {
 
     @Environment(LibraryStore.self) private var store
     let finished: Session?
-    let onStart: (SessionController.Config) -> Void
+    let onStart: (_ config: SessionController.Config, _ resume: Bool) -> Void
     @AppStorage("run.classId") private var classId = ""
     @AppStorage("run.setId") private var setId = ""
     @AppStorage("run.timer") private var timerSec = 0
@@ -166,7 +218,7 @@ struct SessionSetupView: View {
                 Menu {
                     Picker("Quiz", selection: Binding(get: { set?.id.uuidString ?? "" }, set: { setId = $0 })) {
                         if sets.isEmpty { Text("No quizzes in this course yet").tag("") }
-                        ForEach(sets) { s in Text("\(s.name) · \(s.questions.count)").tag(s.id.uuidString) }
+                        QuizChoices(sets: sets)
                     }
                 } label: {
                     PhoneRow(title: set?.name ?? "No quizzes yet",
@@ -201,7 +253,7 @@ struct SessionSetupView: View {
 
             HStack(spacing: 10) {
                 if let set {
-                    Button(set.questions.isEmpty ? "Add questions" : "Edit quiz") { editingSet = set.id }
+                    Button(set.questions.isEmpty ? "Add questions" : set.isReview ? "Edit" : "Edit quiz") { editingSet = set.id }
                         .buttonStyle(PhoneSecondaryButtonStyle())
                 }
                 if let cls {
@@ -213,13 +265,8 @@ struct SessionSetupView: View {
             options(cls: cls, set: set)
 
             VStack(spacing: 8) {
-                Button {
-                    if let config = SessionSetupView.savedConfig(store.library) { onStart(config) }
-                } label: {
-                    Label(set.map { "Start \($0.name)" } ?? "Start", systemImage: "play.fill")
-                }
-                .buttonStyle(PrimaryButtonStyle(large: true))
-                .disabled(cls == nil || set == nil || set?.questions.isEmpty != false || rosterCount == 0)
+                StartQuizButtons(set: set, classId: cls?.id, large: true,
+                                 disabled: cls == nil || set == nil || set?.questions.isEmpty != false || rosterCount == 0, onStart: onStart)
                 Text(startHint(set: set, rosterCount: rosterCount))
                     .font(.footnote).foregroundStyle(Theme.textFaint).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)

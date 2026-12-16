@@ -123,7 +123,14 @@ final class SessionController {
         guard tookAttendance, phase != .attendance, !arrivals.contains(id) else { return }
         marked[id] = .late
         arrivals.append(id)
+        seat([id])
         saveAttendance()
+    }
+
+    /// Students who weren't there when the teams were made join one.
+    private func seat(_ ids: [UUID]) {
+        guard let g = session.teamGame, ids.contains(where: { g.teamOf[$0] == nil }) else { return }
+        session.teamGame?.seat(ids, current: store.library.teamGame(for: config.classGroup.id, rule: g.rule, source: config.teamSource, randomCount: config.teamCount))
     }
 
     private func saveAttendance() {
@@ -142,13 +149,16 @@ final class SessionController {
             g?.onlyAnswering = config.teamOnlyAnswering ? true : nil
             session.teamGame = g
             save()
+        } else if session.teamGame != nil {
+            seat(arrivals)
+            save()
         }
         phase = .ready
         onActiveChange?(false)
         if let onAttendanceDone { onAttendanceDone() } else { present() }
     }
 
-    /// `resuming`: an earlier run of the same presentation with this class, continued (its
+    /// `resuming`: an earlier run of the same presentation or quiz with this class, continued (its
     /// answers stay, and game scores carry on from them) instead of starting a new session.
     init(config: Config, store: LibraryStore, resuming: Session? = nil) {
         self.config = config
@@ -169,6 +179,7 @@ final class SessionController {
             earlier.lessonFinished = nil
             session = earlier
             resumed = true
+            if config.lessonId == nil { index = config.set.nextUnasked(in: earlier) ?? 0 }
             boardBase = earlier.asked.count // the first scoreboard after resuming shows today's gains
         } else {
             var teamGame = config.game ? config.teamRule.flatMap {
@@ -190,6 +201,7 @@ final class SessionController {
             }
             refreshArrivals()
         }
+        if resumed && !config.takeAttendance { seat(roster.map(\.id)) }
         store.update { $0.save(session) }
         publish()
     }
@@ -220,7 +232,19 @@ final class SessionController {
     }
     var total: Int { config.set.questions.count }
     var question: Question? { config.set.questions.indices.contains(index) ? config.set.questions[index] : nil }
-    var isLast: Bool { index >= total - 1 }
+    /// The question after this one: the first not asked yet (a resumed quiz may have been edited since).
+    var nextIndex: Int? {
+        let asked = Set(session.asked.map(\.question.id))
+        return config.set.questions.indices.first { $0 != index && !asked.contains(config.set.questions[$0].id) }
+    }
+    var isLast: Bool { nextIndex == nil }
+
+    /// What the class answered to question `i`, once it's been asked.
+    func asked(_ i: Int) -> AskedQuestion? {
+        guard config.set.questions.indices.contains(i) else { return nil }
+        let id = config.set.questions[i].id
+        return session.asked.last { $0.question.id == id }
+    }
 
     /// The question's options in the order they're shown (indices into `question.options`).
     /// Shuffled per showing when the teacher turns on Shuffle answers (`AnswerShuffle`): true/false keeps
@@ -440,9 +464,9 @@ final class SessionController {
         let nextQ = nextLabel ?? (isLast ? "Finish" : "Next question")
         switch phase {
         case .attendance:
-            let start = onAttendanceDone == nil ? "Show first question" : "Start"
+            let start = onAttendanceDone == nil ? firstLabel : "Start"
             return here.count == roster.count ? "Everyone's here · \(start)" : "\(start) with \(here.count) here"
-        case .ready: return "Show first question"
+        case .ready: return firstLabel
         case .picture: return "Show the question"
         case .open: return "Lock answers"
         case .results: return hasKey ? "Reveal answer" : (showsScores ? "Show scores" : nextQ)
@@ -452,6 +476,8 @@ final class SessionController {
         }
     }
 
+    private var firstLabel: String { index == 0 ? "Show first question" : "Show question \(index + 1)" }
+
     private func go(_ p: Phase) {
         phase = p
         publish()
@@ -460,8 +486,8 @@ final class SessionController {
     func next() {
         leavingScoreboard()
         if let onNext { onNext(); return }
-        if isLast { finish(); return }
-        index += 1
+        guard let n = nextIndex else { finish(); return }
+        index = n
         present()
     }
 

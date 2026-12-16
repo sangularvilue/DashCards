@@ -17,6 +17,7 @@ struct HubRootView: View {
         case course(UUID)
         case classGroup(UUID)
         case quizzes(UUID)
+        case reviews(UUID)
         case tests(UUID)
         case lessons(UUID)
         case plan(UUID)
@@ -80,6 +81,8 @@ struct HubRootView: View {
             CourseOverview(courseId: id) { selection = $0 }
         case .quizzes(let id) where store.library.course(id) != nil:
             CourseQuizList(courseId: id)
+        case .reviews(let id) where store.library.course(id) != nil:
+            CourseQuizList(courseId: id, review: true)
         case .tests(let id) where store.library.course(id) != nil:
             CourseTestList(courseId: id)
         case .lessons(let id) where store.library.course(id) != nil:
@@ -157,11 +160,17 @@ private struct HubSidebar: View {
                     HStack {
                         Text("Quizzes")
                         Spacer()
-                        Text("\(lib.questionSets(in: course.id).count)").monospacedDigit().foregroundStyle(.secondary)
+                        Text("\(lib.questionSets(in: course.id).filter { !$0.isReview }.count)").monospacedDigit().foregroundStyle(.secondary)
                     }
                     .tag(HubRootView.SidebarItem.quizzes(course.id))
                     HStack {
-                        Text("Tests")
+                        Text("Review sets")
+                        Spacer()
+                        Text("\(lib.questionSets(in: course.id).filter(\.isReview).count)").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .tag(HubRootView.SidebarItem.reviews(course.id))
+                    HStack {
+                        Text("Paper tests")
                         Spacer()
                         Text("\(lib.tests(in: course.id).count)").monospacedDigit().foregroundStyle(.secondary)
                     }
@@ -531,6 +540,7 @@ private struct NextUpPanel: View {
     @AppStorage("run.theme") private var theme = ""
     @State private var editingSet: UUID?
     @State private var newQuizFor: UUID?
+    @State private var showAll = false
 
     var body: some View {
         let lib = store.library
@@ -548,11 +558,11 @@ private struct NextUpPanel: View {
                     Text("Quiz").font(.system(size: 12)).foregroundStyle(Theme.textMuted)
                     Picker("Quiz", selection: Binding(get: { set?.id.uuidString ?? "" }, set: { setId = $0 })) {
                         if sets.isEmpty { Text("No quizzes in this course yet").tag("") }
-                        ForEach(sets) { s in Text("\(s.name) · \(s.questions.count) question\(s.questions.count == 1 ? "" : "s")").tag(s.id.uuidString) }
+                        QuizChoices(sets: sets)
                     }
                     .labelsHidden()
                     HStack(spacing: 12) {
-                        if let set { Button(set.questions.isEmpty ? "Add questions" : "Edit quiz") { editingSet = set.id } }
+                        if let set { Button(set.questions.isEmpty ? "Add questions" : set.isReview ? "Edit" : "Edit quiz") { editingSet = set.id } }
                         if let cls {
                             Button("New quiz") { newQuizFor = cls.courseId }
                         }
@@ -561,7 +571,7 @@ private struct NextUpPanel: View {
                 }
                 if let set, !set.questions.isEmpty {
                     VStack(spacing: 8) {
-                        ForEach(Array(set.questions.enumerated()), id: \.element.id) { i, q in
+                        ForEach(Array(set.questions.enumerated().prefix(showAll || set.questions.count <= 10 ? .max : 5)), id: \.element.id) { i, q in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("\(i + 1)" + (q.tags.isEmpty ? "" : " · " + q.tags.joined(separator: ", ")))
                                     .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
@@ -574,6 +584,10 @@ private struct NextUpPanel: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).fill(Theme.window))
                             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).strokeBorder(Theme.line))
+                        }
+                        if !showAll && set.questions.count > 10 {
+                            Button("Show all \(set.questions.count)") { showAll = true }
+                                .buttonStyle(.borderless).foregroundStyle(Theme.accentText).font(.system(size: 12))
                         }
                     }
                 }
@@ -622,12 +636,9 @@ private struct NextUpPanel: View {
                 .toggleStyle(.switch).controlSize(.small)
 
                 VStack(spacing: 8) {
-                    Button(set.map { "Start \($0.name)" } ?? "Start") {
-                        if let config = SessionSetupView.savedConfig(store.library) { runner.start(config) }
+                    StartQuizButtons(set: set, classId: classId, disabled: set?.questions.isEmpty != false || rosterCount == 0) {
+                        runner.start($0, resume: $1)
                     }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(set?.questions.isEmpty != false || rosterCount == 0)
                     Text(startHint(set: set, rosterCount: rosterCount))
                         .font(.system(size: 12)).foregroundStyle(Theme.textFaint).multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
@@ -640,7 +651,7 @@ private struct NextUpPanel: View {
         .background(Theme.canvas)
         .onAppear { claimClass() }
         .onChange(of: classId) { claimClass() }
-        .onChange(of: setId) { runner.pushIdleStatus() }
+        .onChange(of: setId) { showAll = false; runner.pushIdleStatus() }
         .sheet(item: $newQuizFor) { courseId in
             NewQuizSheet(courseId: courseId) { id, _ in
                 setId = id.uuidString
@@ -713,6 +724,7 @@ private struct ProjectorButton: View {
 private struct CourseQuizList: View {
     @Environment(LibraryStore.self) private var store
     let courseId: UUID
+    var review = false
     @State private var path = [UUID]()
     @State private var showNewQuiz = false
     @State private var sharing = false
@@ -720,7 +732,7 @@ private struct CourseQuizList: View {
 
     var body: some View {
         let lib = store.library
-        let sets = lib.questionSets(in: courseId)
+        let sets = lib.questionSets(in: courseId).filter { $0.isReview == review }
         NavigationStack(path: $path) {
             List {
                 ForEach(sets) { set in
@@ -732,18 +744,20 @@ private struct CourseQuizList: View {
                 .onDelete { idx in store.update { l in idx.forEach { l.deleteQuestionSet(sets[$0].id) } } }
             }
             .overlay {
-                if sets.isEmpty {
+                if sets.isEmpty && review {
+                    ContentUnavailableView("No review sets", systemImage: "list.bullet.rectangle")
+                } else if sets.isEmpty {
                     ContentUnavailableView("No quizzes yet", systemImage: "list.bullet.rectangle", description: Text("Every class of \(lib.course(courseId)?.name ?? "this course") can use its quizzes."))
                 }
             }
-            .navigationTitle("\(lib.course(courseId)?.name ?? "") quizzes")
+            .navigationTitle("\(lib.course(courseId)?.name ?? "") \(review ? "review sets" : "quizzes")")
             .navigationDestination(for: UUID.self) { QuestionSetEditor(setId: $0) }
-            .sheet(isPresented: $showNewQuiz) { NewQuizSheet(courseId: courseId) { id, _ in path = [id] } }
+            .sheet(isPresented: $showNewQuiz) { NewQuizSheet(courseId: courseId, review: review) { id, _ in path = [id] } }
             .sheet(isPresented: $sharing) { ShareSheet(courseId: courseId) }
             .shareSheet($sharingOne, library: lib)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showNewQuiz = true } label: { Label("New quiz", systemImage: "plus") }
+                    Button { showNewQuiz = true } label: { Label(review ? "New review set" : "New quiz", systemImage: "plus") }
                 }
                 ToolbarItem {
                     Button { sharing = true } label: { Label("Share as a module…", systemImage: "square.and.arrow.up") }

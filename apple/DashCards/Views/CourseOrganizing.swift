@@ -543,7 +543,7 @@ struct CourseOverview: View {
         if let course = lib.course(courseId) {
             let classes = lib.classes(in: courseId)
             let students = Set(classes.flatMap { lib.roster($0.id).map(\.studentId) }).count
-            let quizzes = lib.questionSets(in: courseId), tests = lib.tests(in: courseId)
+            let quizzes = lib.questionSets(in: courseId).filter { !$0.isReview }, reviews = lib.questionSets(in: courseId).filter(\.isReview), tests = lib.tests(in: courseId)
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     HStack(alignment: .firstTextBaseline) {
@@ -589,7 +589,9 @@ struct CourseOverview: View {
                     HStack(alignment: .top, spacing: 16) {
                         list("Quizzes", items: quizzes.map { ($0.name, "\($0.questions.count) question\($0.questions.count == 1 ? "" : "s")") },
                              empty: "No quizzes yet") { open(.quizzes(courseId)) }
-                        list("Tests", items: tests.map { ($0.name, "\($0.items.count) question\($0.items.count == 1 ? "" : "s")") },
+                        list("Review sets", items: reviews.map { ($0.name, "\($0.questions.count) question\($0.questions.count == 1 ? "" : "s")") },
+                             empty: "None") { open(.reviews(courseId)) }
+                        list("Paper tests", items: tests.map { ($0.name, "\($0.items.count) question\($0.items.count == 1 ? "" : "s")") },
                              empty: "No tests yet") { open(.tests(courseId)) }
                     }
                 }

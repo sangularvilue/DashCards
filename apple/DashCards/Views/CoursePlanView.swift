@@ -493,8 +493,9 @@ struct PlanDayEditor: View {
         }
         return Menu {
             Section("Presentations") { entries(.presentation, lib.lessons(in: courseId).map { ($0.id, $0.name) }) }
-            Section("Quizzes") { entries(.quiz, lib.questionSets(in: courseId).map { ($0.id, $0.name) }) }
-            Section("Tests") { entries(.test, lib.tests(in: courseId).map { ($0.id, $0.displayName) }) }
+            Section("Quizzes") { entries(.quiz, lib.questionSets(in: courseId).filter { !$0.isReview }.map { ($0.id, $0.name) }) }
+            Section("Review sets") { entries(.quiz, lib.questionSets(in: courseId).filter(\.isReview).map { ($0.id, $0.name) }) }
+            Section("Paper tests") { entries(.test, lib.tests(in: courseId).map { ($0.id, $0.displayName) }) }
         } label: {
             Label("Add a presentation, quiz or test", systemImage: "plus")
         }

@@ -134,8 +134,16 @@ public struct QuestionSet: Codable, Identifiable, Hashable, Sendable {
     public var questions: [Question] = []
     public var createdAt = Date()
     public var updatedAt = Date()
+    /// A review set: the same as a quiz everywhere, listed on its own (often 100+ questions over several days).
+    public var review: Bool?
 
-    public init(id: UUID = UUID(), courseId: UUID, name: String, questions: [Question] = []) {
+    public var isReview: Bool {
+        get { review == true }
+        set { review = newValue ? true : nil }
+    }
+
+    public init(id: UUID = UUID(), courseId: UUID, name: String, questions: [Question] = [], review: Bool = false) {
+        self.review = review ? true : nil
         self.id = id
         self.courseId = courseId
         self.name = name
@@ -473,8 +481,8 @@ public struct Library: Codable, Sendable {
     // MARK: Questions and sessions
 
     @discardableResult
-    public mutating func addQuestionSet(to courseId: UUID, name: String, questions: [Question] = []) -> QuestionSet {
-        let s = QuestionSet(courseId: courseId, name: name, questions: questions)
+    public mutating func addQuestionSet(to courseId: UUID, name: String, questions: [Question] = [], review: Bool = false) -> QuestionSet {
+        let s = QuestionSet(courseId: courseId, name: name, questions: questions, review: review)
         questionSets.append(s)
         return s
     }

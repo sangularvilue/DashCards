@@ -47,8 +47,11 @@ import Foundation
 public struct SharedQuiz: Codable, Hashable, Sendable {
     public var name: String
     public var questions: [Question]
+    /// A review set (`QuestionSet.review`).
+    public var review: Bool?
 
-    public init(name: String, questions: [Question]) {
+    public init(name: String, questions: [Question], review: Bool? = nil) {
+        self.review = review
         self.name = name
         self.questions = questions
     }
@@ -126,7 +129,7 @@ public struct SharedPresentation: Codable, Hashable, Sendable {
                 if let known = quizIndex[setId] { i = known } else {
                     i = quizzes.count
                     quizIndex[setId] = i
-                    quizzes.append(SharedQuiz(name: set.name, questions: set.questions))
+                    quizzes.append(SharedQuiz(name: set.name, questions: set.questions, review: set.review))
                 }
                 items.append(PresentationItem(type: .quiz, id: id, quiz: i))
             }
@@ -596,7 +599,7 @@ extension Library {
         let probe = QuestionSet(courseId: courseId, name: q.name, questions: q.questions)
         if let same = duplicate(of: probe, in: courseId) { return (same.id, same.name, true) }
         let name = Self.freeName(q.name, taken: questionSets(in: courseId).map(\.name))
-        let set = addQuestionSet(to: courseId, name: name, questions: q.questions.map { var c = $0; c.id = UUID(); return c })
+        let set = addQuestionSet(to: courseId, name: name, questions: q.questions.map { var c = $0; c.id = UUID(); return c }, review: q.review == true)
         return (set.id, name, false)
     }
 

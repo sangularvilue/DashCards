@@ -134,11 +134,23 @@ struct PlanTodayCard: View {
     private func actionButton(_ item: PlanItem, done: Bool, lib: Library, roster: Int) -> some View {
         switch item.kind {
         case .quiz:
-            let empty = lib.questionSets.first { $0.id == item.ref }?.questions.isEmpty ?? true
+            let set = lib.questionSets.first { $0.id == item.ref }
+            let empty = set?.questions.isEmpty ?? true
+            let partway = set.flatMap { lib.resumableRun(of: $0, classId: classId) }
+            if let partway, roster > 0 {
+                Menu {
+                    Button("Resume · \(partway.next + 1) of \(set?.questions.count ?? 0)") { runQuiz(item.ref, resume: true) }
+                    Button("Start over") { runQuiz(item.ref) }
+                } label: {
+                    Text("Run").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.accentText)
+                }
+                .plainMenu()
+            } else {
             Button(done ? "Run again" : "Run") { runQuiz(item.ref) }
                 .buttonStyle(SecondaryButtonStyle())
                 .disabled(empty || roster == 0)
                 .help(roster == 0 ? "Add students to this class first." : empty ? "This quiz has no questions yet." : "Start it with this class")
+            }
         case .presentation:
             Button(done ? "Present again" : "Present") { claimClass(); presenting = item.ref }
                 .buttonStyle(SecondaryButtonStyle())
@@ -179,9 +191,9 @@ struct PlanTodayCard: View {
         UserDefaults.standard.set(classId.uuidString, forKey: "run.classId")
     }
 
-    private func runQuiz(_ id: UUID) {
+    private func runQuiz(_ id: UUID, resume: Bool = false) {
         claimClass()
         UserDefaults.standard.set(id.uuidString, forKey: "run.setId")
-        if let config = SessionSetupView.savedConfig(store.library) { runner.start(config) }
+        if let config = SessionSetupView.savedConfig(store.library) { runner.start(config, resume: resume) }
     }
 }
