@@ -24,6 +24,8 @@ struct ProjectorState: Equatable {
     var counts: [Int] = []
     var correct: Int?
     var leaderboard: [LeaderRow] = []
+    /// How many more students are tied with the last one on the leaderboard but didn't fit.
+    var moreTied = 0
     /// Game mode: scores, a draining countdown, more energy.
     var game = false
     var speedBonus = false
@@ -49,7 +51,7 @@ struct ProjectorState: Equatable {
     static func == (a: ProjectorState, b: ProjectorState) -> Bool {
         a.phase == b.phase && a.title == b.title && a.index == b.index && a.total == b.total && a.question == b.question && a.image == b.image
             && a.options == b.options && a.letters == b.letters && a.endsAt == b.endsAt && a.answered == b.answered && a.expected == b.expected
-            && a.counts == b.counts && a.correct == b.correct && a.leaderboard == b.leaderboard
+            && a.counts == b.counts && a.correct == b.correct && a.leaderboard == b.leaderboard && a.moreTied == b.moreTied
             && a.game == b.game && a.speedBonus == b.speedBonus && a.timerSec == b.timerSec && a.timeUp == b.timeUp && a.teamRule == b.teamRule && a.waiting == b.waiting && a.present == b.present
             && a.label == b.label && a.slide == b.slide && a.nextSlide == b.nextSlide && a.callOn == b.callOn && a.themeId == b.themeId
     }
@@ -65,6 +67,8 @@ struct WaitingStudent: Equatable, Identifiable {
 /// One line of the game scoreboard. Nicknames or first names only.
 struct LeaderRow: Equatable {
     var name: String
+    /// 1 for the leader; equal scores share a place.
+    var place: Int
     var score: Int
     /// Points won on the last question.
     var gained: Int

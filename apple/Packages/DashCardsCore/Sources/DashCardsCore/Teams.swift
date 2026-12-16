@@ -89,7 +89,9 @@ public enum GameScoring {
     /// Score per team over these questions: points (average or total) or rounds won.
     /// Questions without a right answer don't count.
     public static func teamScores<C: Collection>(_ asked: C, game: TeamGame, speedBonus: Bool) -> [UUID: Int] where C.Element == AskedQuestion {
-        var out = [UUID: Int]()
+        // Averages add up exactly and are rounded once, at the end: rounding each question would
+        // turn a real tie (three thirds against one whole) into 999 to 1000.
+        var out = [UUID: Double]()
         for t in game.teams { out[t.id] = 0 }
         // With `onlyAnswering`, everyone who has answered a question so far, this one included.
         var answered = Set<UUID>()
@@ -109,9 +111,9 @@ public enum GameScoring {
             }
             switch game.rule {
             case .total:
-                for (t, s) in sum { out[t, default: 0] += s }
+                for (t, s) in sum { out[t, default: 0] += Double(s) }
             case .average:
-                for (t, n) in size where n > 0 { out[t, default: 0] += Int((Double(sum[t] ?? 0) / Double(n)).rounded()) }
+                for (t, n) in size where n > 0 { out[t, default: 0] += Double(sum[t] ?? 0) / Double(n) }
             case .rounds:
                 let share = size.compactMapValues { $0 }.reduce(into: [UUID: Double]()) { acc, kv in
                     if kv.value > 0 { acc[kv.key] = Double(right[kv.key] ?? 0) / Double(kv.value) }
@@ -121,7 +123,16 @@ public enum GameScoring {
                 }
             }
         }
-        return out
+        return out.mapValues { Int($0.rounded()) }
+    }
+
+    /// Places for these scores, 1 the highest. Equal scores share a place and the next one is
+    /// skipped (1, 2, 2, 4).
+    public static func places<K: Hashable>(_ scores: [K: Int]) -> [K: Int] {
+        let sorted = scores.values.sorted(by: >)
+        var first = [Int: Int]()
+        for (i, s) in sorted.enumerated() where first[s] == nil { first[s] = i + 1 }
+        return scores.compactMapValues { first[$0] }
     }
 
     /// The teams ranked by score after these questions, with what each won on the last
@@ -135,12 +146,11 @@ public enum GameScoring {
         func ranking(_ sc: [UUID: Int]) -> [UUID] {
             game.teams.sorted { (sc[$0.id] ?? 0, $1.name) > (sc[$1.id] ?? 0, $0.name) }.map(\.id)
         }
-        let rankNow = ranking(now), rankBefore = ranking(before)
-        return rankNow.enumerated().compactMap { i, id in
-            guard let t = game.teams.first(where: { $0.id == id }) else { return nil }
-            let was = rankBefore.firstIndex(of: id) ?? i
-            return TeamStanding(team: t, score: now[id] ?? 0, gained: (now[id] ?? 0) - (before[id] ?? 0),
-                                move: (since ?? asked.count - 1) > 0 ? was - i : 0)
+        let placeNow = places(now), placeBefore = places(before)
+        return ranking(now).compactMap { id in
+            guard let t = game.teams.first(where: { $0.id == id }), let place = placeNow[id] else { return nil }
+            return TeamStanding(team: t, place: place, score: now[id] ?? 0, gained: (now[id] ?? 0) - (before[id] ?? 0),
+                                move: (since ?? asked.count - 1) > 0 ? (placeBefore[id] ?? place) - place : 0)
         }
     }
 }
@@ -148,6 +158,8 @@ public enum GameScoring {
 /// One row of a team game's scoreboard.
 public struct TeamStanding: Hashable, Sendable {
     public var team: Team
+    /// 1 for the leader; tied teams share a place.
+    public var place: Int
     public var score: Int
     /// Points (or rounds) won on the last question.
     public var gained: Int

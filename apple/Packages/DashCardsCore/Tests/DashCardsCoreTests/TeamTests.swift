@@ -169,4 +169,35 @@ final class HouseTests: XCTestCase {
         lib.setHouse(s, for: houseless.studentId)
         XCTAssertEqual(lib.teamGame(for: cls, rule: .total, source: .houses)?.teams.map(\.name).sorted(), ["Gryffindor", "Slytherin"])
     }
+
+    /// Two teams tied for second and the end screen put one of them third.
+    func testTiedTeamsShareAPlace() {
+        let red = Team(name: "Red Cross"), gold = Team(name: "Gold Cross"), rose = Team(name: "Red Rose"), lily = Team(name: "White Lily")
+        let teams = [red, gold, rose, lily], kids = teams.map { _ in UUID() }
+        let game = TeamGame(rule: .total, teams: teams, teamOf: Dictionary(uniqueKeysWithValues: zip(kids, teams.map(\.id))))
+        func ask(_ right: Set<Int>) -> AskedQuestion {
+            AskedQuestion(question: Question(text: "Q", options: ["a", "b"], correct: 0), openedAt: Date(), lockedAt: Date(), timerSec: 0, rosterIds: kids,
+                          responses: kids.indices.map { StudentResponse(enrollmentId: kids[$0], answer: right.contains($0) ? 0 : 1, rtMs: 0, changes: 0) })
+        }
+        let asked = [ask([0, 1]), ask([0, 2])]
+        let board = GameScoring.teamStandings(asked, game: game, speedBonus: false)
+        XCTAssertEqual(board.map(\.team.name), ["Red Cross", "Gold Cross", "Red Rose", "White Lily"])
+        XCTAssertEqual(board.map(\.place), [1, 2, 2, 4])
+        // After question 1: Red and Gold tied first, the others tied third.
+        XCTAssertEqual(board.map(\.move), [0, -1, 1, -1])
+        XCTAssertEqual(GameScoring.places([String: Int]()), [:])
+    }
+
+    /// A third of the team right three times is worth the same as the whole team right once.
+    func testAveragesDontLoseATieToRounding() {
+        let x = Team(name: "X"), y = Team(name: "Y")
+        let xs = (0..<3).map { _ in UUID() }, ys = (0..<3).map { _ in UUID() }
+        let game = TeamGame(rule: .average, teams: [x, y], teamOf: Dictionary(uniqueKeysWithValues: xs.map { ($0, x.id) } + ys.map { ($0, y.id) }))
+        func ask(_ right: [UUID]) -> AskedQuestion {
+            AskedQuestion(question: Question(text: "Q", options: ["a", "b"], correct: 0), openedAt: Date(), lockedAt: Date(), timerSec: 0, rosterIds: xs + ys,
+                          responses: right.map { StudentResponse(enrollmentId: $0, answer: 0, rtMs: 0, changes: 0) })
+        }
+        let scores = GameScoring.teamScores([ask([xs[0]] + ys), ask([xs[1]]), ask([xs[2]])], game: game, speedBonus: false)
+        XCTAssertEqual(scores, [x.id: 1000, y.id: 1000])
+    }
 }

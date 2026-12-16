@@ -623,19 +623,31 @@ final class SessionController {
         func ranking(_ sc: [UUID: Int]) -> [UUID] {
             roster.filter { (sc[$0.id] ?? 0) > 0 }.sorted { (sc[$0.id] ?? 0, $1.name) > (sc[$1.id] ?? 0, $0.name) }.map(\.id)
         }
-        let rankNow = ranking(now), rankBefore = ranking(before)
-        return rankNow.prefix(n).enumerated().compactMap { i, id in
-            guard let e = roster.first(where: { $0.id == id }) else { return nil }
-            let was = rankBefore.firstIndex(of: id)
-            return LeaderRow(name: displayName(e), score: now[id] ?? 0, gained: (now[id] ?? 0) - (before[id] ?? 0),
-                             move: was.map { $0 - i } ?? 0, isNew: was == nil && base > 0)
+        let rankNow = ranking(now)
+        // Places among the students on the roster with points; ties share one.
+        func places(_ sc: [UUID: Int], _ ids: [UUID]) -> [UUID: Int] {
+            GameScoring.places(sc.filter { ids.contains($0.key) })
         }
+        let placeNow = places(now, rankNow), placeBefore = places(before, ranking(before))
+        return rankNow.prefix(n).compactMap { id in
+            guard let e = roster.first(where: { $0.id == id }), let place = placeNow[id] else { return nil }
+            let was = placeBefore[id]
+            return LeaderRow(name: displayName(e), place: place, score: now[id] ?? 0, gained: (now[id] ?? 0) - (before[id] ?? 0),
+                             move: was.map { $0 - place } ?? 0, isNew: was == nil && base > 0)
+        }
+    }
+
+    /// Students tied with the last one `leaderboard(n)` shows who didn't fit on it.
+    func leaderboardOverflow(_ rows: [LeaderRow]) -> Int {
+        guard session.teamGame == nil, let last = rows.last else { return 0 }
+        let sc = scores()
+        return roster.filter { sc[$0.id] == last.score }.count - rows.filter { $0.score == last.score }.count
     }
 
     private func teamLeaderboard(_ game: TeamGame) -> [LeaderRow] {
         GameScoring.teamStandings(session.asked, game: game, speedBonus: config.speedBonus,
                                   since: min(boardBase, max(0, session.asked.count - 1))).map {
-            LeaderRow(name: $0.team.name, score: $0.score, gained: $0.gained, move: $0.move, isNew: false)
+            LeaderRow(name: $0.team.name, place: $0.place, score: $0.score, gained: $0.gained, move: $0.move, isNew: false)
         }
     }
 
@@ -690,7 +702,10 @@ final class SessionController {
             st.counts = displayOrder.map { c[$0] }
         }
         if phase == .reveal { st.correct = question?.correct.flatMap { displayOrder.firstIndex(of: $0) } }
-        if phase == .scoreboard || (phase == .done && config.game) { st.leaderboard = leaderboard() }
+        if phase == .scoreboard || (phase == .done && config.game) {
+            st.leaderboard = leaderboard()
+            st.moreTied = leaderboardOverflow(st.leaderboard)
+        }
         if let labels = config.questionLabels, labels.indices.contains(index) { st.label = labels[index] }
         // Tell the class a quick check won't count, so nobody worries about a wrong answer.
         if [.open, .results, .reveal].contains(phase), let q = question, q.isUngradedCheck {

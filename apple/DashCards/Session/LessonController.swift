@@ -206,6 +206,7 @@ final class LessonController {
         st.game = true
         st.teamRule = session.session.teamGame?.rule
         st.leaderboard = session.leaderboard()
+        st.moreTied = session.leaderboardOverflow(st.leaderboard)
         ProjectorFeed.shared.state = st
     }
 }

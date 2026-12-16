@@ -302,9 +302,9 @@ struct ProjectorView: View {
         case .done where st.leaderboard.isEmpty:
             centered("All done", sub: nil, theme, h: h)
         case .done:
-            podium(st.leaderboard, rounds: st.teamRule == .rounds, theme, h: h)
+            podium(st.leaderboard, moreTied: st.moreTied, rounds: st.teamRule == .rounds, theme, h: h)
         case .scoreboard:
-            scoreboard(st.leaderboard, teams: st.teamRule != nil, rounds: st.teamRule == .rounds, theme, h: h)
+            scoreboard(st.leaderboard, moreTied: st.moreTied, teams: st.teamRule != nil, rounds: st.teamRule == .rounds, theme, h: h)
         default:
             // A long "still to answer" list makes room by shrinking the question and options a little.
             let waiting = st.phase == .open ? st.waiting : nil
@@ -343,13 +343,13 @@ struct ProjectorView: View {
         rounds ? (score == 1 ? "1 round" : "\(score) rounds") : score.formatted()
     }
 
-    private func scoreboard(_ rows: [LeaderRow], teams: Bool, rounds: Bool, _ theme: ProjectorTheme, h: CGFloat) -> some View {
+    private func scoreboard(_ rows: [LeaderRow], moreTied: Int, teams: Bool, rounds: Bool, _ theme: ProjectorTheme, h: CGFloat) -> some View {
         let top = max(1, rows.first?.score ?? 1)
         return VStack(alignment: .leading, spacing: h * 0.022) {
             Text(rows.isEmpty ? "No points yet" : teams ? "Team standings" : "Leaderboard").font(theme.display(h * 0.075)).tracking(theme.tracking(h * 0.075) * 0.4)
-            ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
                 HStack(spacing: h * 0.025) {
-                    ThemedLetterTile(letter: "\(i + 1)", size: h * 0.075, fill: i == 0 ? theme.accent : theme.tile, letterColor: i == 0 ? theme.onAccent : theme.onTile)
+                    ThemedLetterTile(letter: "\(r.place)", size: h * 0.075, fill: r.place == 1 ? theme.accent : theme.tile, letterColor: r.place == 1 ? theme.onAccent : theme.onTile)
                     VStack(alignment: .leading, spacing: h * 0.008) {
                         HStack(spacing: h * 0.015) {
                             Text(r.name).font(theme.body(h * 0.042, weight: .semibold)).lineLimit(1)
@@ -358,15 +358,25 @@ struct ProjectorView: View {
                                 Text(rounds ? "won the round" : "+\(r.gained)").font(theme.display(h * 0.03)).monospacedDigit().foregroundStyle(theme.accent)
                             }
                         }
-                        ThemedBar(fraction: Double(r.score) / Double(top), fill: i == 0 ? theme.accent : theme.bar, track: theme.track, height: h * 0.012)
+                        ThemedBar(fraction: Double(r.score) / Double(top), fill: r.place == 1 ? theme.accent : theme.bar, track: theme.track, height: h * 0.012)
                             .animation(.spring(duration: 0.8), value: r.score)
                     }
                     Text(scoreText(r.score, rounds: rounds)).font(theme.display(h * 0.05)).monospacedDigit()
                         .frame(minWidth: h * 0.2, alignment: .trailing)
                 }
             }
+            moreTiedLine(rows, moreTied, theme, h: h)
         }
         .frame(maxWidth: h * 1.55, alignment: .leading)
+    }
+
+    /// "and 4 more tied for 1st", when a tie runs past the end of the leaderboard.
+    @ViewBuilder
+    private func moreTiedLine(_ rows: [LeaderRow], _ n: Int, _ theme: ProjectorTheme, h: CGFloat) -> some View {
+        if n > 0, let place = rows.last?.place {
+            let ordinal = ["1st", "2nd", "3rd"][safe: place - 1] ?? "\(place)th"
+            Text("and \(n) more tied for \(ordinal)").font(theme.body(h * 0.032, weight: .semibold)).foregroundStyle(theme.muted)
+        }
     }
 
     @ViewBuilder
@@ -382,42 +392,46 @@ struct ProjectorView: View {
         }
     }
 
-    /// Final scores in game mode: the top three on a podium, the rest under it.
-    private func podium(_ rows: [LeaderRow], rounds: Bool, _ theme: ProjectorTheme, h: CGFloat) -> some View {
-        let order = [1, 0, 2].filter { $0 < rows.count } // 2nd, 1st, 3rd
+    /// Final scores in game mode: first, second and third on a podium, the rest under it.
+    /// Tied teams or students stand at the same height with the same number, so a tie can put more than three up.
+    private func podium(_ rows: [LeaderRow], moreTied: Int, rounds: Bool, _ theme: ProjectorTheme, h: CGFloat) -> some View {
+        let up = rows.filter { $0.place <= 3 }.count
+        // The leader in the middle, the rest outward: 2nd, 1st, 3rd.
+        let order = (0..<up).filter { $0 % 2 == 1 }.reversed() + (0..<up).filter { $0 % 2 == 0 }
         let heights: [CGFloat] = [0.34, 0.25, 0.18]
         return VStack(alignment: .leading, spacing: h * 0.03) {
             Text("Final scores").font(theme.display(h * 0.075)).tracking(theme.tracking(h * 0.075) * 0.4)
             HStack(alignment: .bottom, spacing: h * 0.03) {
                 ForEach(order, id: \.self) { i in
-                    let r = rows[i]
+                    let r = rows[i], first = r.place == 1
                     let block = RoundedRectangle(cornerRadius: theme.radius(h * 0.03), style: .continuous)
                     VStack(spacing: h * 0.014) {
-                        Text(r.name).font(theme.body(h * (i == 0 ? 0.048 : 0.038), weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(r.name).font(theme.body(h * (first ? 0.048 : 0.038), weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
                         Text(scoreText(r.score, rounds: rounds)).font(theme.display(h * 0.034)).monospacedDigit().foregroundStyle(theme.muted)
                         ZStack(alignment: .top) {
-                            block.fill(i == 0 ? theme.accent : theme.tile)
+                            block.fill(first ? theme.accent : theme.tile)
                             if let o = theme.outline { block.strokeBorder(o, lineWidth: theme.outlineWidth(h)) }
-                            Text("\(i + 1)").font(theme.display(h * (i == 0 ? 0.11 : 0.085)))
-                                .foregroundStyle(i == 0 ? theme.onAccent : theme.onTile).padding(.top, h * 0.025)
+                            Text("\(r.place)").font(theme.display(h * (first ? 0.11 : 0.085)))
+                                .foregroundStyle(first ? theme.onAccent : theme.onTile).padding(.top, h * 0.025)
                         }
-                        .frame(height: h * heights[i])
+                        .frame(height: h * heights[r.place - 1])
                     }
                     .frame(maxWidth: .infinity)
                 }
             }
-            .frame(maxWidth: h * 1.3)
-            if rows.count > 3 {
+            .frame(maxWidth: h * (up > 3 ? 1.55 : 1.3))
+            if rows.count > up {
                 HStack(spacing: h * 0.05) {
-                    ForEach(Array(rows.enumerated().dropFirst(3)), id: \.offset) { i, r in
+                    ForEach(Array(rows.enumerated().dropFirst(up)), id: \.offset) { _, r in
                         HStack(spacing: h * 0.015) {
-                            ThemedLetterTile(letter: "\(i + 1)", size: h * 0.05)
+                            ThemedLetterTile(letter: "\(r.place)", size: h * 0.05)
                             Text(r.name).font(theme.body(h * 0.032, weight: .semibold))
                             Text(scoreText(r.score, rounds: rounds)).font(theme.display(h * 0.03)).monospacedDigit().foregroundStyle(theme.muted)
                         }
                     }
                 }
             }
+            moreTiedLine(rows, moreTied, theme, h: h)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
