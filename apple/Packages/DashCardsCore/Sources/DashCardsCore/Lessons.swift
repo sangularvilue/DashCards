@@ -365,6 +365,17 @@ extension Lesson {
 
 // MARK: Breaking up a quiz block
 
+extension Question {
+    /// A copy of a course quiz's question to put in a presentation on its own: everything kept
+    /// (answer, counts toward scores or not, picture, tags) but with a fresh id, so the course quiz
+    /// itself is unchanged. Used by "Break into questions" and Insert ▸ Question from a quiz.
+    public var lessonCopy: Question {
+        var c = self
+        c.id = UUID()
+        return c
+    }
+}
+
 extension Lesson {
     /// Replaces a quiz block with its own questions, in place, so each can be moved on its own.
     /// The questions are copies with fresh ids (the course quiz itself is unchanged).
@@ -372,7 +383,7 @@ extension Lesson {
     @discardableResult
     public mutating func breakUpQuiz(_ blockId: UUID, questions: [Question]) -> [UUID] {
         guard let i = items.firstIndex(where: { $0.id == blockId }) else { return [] }
-        let copies = questions.map { q -> Question in var c = q; c.id = UUID(); return c }
+        let copies = questions.map(\.lessonCopy)
         items.replaceSubrange(i...i, with: copies.map(LessonItem.question))
         return copies.map(\.id)
     }

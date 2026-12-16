@@ -457,4 +457,13 @@ final class BreakUpQuizTests: XCTestCase {
         l.nudge(ids[0], by: -5)
         XCTAssertEqual(shape(l), ["Q1", "S1", "S2"])
     }
+
+    /// Insert ▸ Question from a quiz: a copy of everything but the id.
+    func testLessonCopyKeepsEverythingButTheId() {
+        let q = Question(text: "Q", options: ["a", "b", "c"], correct: 2)
+        var c = q.lessonCopy
+        XCTAssertNotEqual(c.id, q.id)
+        c.id = q.id
+        XCTAssertEqual(c, q)
+    }
 }

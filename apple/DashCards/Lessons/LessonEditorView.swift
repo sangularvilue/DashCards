@@ -215,6 +215,7 @@ struct LessonEditorView: View {
     var initialSelection: UUID? = nil
     @State private var selection: UUID?
     @State private var pickingQuizAt: InsertPoint?
+    @State private var pickingQuestionAt: InsertPoint?
     @State private var picking: FilePurpose?
     @State private var presenting = false
     @State private var sharing: ShareChoice?
@@ -256,6 +257,13 @@ struct LessonEditorView: View {
                     let item = LessonItem.quiz(id: UUID(), setId: setId)
                     edits.insert([item], at: at.index, name: "Insert Quiz")
                     selection = item.id
+                }
+            }
+            .sheet(item: $pickingQuestionAt) { at in
+                QuizQuestionPickerSheet(courseId: lesson.courseId) { question in
+                    let q = question.lessonCopy
+                    edits.insert([.question(q)], at: at.index, name: "Insert Question")
+                    selection = q.id
                 }
             }
             .sheet(item: $editingQuiz) { setId in
@@ -419,6 +427,8 @@ struct LessonEditorView: View {
     @ViewBuilder
     private func insertMenu(at index: Int, lesson: Lesson) -> some View {
         Button("Quiz…") { pickingQuizAt = InsertPoint(index: index) }
+            .disabled(store.library.questionSets(in: lesson.courseId).allSatisfy { $0.questions.isEmpty })
+        Button("Question from a quiz…") { pickingQuestionAt = InsertPoint(index: index) }
             .disabled(store.library.questionSets(in: lesson.courseId).allSatisfy { $0.questions.isEmpty })
         Button("Opinion question") { newQuestion(.opinion, at: index) }
         Button("Question with an answer") { newQuestion(.answer, at: index) }
@@ -669,6 +679,68 @@ struct QuizPickerSheet: View {
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 360)
         #endif
+    }
+}
+
+/// Pick one question from one of the course's quizzes, to put in the presentation on its own
+/// (a copy, like "Break into questions" makes; the quiz itself is unchanged).
+struct QuizQuestionPickerSheet: View {
+    @Environment(LibraryStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let courseId: UUID
+    let onPick: (Question) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(store.library.questionSets(in: courseId).filter { !$0.questions.isEmpty }) { s in
+                    NavigationLink {
+                        questions(s)
+                    } label: {
+                        LabeledContent(s.name, value: "\(s.questions.count) question\(s.questions.count == 1 ? "" : "s")").contentShape(Rectangle())
+                    }
+                }
+            }
+            .navigationTitle("Insert a question")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        #if os(macOS)
+        .frame(minWidth: 480, minHeight: 420)
+        #endif
+    }
+
+    private func questions(_ set: QuestionSet) -> some View {
+        List {
+            ForEach(Array(set.questions.enumerated()), id: \.element.id) { i, q in
+                Button {
+                    onPick(q)
+                    dismiss()
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .top, spacing: 10) {
+                            Text(rich: "\(i + 1). " + (q.text.isEmpty ? "Untitled question" : q.text), weight: .semibold)
+                            Spacer(minLength: 0)
+                            if let img = q.image { QuestionImageThumb(image: img, side: 32) }
+                        }
+                        HStack(spacing: 6) {
+                            ForEach(q.options.indices, id: \.self) { k in
+                                LetterTile(letter: q.letter(k), size: 16, fill: q.correct == k ? Theme.right : Theme.ink)
+                            }
+                            Text(answerPreview(q)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .navigationTitle(set.name)
+    }
+
+    private func answerPreview(_ q: Question) -> String {
+        guard let c = q.correct, q.options.indices.contains(c) else { return "opinion" }
+        let answer = RichText.plain(q.options[c])
+        return q.isUngradedCheck ? "\(answer) · doesn't count" : answer
     }
 }
 
